@@ -24,7 +24,7 @@ fun SettingsScreen(settings: SurfaceSettingsStore, isServerReachable: Boolean) {
             {
                 SurfaceCard {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Navigation provider", color = SurfaceTheme.accent, fontSize = 12.sp)
+                        Text("Navigation provider", color = SurfaceTheme.accentText, fontSize = 12.sp)
                         SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                             NavigationProvider.entries.forEachIndexed { index, provider ->
                                 SegmentedButton(
@@ -62,7 +62,7 @@ fun SettingsScreen(settings: SurfaceSettingsStore, isServerReachable: Boolean) {
             {
                 SurfaceCard {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Connection", color = SurfaceTheme.accent, fontSize = 12.sp)
+                        Text("Connection", color = SurfaceTheme.accentText, fontSize = 12.sp)
                         OutlinedTextField(
                             value = settings.serverUrl,
                             onValueChange = { settings.serverUrl = it },

@@ -15,12 +15,28 @@ object SurfaceTheme {
     val warning = Color(0xFFFFA626)
     val muted = Color(0x9EFFFFFF)
 
+    /**
+     * A lighter red for small text on the dark background. The brand red [accent] is
+     * only about 4:1 against [background], below the 4.5:1 that small text needs.
+     */
+    val accentText = Color(0xFFFF5A5F)
+
     val colorScheme = darkColorScheme(
         background = background,
         surface = panel,
         primary = accent,
+        // Text and icons on red buttons. Without this Material uses a dark purple,
+        // which is hard to read on red.
+        onPrimary = Color.White,
         secondary = information,
-        error = accent
+        onSecondary = Color.White,
+        // The selected tab in the Sign in / Create account switch: a dark red tint
+        // instead of Material's default purple-grey.
+        secondaryContainer = Color(0xFF4A1417),
+        onSecondaryContainer = Color.White,
+        onBackground = Color.White,
+        onSurface = Color.White,
+        error = accentText
     )
 }
 

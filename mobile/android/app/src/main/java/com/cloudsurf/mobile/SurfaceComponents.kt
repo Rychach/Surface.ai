@@ -3,8 +3,12 @@ package com.cloudsurf.mobile
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -36,7 +40,15 @@ fun SurfaceScreen(
     content: List<@Composable () -> Unit>
 ) {
     Surface(color = SurfaceTheme.background) {
+        // The app draws edge to edge, so leave room for the status bar, the gesture bar
+        // and the keyboard. When a parent has already handled these (the tabs sit
+        // inside a Scaffold that consumes them), these add nothing.
         LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding(),
             contentPadding = PaddingValues(horizontal = 18.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
@@ -45,7 +57,7 @@ fun SurfaceScreen(
                     if (eyebrow != null) {
                         Text(
                             text = eyebrow.uppercase(),
-                            color = SurfaceTheme.accent,
+                            color = SurfaceTheme.accentText,
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.sp,
                             letterSpacing = 2.sp

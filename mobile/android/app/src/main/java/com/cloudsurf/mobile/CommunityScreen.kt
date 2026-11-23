@@ -70,7 +70,7 @@ fun CommunityScreen(hudClient: HudClient) {
         {
             SurfaceCard {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Discover rides", color = SurfaceTheme.accent, fontSize = 12.sp)
+                    Text("Discover rides", color = SurfaceTheme.accentText, fontSize = 12.sp)
                     OutlinedTextField(
                         value = country,
                         onValueChange = { country = it },
@@ -107,7 +107,7 @@ fun CommunityScreen(hudClient: HudClient) {
             }
         },
         {
-            Text("FACEBOOK RIDING GROUPS", color = SurfaceTheme.accent, fontSize = 12.sp)
+            Text("FACEBOOK RIDING GROUPS", color = SurfaceTheme.accentText, fontSize = 12.sp)
         }
     )
 

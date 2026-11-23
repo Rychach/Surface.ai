@@ -24,7 +24,7 @@ fun ProfileScreen(store: RiderProfileStore) {
             {
                 SurfaceCard {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("Rider", color = SurfaceTheme.accent, fontSize = 12.sp)
+                        Text("Rider", color = SurfaceTheme.accentText, fontSize = 12.sp)
                         OutlinedTextField(
                             value = store.profile.name,
                             onValueChange = { store.profile = store.profile.copy(name = it) },
@@ -53,7 +53,7 @@ fun ProfileScreen(store: RiderProfileStore) {
             {
                 SurfaceCard {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("Emergency contact", color = SurfaceTheme.accent, fontSize = 12.sp)
+                        Text("Emergency contact", color = SurfaceTheme.accentText, fontSize = 12.sp)
                         OutlinedTextField(
                             value = store.profile.emergencyName,
                             onValueChange = { store.profile = store.profile.copy(emergencyName = it) },

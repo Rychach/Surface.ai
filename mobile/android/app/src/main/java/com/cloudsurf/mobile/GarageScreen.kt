@@ -49,7 +49,7 @@ fun GarageScreen(garage: GarageStore) {
                 SurfaceSecondaryButton(text = "Add helmet") { showingAddHelmet = true }
             },
             {
-                Text("MOTORCYCLES", color = SurfaceTheme.accent, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                Text("MOTORCYCLES", color = SurfaceTheme.accentText, fontWeight = FontWeight.Bold, fontSize = 12.sp)
             },
             {
                 if (garage.motorcycles.isEmpty()) {
@@ -63,7 +63,7 @@ fun GarageScreen(garage: GarageStore) {
                 }
             },
             {
-                Text("HELMETS", color = SurfaceTheme.accent, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                Text("HELMETS", color = SurfaceTheme.accentText, fontWeight = FontWeight.Bold, fontSize = 12.sp)
             },
             {
                 if (garage.helmets.isEmpty()) {

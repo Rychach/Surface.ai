@@ -12,6 +12,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -243,7 +244,7 @@ private fun SurfaceApp() {
                     }
                 }
             ) { padding ->
-                Surface(modifier = Modifier.fillMaxSize(), color = SurfaceTheme.background) {
+                Surface(modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding), color = SurfaceTheme.background) {
                     SettingsScreen(settings = settings, isServerReachable = isServerReachable)
                 }
             }
@@ -288,7 +289,7 @@ private fun SurfaceApp() {
             }
         ) { padding ->
             Box(modifier = Modifier.fillMaxSize()) {
-            Surface(modifier = Modifier.fillMaxSize(), color = SurfaceTheme.background) {
+            Surface(modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding), color = SurfaceTheme.background) {
                 when (tab) {
                     SurfaceTab.DISCOVER -> CommunityScreen(hudClient = remember(settings.serverUrl) { HudClient(settings.serverUrl) })
                     SurfaceTab.RIDE -> RideScreen(settings = settings, voiceAssistant = voiceAssistant, onStartVoice = startVoice) { reachable -> isServerReachable = reachable }

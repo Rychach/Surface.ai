@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -164,8 +165,14 @@ fun AccountScreen(sessionStore: SessionTokenStore, serverUrl: String, onChangeSe
                         )
                     },
                     {
-                        androidx.compose.material3.TextButton(onClick = onChangeServer) {
-                            Text("Server: $serverUrl \u00b7 Change", color = SurfaceTheme.accent, fontSize = 13.sp)
+                        // No inner padding so it lines up with the text above, and a full-height
+                        // touch target so it is easy to tap.
+                        androidx.compose.material3.TextButton(
+                            onClick = onChangeServer,
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+                            modifier = Modifier.heightIn(min = SurfaceTouchTarget)
+                        ) {
+                            Text("Server: $serverUrl \u00b7 Change", color = SurfaceTheme.accentText, fontSize = 13.sp)
                         }
                     }
                 )
