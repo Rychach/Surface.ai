@@ -1,0 +1,791 @@
+//! Secure rider account registration and sign-in, with optional
+//! Two-Factor Authentication (2FA) on every login.
+#![allow(dead_code)]
+//!
+//! Security properties this module provides:
+//! - Passwords are never stored or logged in plain text. Each password is
+//!   hashed with Argon2id using a unique random salt per account
+//!   (`argon2::password_hash`, OWASP's recommended password hash).
+//! - Email addresses are normalized (trimmed, lowercased) before being used
+//!   as the account key.
+//! - Accounts can enroll in TOTP-based MFA (RFC 6238, compatible with
+//!   Google Authenticator, Authy, 1Password, etc.) immediately after
+//!   registering. **MFA enforcement is currently DISABLED by default** via
+//!   the `HUD_MFA_REQUIRED` environment variable (set it to `true` or `1`
+//!   to require a real 6-digit code again). This was turned off
+//!   temporarily at the project owner's request; re-enable it before any
+//!   real users rely on this server, since with it off a password alone is
+//!   enough to sign in.
+//! - **Every** login is two steps: password, then a 6-digit TOTP code (or a
+//!   one-time recovery code) when `HUD_MFA_REQUIRED` is enabled. A session
+//!   token is issued only after both steps succeed in that case; when MFA
+//!   enforcement is off, the second step still exists but accepts any code.
+//! - Session tokens are 256 bits of CSPRNG randomness (`rand::rngs::OsRng`),
+//!   returned to the client once and stored server-side only as a SHA-256
+//!   digest.
+//! - Repeated failed password *or* MFA attempts share one lockout counter
+//!   per account, with an increasing lockout window, to slow down brute
+//!   force against either factor.
+//! - Ten one-time recovery codes are issued when MFA enrollment completes,
+//!   stored server-side only as SHA-256 digests, each usable exactly once,
+//!   so a rider who loses their authenticator device is not permanently
+//!   locked out.
+//! - Account state is persisted to disk so registrations survive a server
+//!   restart. The TOTP seed is stored alongside the password hash; treat
+//!   the accounts file as sensitive and encrypt the volume/disk it lives on
+//!   in production.
+
+use argon2::{
+    password_hash::{rand_core::OsRng as PasswordHashOsRng, PasswordHash, PasswordHasher, PasswordVerifier, SaltString},
+    Argon2,
+};
+use rand::{Rng, RngCore};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::time::{SystemTime, UNIX_EPOCH};
+use tokio::sync::RwLock;
+use totp_rs::{Algorithm, Secret, TOTP};
+
+const MIN_PASSWORD_LEN: usize = 10;
+const MAX_FAILED_ATTEMPTS: u32 = 5;
+const LOCKOUT_SECONDS: i64 = 60;
+const SESSION_TOKEN_BYTES: usize = 32;
+const PENDING_TOKEN_BYTES: usize = 32;
+const PENDING_CHALLENGE_TTL_SECONDS: i64 = 300;
+const MAX_PENDING_ATTEMPTS: u32 = 5;
+const RECOVERY_CODE_COUNT: usize = 10;
+const TOTP_ISSUER: &str = "Surface";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct StoredAccount {
+    name: String,
+    email: String,
+    password_hash: String,
+    totp_secret_base32: String,
+    mfa_confirmed: bool,
+    #[serde(default)]
+    recovery_code_hashes: Vec<String>,
+    created_at_unix: i64,
+    #[serde(default)]
+    failed_attempts: u32,
+    #[serde(default)]
+    locked_until_unix: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PendingPurpose {
+    Enrollment,
+    Login,
+}
+
+struct PendingChallenge {
+    email: String,
+    purpose: PendingPurpose,
+    expires_at_unix: i64,
+    attempts: u32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AccountPublic {
+    pub name: String,
+    pub email: String,
+}
+
+#[derive(Debug)]
+pub enum AuthError {
+    InvalidEmail,
+    WeakPassword,
+    EmailAlreadyRegistered,
+    InvalidCredentials,
+    MfaNotConfirmed,
+    InvalidOrExpiredChallenge,
+    InvalidCode,
+    AccountLocked { retry_after_seconds: i64 },
+    Storage(String),
+}
+
+impl AuthError {
+    pub fn status_and_message(&self) -> (&'static str, String) {
+        match self {
+            AuthError::InvalidEmail => ("400 Bad Request", "Enter a valid email address.".to_owned()),
+            AuthError::WeakPassword => (
+                "400 Bad Request",
+                format!("Use a password with at least {MIN_PASSWORD_LEN} characters, including a letter and a number."),
+            ),
+            AuthError::EmailAlreadyRegistered => ("409 Conflict", "An account with that email already exists.".to_owned()),
+            AuthError::InvalidCredentials => ("401 Unauthorized", "The email or password is incorrect.".to_owned()),
+            AuthError::MfaNotConfirmed => (
+                "403 Forbidden",
+                "This account has not finished two-factor setup. Register again to restart setup.".to_owned(),
+            ),
+            AuthError::InvalidOrExpiredChallenge => (
+                "401 Unauthorized",
+                "This verification session has expired. Start again.".to_owned(),
+            ),
+            AuthError::InvalidCode => ("401 Unauthorized", "That code is incorrect.".to_owned()),
+            AuthError::AccountLocked { retry_after_seconds } => (
+                "423 Locked",
+                format!("Too many failed attempts. Try again in {retry_after_seconds} seconds."),
+            ),
+            AuthError::Storage(message) => ("500 Internal Server Error", message.clone()),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+pub struct RegisterRequest {
+    pub name: String,
+    pub email: String,
+    pub password: String,
+}
+
+#[derive(Serialize)]
+pub struct RegisterResponse {
+    pub pending_token: String,
+    pub totp_secret: String,
+    pub totp_uri: String,
+    pub account: AccountPublic,
+    /// Whether the client actually needs to collect and submit a real
+    /// 6-digit code for the steps that follow. Mirrors `HUD_MFA_REQUIRED`.
+    pub mfa_required: bool,
+}
+
+#[derive(Deserialize)]
+pub struct ConfirmEnrollmentRequest {
+    pub pending_token: String,
+    pub code: String,
+}
+
+#[derive(Serialize)]
+pub struct EnrollmentCompleteResponse {
+    pub token: String,
+    pub account: AccountPublic,
+    pub recovery_codes: Vec<String>,
+}
+
+#[derive(Deserialize)]
+pub struct LoginRequest {
+    pub email: String,
+    pub password: String,
+}
+
+#[derive(Serialize)]
+pub struct LoginChallengeResponse {
+    pub pending_token: String,
+    pub mfa_required: bool,
+}
+
+#[derive(Deserialize)]
+pub struct VerifyMfaRequest {
+    pub pending_token: String,
+    pub code: String,
+}
+
+#[derive(Serialize)]
+pub struct AuthResponse {
+    pub token: String,
+    pub account: AccountPublic,
+}
+
+pub struct AccountStore {
+    accounts: RwLock<HashMap<String, StoredAccount>>,
+    /// Maps a SHA-256 digest of a session token to the account email it
+    /// authenticates. Raw tokens are never stored.
+    sessions: RwLock<HashMap<String, String>>,
+    /// Short-lived challenges for the second step of enrollment or login.
+    /// Keyed by a SHA-256 digest of the pending token.
+    pending: RwLock<HashMap<String, PendingChallenge>>,
+    storage_path: PathBuf,
+    /// Read once at startup from `HUD_MFA_REQUIRED`. Defaults to `false`
+    /// (MFA disabled) — see the module-level doc comment for why, and how
+    /// to turn it back on.
+    mfa_required: bool,
+}
+
+impl AccountStore {
+    pub async fn load(storage_path: PathBuf) -> Self {
+        let mfa_required = std::env::var("HUD_MFA_REQUIRED")
+            .map(|value| matches!(value.trim(), "1" | "true" | "TRUE" | "True"))
+            .unwrap_or(false);
+        if !mfa_required {
+            tracing::warn!("HUD_MFA_REQUIRED is not set: two-factor codes are NOT being enforced. Set HUD_MFA_REQUIRED=true to re-enable.");
+        }
+        Self::load_with_mfa_required(storage_path, mfa_required).await
+    }
+
+    /// Same as [`Self::load`] but with an explicit MFA-enforcement flag
+    /// instead of reading it from the environment. Exists so tests can
+    /// deterministically exercise both policies without racing on a
+    /// process-wide environment variable across parallel test threads.
+    pub async fn load_with_mfa_required(storage_path: PathBuf, mfa_required: bool) -> Self {
+        let accounts = match tokio::fs::read_to_string(&storage_path).await {
+            Ok(contents) => serde_json::from_str(&contents).unwrap_or_default(),
+            Err(_) => HashMap::new(),
+        };
+        Self {
+            accounts: RwLock::new(accounts),
+            sessions: RwLock::new(HashMap::new()),
+            pending: RwLock::new(HashMap::new()),
+            storage_path,
+            mfa_required,
+        }
+    }
+
+    /// Step 1 of registration: create the account and a pending TOTP
+    /// enrollment challenge. No session token is issued yet.
+    pub async fn register(&self, request: RegisterRequest) -> Result<RegisterResponse, AuthError> {
+        let email = normalize_email(&request.email).ok_or(AuthError::InvalidEmail)?;
+        validate_password_strength(&request.password)?;
+
+        let mut accounts = self.accounts.write().await;
+        if let Some(existing) = accounts.get(&email) {
+            if existing.mfa_confirmed {
+                return Err(AuthError::EmailAlreadyRegistered);
+            }
+            // An incomplete enrollment exists; let the rider restart setup
+            // rather than being stuck forever if they abandoned it.
+        }
+
+        let password_hash = hash_password(&request.password);
+        let name = request.name.trim().to_owned();
+        let name = if name.is_empty() { "Rider".to_owned() } else { name };
+
+        let secret = Secret::generate_secret();
+        let totp_secret_base32 = match secret.to_encoded() {
+            Secret::Encoded(value) => value,
+            Secret::Raw(_) => unreachable!("to_encoded always returns Secret::Encoded"),
+        };
+        let totp = build_totp(&totp_secret_base32, &email).map_err(|error| AuthError::Storage(error.to_string()))?;
+        let totp_uri = totp.get_url();
+
+        let stored = StoredAccount {
+            name: name.clone(),
+            email: email.clone(),
+            password_hash,
+            totp_secret_base32: totp_secret_base32.clone(),
+            mfa_confirmed: false,
+            recovery_code_hashes: Vec::new(),
+            created_at_unix: now_unix(),
+            failed_attempts: 0,
+            locked_until_unix: 0,
+        };
+        accounts.insert(email.clone(), stored);
+        self.persist(&accounts).await?;
+        drop(accounts);
+
+        let pending_token = self.create_pending(email.clone(), PendingPurpose::Enrollment).await;
+
+        Ok(RegisterResponse {
+            pending_token,
+            totp_secret: totp_secret_base32,
+            totp_uri,
+            account: AccountPublic { name, email },
+            mfa_required: self.mfa_required,
+        })
+    }
+
+    /// Step 2 of registration: confirm the rider's authenticator app is set
+    /// up correctly, activate the account, and issue recovery codes and a
+    /// session token.
+    pub async fn confirm_enrollment(&self, request: ConfirmEnrollmentRequest) -> Result<EnrollmentCompleteResponse, AuthError> {
+        let email = self.consume_pending(&request.pending_token, PendingPurpose::Enrollment).await?;
+
+        let mut accounts = self.accounts.write().await;
+        let account = accounts.get_mut(&email).ok_or(AuthError::InvalidOrExpiredChallenge)?;
+
+        // When HUD_MFA_REQUIRED is off, any code (including an empty one
+        // the client never actually asked the user for) completes setup.
+        let valid = !self.mfa_required || {
+            let totp = build_totp(&account.totp_secret_base32, &email).map_err(|error| AuthError::Storage(error.to_string()))?;
+            totp.check_current(&request.code).unwrap_or(false)
+        };
+        if !valid {
+            return Err(AuthError::InvalidCode);
+        }
+
+        let recovery_codes = generate_recovery_codes();
+        account.recovery_code_hashes = recovery_codes.iter().map(|code| sha256_hex(code)).collect();
+        account.mfa_confirmed = true;
+        account.failed_attempts = 0;
+        account.locked_until_unix = 0;
+        let name = account.name.clone();
+        self.persist(&accounts).await?;
+        drop(accounts);
+
+        let token = self.issue_session(&email).await;
+        Ok(EnrollmentCompleteResponse {
+            token,
+            account: AccountPublic { name, email },
+            recovery_codes,
+        })
+    }
+
+    /// Step 1 of login: verify the password. On success, issues a pending
+    /// challenge for step 2 (TOTP code) instead of a session token.
+    pub async fn login(&self, request: LoginRequest) -> Result<LoginChallengeResponse, AuthError> {
+        let email = normalize_email(&request.email).ok_or(AuthError::InvalidCredentials)?;
+
+        let mut accounts = self.accounts.write().await;
+        let Some(account) = accounts.get_mut(&email) else {
+            // Do not reveal whether the email exists.
+            return Err(AuthError::InvalidCredentials);
+        };
+
+        let now = now_unix();
+        if account.locked_until_unix > now {
+            return Err(AuthError::AccountLocked { retry_after_seconds: account.locked_until_unix - now });
+        }
+
+        if !verify_password(&request.password, &account.password_hash) {
+            self.register_failure(account, now);
+            let locked_until = account.locked_until_unix;
+            self.persist(&accounts).await?;
+            if locked_until > now {
+                return Err(AuthError::AccountLocked { retry_after_seconds: locked_until - now });
+            }
+            return Err(AuthError::InvalidCredentials);
+        }
+
+        if !account.mfa_confirmed {
+            return Err(AuthError::MfaNotConfirmed);
+        }
+
+        drop(accounts);
+        let pending_token = self.create_pending(email, PendingPurpose::Login).await;
+        Ok(LoginChallengeResponse { pending_token, mfa_required: self.mfa_required })
+    }
+
+    /// Step 2 of login: verify the rider's 6-digit TOTP code, or a one-time
+    /// recovery code, and issue the real session token.
+    pub async fn verify_login_mfa(&self, request: VerifyMfaRequest) -> Result<AuthResponse, AuthError> {
+        let email = self.peek_pending(&request.pending_token, PendingPurpose::Login).await?;
+
+        let mut accounts = self.accounts.write().await;
+        let account = accounts.get_mut(&email).ok_or(AuthError::InvalidOrExpiredChallenge)?;
+
+        let now = now_unix();
+        if account.locked_until_unix > now {
+            self.discard_pending(&request.pending_token).await;
+            return Err(AuthError::AccountLocked { retry_after_seconds: account.locked_until_unix - now });
+        }
+
+        let totp = build_totp(&account.totp_secret_base32, &email).map_err(|error| AuthError::Storage(error.to_string()))?;
+        let totp_valid = totp.check_current(&request.code).unwrap_or(false);
+        let recovery_hash = sha256_hex(request.code.trim());
+        let recovery_index = account.recovery_code_hashes.iter().position(|hash| hash == &recovery_hash);
+
+        // When HUD_MFA_REQUIRED is off, the second factor is not enforced:
+        // any code (or none) passes this check.
+        if self.mfa_required && !totp_valid && recovery_index.is_none() {
+            self.register_failure(account, now);
+            let locked_until = account.locked_until_unix;
+            self.persist(&accounts).await?;
+            let attempts_exhausted = self.record_pending_attempt(&request.pending_token).await;
+            if attempts_exhausted {
+                self.discard_pending(&request.pending_token).await;
+                return Err(AuthError::InvalidOrExpiredChallenge);
+            }
+            if locked_until > now {
+                self.discard_pending(&request.pending_token).await;
+                return Err(AuthError::AccountLocked { retry_after_seconds: locked_until - now });
+            }
+            return Err(AuthError::InvalidCode);
+        }
+
+        if let Some(index) = recovery_index {
+            // Recovery codes are single-use.
+            account.recovery_code_hashes.remove(index);
+        }
+        account.failed_attempts = 0;
+        account.locked_until_unix = 0;
+        let name = account.name.clone();
+        self.persist(&accounts).await?;
+        drop(accounts);
+
+        self.discard_pending(&request.pending_token).await;
+        let token = self.issue_session(&email).await;
+        Ok(AuthResponse { token, account: AccountPublic { name, email } })
+    }
+
+    pub async fn authenticate(&self, token: &str) -> Option<AccountPublic> {
+        let digest = sha256_hex(token);
+        let sessions = self.sessions.read().await;
+        let email = sessions.get(&digest)?.clone();
+        drop(sessions);
+        let accounts = self.accounts.read().await;
+        let account = accounts.get(&email)?;
+        Some(AccountPublic { name: account.name.clone(), email: account.email.clone() })
+    }
+
+    pub async fn logout(&self, token: &str) {
+        let digest = sha256_hex(token);
+        self.sessions.write().await.remove(&digest);
+    }
+
+    fn register_failure(&self, account: &mut StoredAccount, now: i64) {
+        account.failed_attempts += 1;
+        if account.failed_attempts >= MAX_FAILED_ATTEMPTS {
+            let multiplier = 1 + (account.failed_attempts - MAX_FAILED_ATTEMPTS);
+            account.locked_until_unix = now + LOCKOUT_SECONDS * multiplier as i64;
+        }
+    }
+
+    async fn issue_session(&self, email: &str) -> String {
+        let mut bytes = [0_u8; SESSION_TOKEN_BYTES];
+        rand::rngs::OsRng.fill_bytes(&mut bytes);
+        let token = hex::encode(bytes);
+        let digest = sha256_hex(&token);
+        self.sessions.write().await.insert(digest, email.to_owned());
+        token
+    }
+
+    async fn create_pending(&self, email: String, purpose: PendingPurpose) -> String {
+        let mut bytes = [0_u8; PENDING_TOKEN_BYTES];
+        rand::rngs::OsRng.fill_bytes(&mut bytes);
+        let token = hex::encode(bytes);
+        let digest = sha256_hex(&token);
+        let challenge = PendingChallenge {
+            email,
+            purpose,
+            expires_at_unix: now_unix() + PENDING_CHALLENGE_TTL_SECONDS,
+            attempts: 0,
+        };
+        let mut pending = self.pending.write().await;
+        // Opportunistically sweep out abandoned challenges (enrollments or
+        // logins started but never finished) so the map cannot grow
+        // without bound under normal use or a deliberate flood of
+        // never-completed login attempts.
+        let now = now_unix();
+        pending.retain(|_, existing| existing.expires_at_unix >= now);
+        pending.insert(digest, challenge);
+        token
+    }
+
+    /// Validate a pending token without consuming it (used for MFA login
+    /// verification, where the token may need to be retried on a bad code).
+    async fn peek_pending(&self, token: &str, purpose: PendingPurpose) -> Result<String, AuthError> {
+        let digest = sha256_hex(token);
+        let pending = self.pending.read().await;
+        let challenge = pending.get(&digest).ok_or(AuthError::InvalidOrExpiredChallenge)?;
+        if challenge.purpose != purpose || challenge.expires_at_unix < now_unix() {
+            return Err(AuthError::InvalidOrExpiredChallenge);
+        }
+        Ok(challenge.email.clone())
+    }
+
+    /// Validate and remove a pending token in one step (used for enrollment,
+    /// which is always a single attempt per issued token).
+    async fn consume_pending(&self, token: &str, purpose: PendingPurpose) -> Result<String, AuthError> {
+        let digest = sha256_hex(token);
+        let mut pending = self.pending.write().await;
+        let challenge = pending.remove(&digest).ok_or(AuthError::InvalidOrExpiredChallenge)?;
+        if challenge.purpose != purpose || challenge.expires_at_unix < now_unix() {
+            return Err(AuthError::InvalidOrExpiredChallenge);
+        }
+        Ok(challenge.email)
+    }
+
+    async fn discard_pending(&self, token: &str) {
+        let digest = sha256_hex(token);
+        self.pending.write().await.remove(&digest);
+    }
+
+    /// Returns `true` if the pending challenge has now exceeded its retry
+    /// budget and should be discarded.
+    async fn record_pending_attempt(&self, token: &str) -> bool {
+        let digest = sha256_hex(token);
+        let mut pending = self.pending.write().await;
+        if let Some(challenge) = pending.get_mut(&digest) {
+            challenge.attempts += 1;
+            return challenge.attempts >= MAX_PENDING_ATTEMPTS;
+        }
+        true
+    }
+
+    async fn persist(&self, accounts: &HashMap<String, StoredAccount>) -> Result<(), AuthError> {
+        let json = serde_json::to_string_pretty(accounts).map_err(|error| AuthError::Storage(error.to_string()))?;
+        if let Some(parent) = self.storage_path.parent() {
+            let _ = tokio::fs::create_dir_all(parent).await;
+        }
+        tokio::fs::write(&self.storage_path, json)
+            .await
+            .map_err(|error| AuthError::Storage(error.to_string()))
+    }
+}
+
+fn build_totp(secret_base32: &str, email: &str) -> Result<TOTP, totp_rs::TotpUrlError> {
+    let secret = Secret::Encoded(secret_base32.to_owned());
+    TOTP::new(
+        Algorithm::SHA1,
+        6,
+        1,
+        30,
+        secret.to_bytes().expect("stored secret is valid base32"),
+        Some(TOTP_ISSUER.to_owned()),
+        email.to_owned(),
+    )
+}
+
+fn generate_recovery_codes() -> Vec<String> {
+    const CHARSET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let mut rng = rand::rngs::OsRng;
+    (0..RECOVERY_CODE_COUNT)
+        .map(|_| {
+            (0..10)
+                .map(|_| {
+                    let index = rng.gen_range(0..CHARSET.len());
+                    CHARSET[index] as char
+                })
+                .collect::<String>()
+        })
+        .collect()
+}
+
+fn normalize_email(raw: &str) -> Option<String> {
+    let trimmed = raw.trim().to_lowercase();
+    let at_index = trimmed.find('@')?;
+    let domain = &trimmed[at_index + 1..];
+    if trimmed.is_empty() || at_index == 0 || !domain.contains('.') || domain.len() < 3 {
+        return None;
+    }
+    Some(trimmed)
+}
+
+fn validate_password_strength(password: &str) -> Result<(), AuthError> {
+    if password.chars().count() < MIN_PASSWORD_LEN {
+        return Err(AuthError::WeakPassword);
+    }
+    let has_letter = password.chars().any(|c| c.is_alphabetic());
+    let has_digit = password.chars().any(|c| c.is_ascii_digit());
+    if !has_letter || !has_digit {
+        return Err(AuthError::WeakPassword);
+    }
+    Ok(())
+}
+
+fn hash_password(password: &str) -> String {
+    let salt = SaltString::generate(&mut PasswordHashOsRng);
+    Argon2::default()
+        .hash_password(password.as_bytes(), &salt)
+        .expect("argon2 hashing with a fresh salt does not fail")
+        .to_string()
+}
+
+fn verify_password(password: &str, stored_hash: &str) -> bool {
+    let Ok(parsed_hash) = PasswordHash::new(stored_hash) else {
+        return false;
+    };
+    Argon2::default().verify_password(password.as_bytes(), &parsed_hash).is_ok()
+}
+
+fn sha256_hex(value: &str) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(value.as_bytes());
+    hex::encode(hasher.finalize())
+}
+
+fn now_unix() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_path(name: &str) -> PathBuf {
+        std::env::temp_dir().join(format!("cloud_surf_auth_test_{name}_{}.json", now_unix()))
+    }
+
+    async fn register_and_confirm(store: &AccountStore, email: &str, password: &str) -> EnrollmentCompleteResponse {
+        let registered = store
+            .register(RegisterRequest { name: "Rider".into(), email: email.into(), password: password.into() })
+            .await
+            .expect("registration should succeed");
+        let totp = build_totp(&registered.totp_secret, &normalize_email(email).unwrap()).unwrap();
+        let code = totp.generate_current().unwrap();
+        store
+            .confirm_enrollment(ConfirmEnrollmentRequest { pending_token: registered.pending_token, code })
+            .await
+            .expect("enrollment confirmation should succeed")
+    }
+
+    #[tokio::test]
+    async fn registration_does_not_issue_a_session_until_mfa_is_confirmed() {
+        let store = AccountStore::load(temp_path("register")).await;
+        let registered = store
+            .register(RegisterRequest { name: "Rider".into(), email: "rider@example.com".into(), password: "SafeRider123".into() })
+            .await
+            .expect("registration should succeed");
+        assert!(!registered.totp_secret.is_empty());
+        assert!(registered.totp_uri.starts_with("otpauth://totp/"));
+    }
+
+    #[tokio::test]
+    async fn full_enrollment_issues_recovery_codes_and_a_session() {
+        let store = AccountStore::load(temp_path("enroll")).await;
+        let completed = register_and_confirm(&store, "enroll@example.com", "SafeRider123").await;
+        assert_eq!(completed.recovery_codes.len(), RECOVERY_CODE_COUNT);
+        assert!(store.authenticate(&completed.token).await.is_some());
+    }
+
+    #[tokio::test]
+    async fn login_requires_password_then_totp_code() {
+        let store = AccountStore::load_with_mfa_required(temp_path("login"), true).await;
+        register_and_confirm(&store, "login@example.com", "SafeRider123").await;
+
+        let challenge = store
+            .login(LoginRequest { email: "login@example.com".into(), password: "SafeRider123".into() })
+            .await
+            .expect("password step should succeed");
+        assert!(challenge.mfa_required);
+
+        let bad = store
+            .verify_login_mfa(VerifyMfaRequest { pending_token: challenge.pending_token.clone(), code: "000000".into() })
+            .await;
+        assert!(matches!(bad, Err(AuthError::InvalidCode)));
+
+        let accounts = store.accounts.read().await;
+        let secret = accounts.get("login@example.com").unwrap().totp_secret_base32.clone();
+        drop(accounts);
+        let totp = build_totp(&secret, "login@example.com").unwrap();
+        let code = totp.generate_current().unwrap();
+
+        let authenticated = store
+            .verify_login_mfa(VerifyMfaRequest { pending_token: challenge.pending_token, code })
+            .await
+            .expect("correct TOTP code should succeed");
+        assert_eq!(authenticated.account.email, "login@example.com");
+    }
+
+    #[tokio::test]
+    async fn login_fails_without_password_match() {
+        let store = AccountStore::load(temp_path("badpw")).await;
+        register_and_confirm(&store, "badpw@example.com", "SafeRider123").await;
+        let result = store
+            .login(LoginRequest { email: "badpw@example.com".into(), password: "WrongPassword1".into() })
+            .await;
+        assert!(matches!(result, Err(AuthError::InvalidCredentials)));
+    }
+
+    #[tokio::test]
+    async fn recovery_code_can_complete_login_once() {
+        let store = AccountStore::load_with_mfa_required(temp_path("recovery"), true).await;
+        let completed = register_and_confirm(&store, "recovery@example.com", "SafeRider123").await;
+        let recovery_code = completed.recovery_codes[0].clone();
+
+        let challenge = store
+            .login(LoginRequest { email: "recovery@example.com".into(), password: "SafeRider123".into() })
+            .await
+            .unwrap();
+        let authenticated = store
+            .verify_login_mfa(VerifyMfaRequest { pending_token: challenge.pending_token, code: recovery_code.clone() })
+            .await
+            .expect("recovery code should work once");
+        assert_eq!(authenticated.account.email, "recovery@example.com");
+
+        // The same recovery code must not work a second time.
+        let challenge2 = store
+            .login(LoginRequest { email: "recovery@example.com".into(), password: "SafeRider123".into() })
+            .await
+            .unwrap();
+        let reused = store
+            .verify_login_mfa(VerifyMfaRequest { pending_token: challenge2.pending_token, code: recovery_code })
+            .await;
+        assert!(matches!(reused, Err(AuthError::InvalidCode)));
+    }
+
+    #[tokio::test]
+    async fn login_succeeds_without_a_real_code_when_mfa_is_disabled() {
+        // HUD_MFA_REQUIRED=false (the current default, see the module doc
+        // comment): password alone should be enough, and whatever code the
+        // client happens to send — even empty, even wrong — must not block
+        // sign-in. This is intentionally weaker than the enforced path
+        // tested in `login_requires_password_then_totp_code`.
+        let store = AccountStore::load_with_mfa_required(temp_path("mfa_disabled"), false).await;
+        let registered = store
+            .register(RegisterRequest { name: "Rider".into(), email: "nomfa@example.com".into(), password: "SafeRider123".into() })
+            .await
+            .expect("registration should succeed");
+        assert!(!registered.mfa_required);
+
+        let completed = store
+            .confirm_enrollment(ConfirmEnrollmentRequest { pending_token: registered.pending_token, code: String::new() })
+            .await
+            .expect("enrollment should complete even with an empty code when MFA is disabled");
+        assert!(store.authenticate(&completed.token).await.is_some());
+
+        let challenge = store
+            .login(LoginRequest { email: "nomfa@example.com".into(), password: "SafeRider123".into() })
+            .await
+            .expect("password step should succeed");
+        assert!(!challenge.mfa_required);
+
+        let authenticated = store
+            .verify_login_mfa(VerifyMfaRequest { pending_token: challenge.pending_token, code: "not-a-real-code".into() })
+            .await
+            .expect("any code should be accepted while MFA enforcement is off");
+        assert_eq!(authenticated.account.email, "nomfa@example.com");
+    }
+
+    #[tokio::test]
+    async fn locks_account_after_repeated_password_failures() {
+        let store = AccountStore::load(temp_path("lockout")).await;
+        register_and_confirm(&store, "lockout@example.com", "SafeRider123").await;
+
+        for _ in 0..MAX_FAILED_ATTEMPTS {
+            let _ = store
+                .login(LoginRequest { email: "lockout@example.com".into(), password: "WrongPassword1".into() })
+                .await;
+        }
+
+        let result = store
+            .login(LoginRequest { email: "lockout@example.com".into(), password: "SafeRider123".into() })
+            .await;
+        assert!(matches!(result, Err(AuthError::AccountLocked { .. })));
+    }
+
+    #[tokio::test]
+    async fn abandoned_pending_challenges_do_not_grow_without_bound() {
+        let store = AccountStore::load(temp_path("sweep")).await;
+
+        // Simulate a rider who completed step 1 of login (or registration)
+        // and then abandoned the flow: insert a pending challenge that has
+        // already expired, without ever consuming or discarding it.
+        let abandoned_digest = sha256_hex("abandoned-token");
+        store.pending.write().await.insert(
+            abandoned_digest,
+            PendingChallenge {
+                email: "ghost@example.com".into(),
+                purpose: PendingPurpose::Login,
+                expires_at_unix: now_unix() - 10,
+                attempts: 0,
+            },
+        );
+        assert_eq!(store.pending.read().await.len(), 1);
+
+        // Creating any new pending challenge must sweep out the expired
+        // one instead of letting the map grow forever.
+        let _ = store.create_pending("rider@example.com".into(), PendingPurpose::Enrollment).await;
+        assert_eq!(store.pending.read().await.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn logout_invalidates_the_session_token() {
+        let store = AccountStore::load(temp_path("logout")).await;
+        let completed = register_and_confirm(&store, "logout@example.com", "SafeRider123").await;
+        store.logout(&completed.token).await;
+        assert!(store.authenticate(&completed.token).await.is_none());
+    }
+
+    #[test]
+    fn normalizes_email_case_and_whitespace() {
+        assert_eq!(normalize_email("  Rider@Example.COM  "), Some("rider@example.com".to_owned()));
+        assert_eq!(normalize_email("not-an-email"), None);
+        assert_eq!(normalize_email("@example.com"), None);
+    }
+}

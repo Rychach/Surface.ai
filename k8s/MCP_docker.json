@@ -1,0 +1,15 @@
+{
+  "servers": {
+    "MCP_DOCKER": {
+      "command": "docker",
+      "args": [
+        "mcp",
+        "gateway",
+        "run",
+        "--profile",
+        "web-dev"
+      ],
+      "type": "stdio"
+    }
+  }
+}

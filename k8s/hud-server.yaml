@@ -1,0 +1,122 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: cloud-surf-hud-data
+  labels:
+    app: cloud-surf-hud
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+  # storageClassName is omitted so the cluster's default class is used
+  # (hostpath on Docker Desktop). Set it explicitly on other clusters.
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cloud-surf-hud
+  labels:
+    app: cloud-surf-hud
+spec:
+  replicas: 1
+  # The accounts file lives on a ReadWriteOnce volume; stop the old pod
+  # before starting the new one so two pods never write it at once.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: cloud-surf-hud
+  template:
+    metadata:
+      labels:
+        app: cloud-surf-hud
+    spec:
+      securityContext:
+        fsGroup: 10001
+      containers:
+        - name: hud-server
+          image: cloud-surf-hud:20261118-014554
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8787
+            - name: voice
+              containerPort: 8788
+          env:
+            - name: HUD_BIND_HOST
+              value: "0.0.0.0"
+            # Accounts live on the cloud-surf-hud-data PersistentVolumeClaim, so
+            # they survive restarts, redeploys, and pod replacement.
+            - name: HUD_ACCOUNTS_PATH
+              value: "/data/accounts.json"
+            # Point this at your OpenTelemetry collector's address (IP or
+            # Service DNS name) to track rides in real time. Left unset
+            # here because no collector is deployed in this cluster yet;
+            # the app runs normally either way.
+            # - name: OTEL_EXPORTER_OTLP_ENDPOINT
+            #   value: "http://otel-collector.observability.svc.cluster.local:4318"
+            - name: OTEL_SERVICE_NAME
+              value: "cloud-surf-hud"
+            # Secrets like COYOTE_WEBHOOK_SECRET and GEMINI_API_KEY must be
+            # supplied via a Kubernetes Secret, never hardcoded here.
+            - name: COYOTE_WEBHOOK_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: cloud-surf-secrets
+                  key: coyote-webhook-secret
+                  optional: true
+            - name: GEMINI_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: cloud-surf-secrets
+                  key: gemini-api-key
+                  optional: true
+          volumeMounts:
+            - name: data
+              mountPath: /data
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8787
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8787
+            initialDelaySeconds: 5
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "64Mi"
+            limits:
+              cpu: "500m"
+              memory: "256Mi"
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: cloud-surf-hud-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cloud-surf-hud
+  labels:
+    app: cloud-surf-hud
+spec:
+  type: ClusterIP
+  selector:
+    app: cloud-surf-hud
+  ports:
+    - name: http
+      port: 8787
+      targetPort: 8787
+      protocol: TCP
+    # Rider voice assistant WebSocket (HTTP port + 1).
+    - name: voice
+      port: 8788
+      targetPort: 8788
+      protocol: TCP

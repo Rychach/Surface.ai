@@ -1,0 +1,1 @@
+<resources><style name="Theme.CloudSurf" parent="android:style/Theme.Material.Light.NoActionBar"><item name="android:fontFamily">sans</item><item name="android:colorAccent">#00A8C6</item></style></resources>

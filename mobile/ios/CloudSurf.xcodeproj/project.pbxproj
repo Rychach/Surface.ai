@@ -1,0 +1,358 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		100000000000000000000061 /* AuthClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000060 /* AuthClient.swift */; };
+		100000000000000000000063 /* SessionTokenStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000062 /* SessionTokenStore.swift */; };
+		100000000000000000000051 /* VoiceAssistantSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000050 /* VoiceAssistantSession.swift */; };
+		100000000000000000000028 /* RiderSafetyDemoView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000027 /* RiderSafetyDemoView.swift */; };
+		100000000000000000000026 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000025 /* Assets.xcassets */; };
+		100000000000000000000030 /* CloudSurfApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000003 /* CloudSurfApp.swift */; };
+		100000000000000000000031 /* CloudSurfLocationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000004 /* CloudSurfLocationService.swift */; };
+		100000000000000000000033 /* HelmetAudioPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000007 /* HelmetAudioPlayer.swift */; };
+		100000000000000000000034 /* RideHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000008 /* RideHistory.swift */; };
+		100000000000000000000035 /* CommunityView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000009 /* CommunityView.swift */; };
+		100000000000000000000036 /* CloudSurfIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000011 /* CloudSurfIntents.swift */; };
+		100000000000000000000037 /* CloudSurfHomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000012 /* CloudSurfHomeView.swift */; };
+		100000000000000000000038 /* CloudSurfOnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000013 /* CloudSurfOnboardingView.swift */; };
+		100000000000000000000039 /* MotorcycleSelector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000014 /* MotorcycleSelector.swift */; };
+		100000000000000000000040 /* GarageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000015 /* GarageView.swift */; };
+		100000000000000000000041 /* GarageAddMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000016 /* GarageAddMenu.swift */; };
+		100000000000000000000044 /* GarageModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000019 /* GarageModels.swift */; };
+		100000000000000000000045 /* MaintenanceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000022 /* MaintenanceView.swift */; };
+		100000000000000000000046 /* SurfaceDesign.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000023 /* SurfaceDesign.swift */; };
+		100000000000000000000047 /* GoogleMapsSearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000024 /* GoogleMapsSearchView.swift */; };
+		100000000000000000000042 /* GarageUpdatedView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000017 /* GarageUpdatedView.swift */; };
+		100000000000000000000043 /* RiderProfileView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000018 /* RiderProfileView.swift */; };
+		100000000000000000000A01 /* VoiceDemoView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000A02 /* VoiceDemoView.swift */; };
+		100000000000000000000A03 /* WakeWordListener.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000A04 /* WakeWordListener.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		100000000000000000000060 /* AuthClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthClient.swift; sourceTree = "<group>"; };
+		100000000000000000000062 /* SessionTokenStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionTokenStore.swift; sourceTree = "<group>"; };
+		100000000000000000000050 /* VoiceAssistantSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceAssistantSession.swift; sourceTree = "<group>"; };
+		100000000000000000000027 /* RiderSafetyDemoView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RiderSafetyDemoView.swift; sourceTree = "<group>"; };
+		100000000000000000000025 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		100000000000000000000003 /* CloudSurfApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSurfApp.swift; sourceTree = "<group>"; };
+		100000000000000000000004 /* CloudSurfLocationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSurfLocationService.swift; sourceTree = "<group>"; };
+		100000000000000000000005 /* CloudSurf.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; name = CloudSurf.app; path = Surface.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		100000000000000000000007 /* HelmetAudioPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HelmetAudioPlayer.swift; sourceTree = "<group>"; };
+		100000000000000000000008 /* RideHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RideHistory.swift; sourceTree = "<group>"; };
+		100000000000000000000009 /* CommunityView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommunityView.swift; sourceTree = "<group>"; };
+		100000000000000000000011 /* CloudSurfIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSurfIntents.swift; sourceTree = "<group>"; };
+		100000000000000000000012 /* CloudSurfHomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSurfHomeView.swift; sourceTree = "<group>"; };
+		100000000000000000000013 /* CloudSurfOnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSurfOnboardingView.swift; sourceTree = "<group>"; };
+		100000000000000000000014 /* MotorcycleSelector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MotorcycleSelector.swift; sourceTree = "<group>"; };
+		100000000000000000000015 /* GarageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GarageView.swift; sourceTree = "<group>"; };
+		100000000000000000000016 /* GarageAddMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GarageAddMenu.swift; sourceTree = "<group>"; };
+		100000000000000000000019 /* GarageModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GarageModels.swift; sourceTree = "<group>"; };
+		100000000000000000000022 /* MaintenanceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MaintenanceView.swift; sourceTree = "<group>"; };
+		100000000000000000000023 /* SurfaceDesign.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SurfaceDesign.swift; sourceTree = "<group>"; };
+		100000000000000000000024 /* GoogleMapsSearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoogleMapsSearchView.swift; sourceTree = "<group>"; };
+		100000000000000000000017 /* GarageUpdatedView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GarageUpdatedView.swift; sourceTree = "<group>"; };
+		100000000000000000000018 /* RiderProfileView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RiderProfileView.swift; sourceTree = "<group>"; };
+		100000000000000000000A02 /* VoiceDemoView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceDemoView.swift; sourceTree = "<group>"; };
+		100000000000000000000A04 /* WakeWordListener.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WakeWordListener.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		100000000000000000000001 = {
+			isa = PBXGroup;
+			children = (
+				100000000000000000000025 /* Assets.xcassets */,
+				100000000000000000000003 /* CloudSurfApp.swift */,
+				100000000000000000000004 /* CloudSurfLocationService.swift */,
+				100000000000000000000007 /* HelmetAudioPlayer.swift */,
+				100000000000000000000008 /* RideHistory.swift */,
+				100000000000000000000009 /* CommunityView.swift */,
+				100000000000000000000011 /* CloudSurfIntents.swift */,
+				100000000000000000000012 /* CloudSurfHomeView.swift */,
+				100000000000000000000013 /* CloudSurfOnboardingView.swift */,
+				100000000000000000000014 /* MotorcycleSelector.swift */,
+				100000000000000000000015 /* GarageView.swift */,
+				100000000000000000000016 /* GarageAddMenu.swift */,
+				100000000000000000000019 /* GarageModels.swift */,
+				100000000000000000000022 /* MaintenanceView.swift */,
+				100000000000000000000023 /* SurfaceDesign.swift */,
+				100000000000000000000024 /* GoogleMapsSearchView.swift */,
+				100000000000000000000017 /* GarageUpdatedView.swift */,
+				100000000000000000000018 /* RiderProfileView.swift */,
+				100000000000000000000027 /* RiderSafetyDemoView.swift */,
+				100000000000000000000050 /* VoiceAssistantSession.swift */,
+				100000000000000000000A02 /* VoiceDemoView.swift */,
+				100000000000000000000A04 /* WakeWordListener.swift */,
+				100000000000000000000060 /* AuthClient.swift */,
+				100000000000000000000062 /* SessionTokenStore.swift */,
+			);
+			sourceTree = "<group>";
+		};
+		100000000000000000000002 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				100000000000000000000005 /* CloudSurf.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		100000000000000000000010 /* CloudSurf */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 100000000000000000000101 /* Build configuration list for PBXNativeTarget "CloudSurf" */;
+			buildPhases = (
+				100000000000000000000020 /* Sources */,
+				100000000000000000000021 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = CloudSurf;
+			productName = CloudSurf;
+			productReference = 100000000000000000000005 /* CloudSurf.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		100000000000000000000000 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 2660;
+			};
+			buildConfigurationList = 100000000000000000000100 /* Build configuration list for PBXProject "CloudSurf" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 100000000000000000000001;
+			productRefGroup = 100000000000000000000002 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				100000000000000000000010 /* CloudSurf */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		100000000000000000000021 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				100000000000000000000026 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		100000000000000000000020 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				100000000000000000000030 /* CloudSurfApp.swift in Sources */,
+				100000000000000000000031 /* CloudSurfLocationService.swift in Sources */,
+				100000000000000000000033 /* HelmetAudioPlayer.swift in Sources */,
+				100000000000000000000034 /* RideHistory.swift in Sources */,
+				100000000000000000000035 /* CommunityView.swift in Sources */,
+				100000000000000000000036 /* CloudSurfIntents.swift in Sources */,
+				100000000000000000000037 /* CloudSurfHomeView.swift in Sources */,
+				100000000000000000000038 /* CloudSurfOnboardingView.swift in Sources */,
+				100000000000000000000039 /* MotorcycleSelector.swift in Sources */,
+				100000000000000000000040 /* GarageView.swift in Sources */,
+				100000000000000000000041 /* GarageAddMenu.swift in Sources */,
+				100000000000000000000044 /* GarageModels.swift in Sources */,
+				100000000000000000000045 /* MaintenanceView.swift in Sources */,
+				100000000000000000000046 /* SurfaceDesign.swift in Sources */,
+				100000000000000000000047 /* GoogleMapsSearchView.swift in Sources */,
+				100000000000000000000042 /* GarageUpdatedView.swift in Sources */,
+				100000000000000000000043 /* RiderProfileView.swift in Sources */,
+				100000000000000000000028 /* RiderSafetyDemoView.swift in Sources */,
+				100000000000000000000051 /* VoiceAssistantSession.swift in Sources */,
+				100000000000000000000A01 /* VoiceDemoView.swift in Sources */,
+				100000000000000000000A03 /* WakeWordListener.swift in Sources */,
+				100000000000000000000061 /* AuthClient.swift in Sources */,
+				100000000000000000000063 /* SessionTokenStore.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		100000000000000000000110 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_USE_HEADERMAP = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				DEAD_CODE_STRIPPING = YES;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				HEADERMAP_INCLUDES_FLAT_ENTRIES = NO;
+				HEADERMAP_INCLUDES_FRAMEWORK_ENTRIES = YES;
+				HEADERMAP_INCLUDES_NONPUBLIC_HEADERS = NO;
+				ONLY_ACTIVE_ARCH = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_VERSION = 5.0;
+				USE_HEADERMAP = YES;
+			};
+			name = Debug;
+		};
+		100000000000000000000111 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_USE_HEADERMAP = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				DEAD_CODE_STRIPPING = YES;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				HEADERMAP_INCLUDES_FLAT_ENTRIES = NO;
+				HEADERMAP_INCLUDES_FRAMEWORK_ENTRIES = YES;
+				HEADERMAP_INCLUDES_NONPUBLIC_HEADERS = NO;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_VERSION = 5.0;
+				USE_HEADERMAP = YES;
+			};
+			name = Release;
+		};
+		100000000000000000000112 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_USE_HEADERMAP = YES;
+				DEAD_CODE_STRIPPING = YES;
+				INFOPLIST_FILE = Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Surface;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.navigation";
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MARKETING_VERSION = 1.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.cloudsurf.mobile;
+				PRODUCT_MODULE_NAME = CloudSurf;
+				PRODUCT_NAME = Surface;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_MODULE_NAME = CloudSurf;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				USE_HEADERMAP = YES;
+			};
+			name = Debug;
+		};
+		100000000000000000000113 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_USE_HEADERMAP = YES;
+				DEAD_CODE_STRIPPING = YES;
+				HEADERMAP_INCLUDES_FLAT_ENTRIES = NO;
+				HEADERMAP_INCLUDES_FRAMEWORK_ENTRIES = YES;
+				HEADERMAP_INCLUDES_NONPUBLIC_HEADERS = NO;
+				INFOPLIST_FILE = Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Cloud Surf";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.navigation";
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MARKETING_VERSION = 1.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.cloudsurf.mobile;
+				PRODUCT_MODULE_NAME = CloudSurf;
+				PRODUCT_NAME = CloudSurf;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_MODULE_NAME = CloudSurf;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				USE_HEADERMAP = YES;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		100000000000000000000100 /* Build configuration list for PBXProject "CloudSurf" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				100000000000000000000110 /* Debug */,
+				100000000000000000000111 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		100000000000000000000101 /* Build configuration list for PBXNativeTarget "CloudSurf" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				100000000000000000000112 /* Debug */,
+				100000000000000000000113 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 100000000000000000000000 /* Project object */;
+}

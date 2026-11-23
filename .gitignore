@@ -1,0 +1,28 @@
+# Build output and local tooling
+/target/
+/.cargo-home/
+mobile/android/.gradle/
+mobile/android/build/
+mobile/android/app/build/
+mobile/android/.idea/
+mobile/android/local.properties
+mobile/ios/build/
+mobile/ios/**/xcuserdata/
+mobile/ios/**/*.xcuserstate
+*.apk
+*.aab
+.DS_Store
+
+# Secrets and private data: these must never be committed or enter a sandbox
+/data/
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+google-services.json
+GoogleService-Info.plist
+secrets/
+*.secret

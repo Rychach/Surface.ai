@@ -1,0 +1,668 @@
+mod alert_audio;
+mod auth;
+mod build_info;
+mod community;
+mod coyote;
+mod hud;
+mod hud_transport;
+mod live;
+mod navigation;
+mod routing;
+mod proximity;
+mod route_safety;
+mod safety;
+mod surface;
+mod telemetry;
+mod ui;
+mod voice_tools;
+mod wake;
+mod web_tools;
+
+use base64::Engine;
+use navigation::{route_url, NavigationApp};
+use reqwest::Client;
+use serde::Deserialize;
+use std::{env, error::Error, fmt};
+use tokio::io::AsyncWriteExt;
+use tracing::Instrument;
+
+const GEOCODING_ENDPOINT: &str = "https://maps.googleapis.com/maps/api/geocode/json";
+const MAPS_NAVIGATION_ENDPOINT: &str = "https://www.google.com/maps/dir/?api=1";
+
+#[derive(Debug)]
+pub enum NavigationError {
+    MissingApiKey,
+    Google(String),
+    MissingLocation,
+    Http(reqwest::Error),
+    Json(serde_json::Error),
+}
+
+impl fmt::Display for NavigationError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::MissingApiKey => write!(f, "GOOGLE_MAPS_API_KEY is not set"),
+            Self::Google(status) => write!(f, "Google Maps API error: {status}"),
+            Self::MissingLocation => write!(f, "Google Maps returned no matching location"),
+            Self::Http(error) => write!(f, "HTTP error: {error}"),
+            Self::Json(error) => write!(f, "JSON error: {error}"),
+        }
+    }
+}
+
+impl Error for NavigationError {}
+
+impl From<reqwest::Error> for NavigationError {
+    fn from(error: reqwest::Error) -> Self {
+        Self::Http(error)
+    }
+}
+
+impl From<serde_json::Error> for NavigationError {
+    fn from(error: serde_json::Error) -> Self {
+        Self::Json(error)
+    }
+}
+
+fn now_unix() -> i64 {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+/// Decide what, if anything, should be spoken to the rider right now.
+/// A fast-closing vehicle always outranks a road-surface hazard, and only
+/// the single closest hazard is spoken to avoid a stream of alerts.
+fn spoken_alert_text(frame: &hud::HudFrame) -> Option<String> {
+    if let Some(alert) = &frame.proximity_alert {
+        return Some(alert.message.clone());
+    }
+    frame
+        .nearby_hazards
+        .first()
+        .filter(|hazard| hazard.distance_m <= 60.0)
+        .map(|hazard| hazard.message.clone())
+}
+
+#[derive(Debug, Deserialize)]
+struct GeocodeResponse {
+    status: String,
+    error_message: Option<String>,
+    results: Vec<GeocodeResult>,
+}
+
+#[derive(Debug, Deserialize)]
+struct GeocodeResult {
+    formatted_address: String,
+    geometry: Geometry,
+}
+
+#[derive(Debug, Deserialize)]
+struct Geometry {
+    location: Coordinates,
+}
+
+#[derive(Debug, Deserialize)]
+struct Coordinates {
+    lat: f64,
+    lng: f64,
+}
+
+/// Resolve a destination with Google Maps and return a browser navigation URL.
+///
+/// Set `GOOGLE_MAPS_API_KEY` before calling this function. The key needs access
+/// to the Google Maps Geocoding API and should never be committed to source.
+pub async fn navigate_to(destination: &str) -> Result<String, NavigationError> {
+    let destination = destination.trim();
+    if destination.is_empty() {
+        return Err(NavigationError::MissingLocation);
+    }
+
+    let api_key = env::var("GOOGLE_MAPS_API_KEY").map_err(|_| NavigationError::MissingApiKey)?;
+
+    let response = Client::new()
+        .get(GEOCODING_ENDPOINT)
+        .query(&[("address", destination), ("key", api_key.as_str())])
+        .send()
+        .await?
+        .error_for_status()?
+        .json::<GeocodeResponse>()
+        .await?;
+
+    if response.status != "OK" {
+        return Err(NavigationError::Google(
+            response.error_message.unwrap_or(response.status),
+        ));
+    }
+
+    let location = response
+        .results
+        .first()
+        .ok_or(NavigationError::MissingLocation)?;
+
+    let url = format!(
+        "{MAPS_NAVIGATION_ENDPOINT}&destination={}&destination_place_id=&travelmode=driving",
+        urlencoding::encode(&format!(
+            "{},{}",
+            location.geometry.location.lat, location.geometry.location.lng
+        ))
+    );
+
+    println!("Destination: {}", location.formatted_address);
+    Ok(url)
+}
+
+#[tokio::main]
+async fn main() {
+    let mut args = env::args().skip(1);
+    let command = args.next();
+
+    match command.as_deref() {
+        None | Some("live") => {
+            if let Err(error) =
+                live::run_live_session(tokio::io::stdin(), tokio::io::stdout()).await
+            {
+                eprintln!("Live session failed: {error}");
+                std::process::exit(1);
+            }
+        }
+        Some("alert-audio") => {
+            let message = args.collect::<Vec<_>>().join(" ");
+            match alert_audio::generate_spoken_alert(&message).await {
+                Ok(audio) => tokio::io::stdout().write_all(&audio).await.unwrap(),
+                Err(error) => {
+                    eprintln!("Alert audio failed: {error}");
+                    std::process::exit(1);
+                }
+            }
+        }
+        Some("community") => {
+            if let Err(error) = community_mode().await {
+                eprintln!("Community search failed: {error}");
+                std::process::exit(1);
+            }
+        }
+        Some("hud") => {
+            if let Err(error) = hud_mode().await {
+                eprintln!("HUD input failed: {error}");
+                std::process::exit(1);
+            }
+        }
+        Some("hud-server") => {
+            let port = args.next().unwrap_or_else(|| "8787".to_owned());
+            let bind_host_preview = env::var("HUD_BIND_HOST").unwrap_or_else(|_| "127.0.0.1".to_owned());
+            let _telemetry_guard = telemetry::init(&bind_host_preview, &port);
+            if let Err(error) = hud_server(&port).await {
+                eprintln!("HUD server failed: {error}");
+                std::process::exit(1);
+            }
+        }
+        Some("--help") | Some("-h") => {
+            println!("Usage: cloud_surf [live]");
+            println!("       cloud_surf hud-server [port]");
+            eprintln!("       cloud_surf hud-server [port]");
+            println!("       cloud_surf hud < telemetry.jsonl");
+            eprintln!("       cloud_surf hud < telemetry.jsonl");
+            eprintln!(
+                "       cloud_surf navigate <waze|google-maps|apple-maps|coyote> <destination>"
+            );
+            println!();
+            println!("Default mode connects to Gemini 3.1 Flash Live.");
+            println!("Pipe 16 kHz PCM microphone input to stdin and receive PCM audio on stdout.");
+        }
+        Some("navigate") => {
+            let app = args.next().unwrap_or_else(|| "google-maps".to_owned());
+            let destination = args.collect::<Vec<_>>().join(" ");
+            if destination.trim().is_empty() {
+                eprintln!(
+                    "Usage: cloud_surf navigate <waze|google-maps|apple-maps|coyote> <destination>"
+                );
+                std::process::exit(2);
+            }
+            let app = match app.parse::<NavigationApp>() {
+                Ok(app) => app,
+                Err(error) => {
+                    eprintln!("Navigation failed: {error}");
+                    std::process::exit(2);
+                }
+            };
+            println!("Open in {app}: {}", route_url(app, &destination));
+        }
+        Some(other) => {
+            eprintln!("Unknown command: {other}");
+            eprintln!(
+                "       cloud_surf navigate <waze|google-maps|apple-maps|coyote> <destination>"
+            );
+            std::process::exit(2);
+        }
+    }
+}
+
+async fn community_mode() -> Result<(), Box<dyn Error>> {
+    use tokio::io::{AsyncBufReadExt, BufReader};
+    let mut lines = BufReader::new(tokio::io::stdin()).lines();
+    while let Some(line) = lines.next_line().await? {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let search: community::RideSearch = serde_json::from_str(&line)?;
+        println!("{}", serde_json::to_string(&community::search(search))?);
+    }
+    Ok(())
+}
+
+async fn hud_mode() -> Result<(), Box<dyn Error>> {
+    use tokio::io::{AsyncBufReadExt, BufReader};
+
+    let stdin = BufReader::new(tokio::io::stdin());
+    let mut lines = stdin.lines();
+    while let Some(line) = lines.next_line().await? {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let input: hud::HudInput = serde_json::from_str(&line)?;
+        let frame = hud::render(input);
+        println!("{}", hud_transport::encode_json(&frame)?);
+    }
+    Ok(())
+}
+
+/// Accept rider voice connections on a dedicated port and bridge each one
+/// to Gemini Live. Kept separate from the main HTTP listener because the
+/// HUD server's request parsing is hand-rolled and does not implement a
+/// WebSocket upgrade; this listener performs the WebSocket handshake
+/// directly on each freshly accepted connection instead.
+async fn run_voice_bridge(
+    bind_host: &str,
+    port: u16,
+    state: voice_tools::VoiceAgentState,
+    accounts: std::sync::Arc<auth::AccountStore>,
+) -> Result<(), Box<dyn Error>> {
+    use tokio::net::TcpListener;
+    use tokio_tungstenite::tungstenite::handshake::server::{Request, Response};
+    use tokio_tungstenite::tungstenite::protocol::{frame::coding::CloseCode, CloseFrame};
+
+    let listener = TcpListener::bind((bind_host, port)).await?;
+    eprintln!("Rider voice bridge listening on ws://{bind_host}:{port}");
+    loop {
+        let (socket, _) = listener.accept().await?;
+        let state = state.clone();
+        let accounts = std::sync::Arc::clone(&accounts);
+        tokio::spawn(async move {
+            // The session token arrives on the WebSocket handshake, either as
+            // `Authorization: Bearer <token>` or a `?token=` query parameter.
+            let mut token: Option<String> = None;
+            let mut hands_free = false;
+            let handshake = tokio_tungstenite::accept_hdr_async(socket, |request: &Request, response: Response| {
+                token = request
+                    .headers()
+                    .get("authorization")
+                    .and_then(|value| value.to_str().ok())
+                    .and_then(|value| value.strip_prefix("Bearer "))
+                    .map(str::to_owned)
+                    .or_else(|| {
+                        request.uri().query().and_then(|query| {
+                            query.split('&').find_map(|pair| pair.strip_prefix("token=").map(str::to_owned))
+                        })
+                    });
+                hands_free = request.uri().query().is_some_and(|query| {
+                    query.split('&').any(|pair| matches!(pair, "hands_free=1" | "hands_free=true"))
+                });
+                Ok(response)
+            })
+            .await;
+            let mut ws_stream = match handshake {
+                Ok(ws_stream) => ws_stream,
+                Err(error) => {
+                    eprintln!("Voice WebSocket handshake failed: {error}");
+                    return;
+                }
+            };
+
+            // Voice sessions spend Gemini quota and expose profile data, so
+            // they require a signed-in rider.
+            let account = match token {
+                Some(token) => accounts.authenticate(&token).await,
+                None => None,
+            };
+            let Some(account) = account else {
+                let _ = ws_stream
+                    .close(Some(CloseFrame { code: CloseCode::Policy, reason: "Sign in to use the voice assistant.".into() }))
+                    .await;
+                return;
+            };
+
+            let (mut session, outbound_rx) = voice_tools::SessionContext::new(Some(account));
+            session.hands_free = hands_free;
+            if let Err(error) = live::bridge_phone_voice(ws_stream, state, session, outbound_rx).await {
+                eprintln!("Voice session failed: {error}");
+            }
+        });
+    }
+}
+
+async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
+    use std::sync::Arc;
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+    use tokio::net::TcpListener;
+    use tokio::sync::RwLock;
+
+    eprintln!("{}", build_info::startup_banner());
+
+    let bind_host = env::var("HUD_BIND_HOST").unwrap_or_else(|_| "127.0.0.1".to_owned());
+    let listener = TcpListener::bind((bind_host.as_str(), port.parse::<u16>()?)).await?;
+    let latest = Arc::new(RwLock::new(None::<serde_json::Value>));
+    let hazards = Arc::new(RwLock::new(route_safety::HazardMap::new()));
+    let last_spoken = Arc::new(RwLock::new(None::<String>));
+    let accounts = Arc::new(
+        auth::AccountStore::load(
+            env::var("HUD_ACCOUNTS_PATH")
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(|_| std::path::PathBuf::from("data/accounts.json")),
+        )
+        .await,
+    );
+
+    let voice_agent_state = voice_tools::VoiceAgentState::new(Arc::clone(&latest), Arc::clone(&hazards));
+    let voice_port = env::var("HUD_VOICE_PORT")
+        .ok()
+        .and_then(|value| value.parse::<u16>().ok())
+        .unwrap_or_else(|| port.parse::<u16>().unwrap_or(8787) + 1);
+    let voice_bind_host = bind_host.clone();
+    let voice_accounts = Arc::clone(&accounts);
+    tokio::spawn(async move {
+        if let Err(error) = run_voice_bridge(&voice_bind_host, voice_port, voice_agent_state, voice_accounts).await {
+            eprintln!("Voice bridge failed: {error}");
+        }
+    });
+
+    eprintln!("HUD dashboard listening on http://{bind_host}:{port}");
+    loop {
+        let (mut socket, _) = listener.accept().await?;
+        let latest = Arc::clone(&latest);
+        let hazards = Arc::clone(&hazards);
+        let last_spoken = Arc::clone(&last_spoken);
+        let accounts = Arc::clone(&accounts);
+        tokio::spawn(async move {
+            let peer_addr = socket.peer_addr().ok();
+            // True when the request comes from the machine running the server,
+            // so the voice test page can send it to `localhost` (secure context).
+            let same_machine = match (peer_addr, socket.local_addr().ok()) {
+                (Some(peer), Some(local)) => peer.ip() == local.ip() || peer.ip().is_loopback(),
+                _ => false,
+            };
+            let result: Result<(), Box<dyn Error + Send + Sync>> = async {
+                let mut reader = BufReader::new(&mut socket);
+                let mut request_line = String::new();
+                reader.read_line(&mut request_line).await?;
+                let mut headers = String::new();
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).await?;
+                    if line == "\r\n" || line.is_empty() { break; }
+                    headers.push_str(&line);
+                }
+                let content_length = headers.lines().find_map(|line| {
+                    line.strip_prefix("Content-Length:").or_else(|| line.strip_prefix("content-length:"))
+                }).and_then(|value| value.trim().parse::<usize>().ok()).unwrap_or(0);
+                let mut body = vec![0; content_length];
+                reader.read_exact(&mut body).await?;
+                let (status, content_type, response_body) = if request_line.starts_with("GET / ") {
+                    ("200 OK", "text/html; charset=utf-8", ui::DASHBOARD_HTML.to_owned())
+                } else if request_line.starts_with("GET /voice-test") {
+                    ("200 OK", "text/html; charset=utf-8", ui::VOICE_TEST_HTML.replace("data-same-machine=\"unknown\"", &format!("data-same-machine=\"{same_machine}\"")))
+                } else if request_line.starts_with("GET /health") {
+                    ("200 OK", "application/json", r#"{"status":"ok"}"#.to_owned())
+                } else if request_line.starts_with("GET /version") {
+                    let build_timestamp_unix = build_info::build_timestamp_unix();
+                    let build_time_utc = build_info::format_utc(build_timestamp_unix);
+                    (
+                        "200 OK",
+                        "application/json",
+                        serde_json::json!({
+                            "build_timestamp_unix": build_timestamp_unix,
+                            "build_time_utc": build_time_utc,
+                        })
+                        .to_string(),
+                    )
+                } else if request_line.starts_with("GET /api/frame") {
+                    let frame = latest.read().await.clone().unwrap_or_else(|| serde_json::json!({"type":"hud_frame","status":"waiting"}));
+                    ("200 OK", "application/json", frame.to_string())
+                } else if request_line.starts_with("GET /api/alert-audio") {
+                    let audio = latest.read().await.clone().and_then(|value| value.get("audio_pcm_base64").cloned()).unwrap_or(serde_json::Value::Null);
+                    ("200 OK", "application/json", serde_json::json!({"pcm_base64": audio}).to_string())
+                } else if request_line.starts_with("POST /api/community/search") {
+                    let search: community::RideSearch = serde_json::from_slice(&body)?;
+                    tracing::info!(country = %search.country, radius_km = search.radius_km, "community_search");
+                    ("200 OK", "application/json", serde_json::to_string(&community::search(search))?)
+                } else if request_line.starts_with("POST /coyote/webhook") {
+                    let signature = headers.lines().find_map(|line| {
+                        line.strip_prefix("X-Coyote-Signature:").or_else(|| line.strip_prefix("x-coyote-signature:"))
+                    }).map(str::trim).unwrap_or("");
+                    let secret = coyote::webhook_secret()?;
+                    if !coyote::verify_coyote_signature(&body, signature, &secret) {
+                        ("401 Unauthorized", "application/json", r#"{"error":"invalid signature"}"#.to_owned())
+                    } else {
+                        let alert = coyote::validate_alert(serde_json::from_slice(&body)?)?;
+                        let message = format!("Coyote alert: {} in {} meters. Reduce speed and ride safely.", alert.kind.replace('_', " "), alert.distance_m.round());
+                        let audio_error = match alert_audio::generate_spoken_alert(&message).await {
+                            Ok(audio) => { *latest.write().await = Some(serde_json::json!({"type":"coyote_alert","alert":alert,"audio_pcm_base64":base64::engine::general_purpose::STANDARD.encode(audio)})); None },
+                            Err(error) => Some(error.to_string()),
+                        };
+                        let response = serde_json::json!({"accepted": audio_error.is_none(), "audio_error": audio_error});
+                        ("200 OK", "application/json", response.to_string())
+                    }
+                } else if request_line.starts_with("GET /api/hazards/nearby") {
+                    let query = request_line
+                        .split_whitespace()
+                        .nth(1)
+                        .and_then(|path| path.split_once('?'))
+                        .map(|(_, query)| query)
+                        .unwrap_or("");
+                    let params: std::collections::HashMap<String, String> = query
+                        .split('&')
+                        .filter_map(|pair| pair.split_once('='))
+                        .map(|(key, value)| (key.to_owned(), value.to_owned()))
+                        .collect();
+                    let lat = params.get("lat").and_then(|value| value.parse::<f64>().ok());
+                    let lon = params.get("lon").and_then(|value| value.parse::<f64>().ok());
+                    let heading = params.get("heading").and_then(|value| value.parse::<f64>().ok());
+                    match (lat, lon) {
+                        (Some(lat), Some(lon)) => {
+                            let now = now_unix();
+                            let nearby = hazards.read().await.relevant_alerts(lat, lon, heading, now);
+                            tracing::info!(latitude = lat, longitude = lon, hazard_count = nearby.len(), "hazard_query");
+                            ("200 OK", "application/json", serde_json::json!({"hazards": nearby}).to_string())
+                        }
+                        _ => ("400 Bad Request", "application/json", r#"{"error":"lat and lon query parameters are required"}"#.to_owned()),
+                    }
+                } else if request_line.starts_with("POST /api/hazards/report") {
+                    #[derive(serde::Deserialize)]
+                    struct HazardReportRequest {
+                        latitude: f64,
+                        longitude: f64,
+                        material: surface::SurfaceMaterial,
+                        confidence: f32,
+                    }
+                    match serde_json::from_slice::<HazardReportRequest>(&body) {
+                        Ok(payload)
+                            if payload.latitude.is_finite()
+                                && payload.longitude.is_finite()
+                                && payload.confidence.is_finite()
+                                && (0.0..=1.0).contains(&payload.confidence) =>
+                        {
+                            hazards.write().await.report(route_safety::HazardReport {
+                                material: payload.material,
+                                latitude: payload.latitude,
+                                longitude: payload.longitude,
+                                confidence: payload.confidence,
+                                reported_at_unix: now_unix(),
+                                source: "community".to_owned(),
+                            });
+                            tracing::info!(
+                                material = ?payload.material,
+                                confidence = payload.confidence,
+                                latitude = payload.latitude,
+                                longitude = payload.longitude,
+                                "hazard_report"
+                            );
+                            ("200 OK", "application/json", r#"{"accepted":true}"#.to_owned())
+                        }
+                        _ => ("400 Bad Request", "application/json", r#"{"error":"invalid hazard report"}"#.to_owned()),
+                    }
+                } else if request_line.starts_with("POST /api/auth/register") {
+                    match serde_json::from_slice::<auth::RegisterRequest>(&body) {
+                        Ok(payload) => match accounts.register(payload).await {
+                            Ok(response) => {
+                                tracing::info!(email = %response.account.email, "auth_register");
+                                ("200 OK", "application/json", serde_json::to_string(&response)?)
+                            }
+                            Err(error) => {
+                                let (status, message) = error.status_and_message();
+                                (status, "application/json", serde_json::json!({"error": message}).to_string())
+                            }
+                        },
+                        Err(_) => ("400 Bad Request", "application/json", r#"{"error":"invalid registration request"}"#.to_owned()),
+                    }
+                } else if request_line.starts_with("POST /api/auth/mfa/enroll/confirm") {
+                    match serde_json::from_slice::<auth::ConfirmEnrollmentRequest>(&body) {
+                        Ok(payload) => match accounts.confirm_enrollment(payload).await {
+                            Ok(response) => {
+                                tracing::info!(email = %response.account.email, "auth_mfa_enrolled");
+                                ("200 OK", "application/json", serde_json::to_string(&response)?)
+                            }
+                            Err(error) => {
+                                let (status, message) = error.status_and_message();
+                                (status, "application/json", serde_json::json!({"error": message}).to_string())
+                            }
+                        },
+                        Err(_) => ("400 Bad Request", "application/json", r#"{"error":"invalid enrollment confirmation request"}"#.to_owned()),
+                    }
+                } else if request_line.starts_with("POST /api/auth/login") {
+                    match serde_json::from_slice::<auth::LoginRequest>(&body) {
+                        Ok(payload) => match accounts.login(payload).await {
+                            Ok(response) => {
+                                tracing::info!("auth_login_password_ok");
+                                ("200 OK", "application/json", serde_json::to_string(&response)?)
+                            }
+                            Err(error) => {
+                                let (status, message) = error.status_and_message();
+                                (status, "application/json", serde_json::json!({"error": message}).to_string())
+                            }
+                        },
+                        Err(_) => ("400 Bad Request", "application/json", r#"{"error":"invalid login request"}"#.to_owned()),
+                    }
+                } else if request_line.starts_with("POST /api/auth/mfa/verify") {
+                    match serde_json::from_slice::<auth::VerifyMfaRequest>(&body) {
+                        Ok(payload) => match accounts.verify_login_mfa(payload).await {
+                            Ok(response) => {
+                                tracing::info!(email = %response.account.email, "auth_login_complete");
+                                ("200 OK", "application/json", serde_json::to_string(&response)?)
+                            }
+                            Err(error) => {
+                                let (status, message) = error.status_and_message();
+                                (status, "application/json", serde_json::json!({"error": message}).to_string())
+                            }
+                        },
+                        Err(_) => ("400 Bad Request", "application/json", r#"{"error":"invalid MFA verification request"}"#.to_owned()),
+                    }
+                } else if request_line.starts_with("POST /api/auth/logout") {
+                    let token = headers.lines().find_map(|line| {
+                        line.strip_prefix("Authorization:").or_else(|| line.strip_prefix("authorization:"))
+                    }).map(str::trim).and_then(|value| value.strip_prefix("Bearer ")).unwrap_or("");
+                    accounts.logout(token).await;
+                    ("200 OK", "application/json", r#"{"accepted":true}"#.to_owned())
+                } else if request_line.starts_with("POST /frame") {
+                    let input: hud::HudInput = serde_json::from_slice(&body)?;
+                    let gps_lat = input.gps.latitude;
+                    let gps_lon = input.gps.longitude;
+                    let heading = input.gps.heading_deg;
+                    let frame_timestamp = input.timestamp_unix;
+                    let frame = hud::render(input);
+                    if let Some(alert) = &frame.surface_hazard {
+                        let (hazard_lat, hazard_lon) = match heading {
+                            Some(bearing) => route_safety::project(gps_lat, gps_lon, bearing, alert.distance_m as f64),
+                            None => (gps_lat, gps_lon),
+                        };
+                        hazards.write().await.report(route_safety::HazardReport {
+                            material: alert.material,
+                            latitude: hazard_lat,
+                            longitude: hazard_lon,
+                            confidence: alert.confidence,
+                            reported_at_unix: frame_timestamp,
+                            source: "self-report".to_owned(),
+                        });
+                    }
+                    hazards.write().await.prune(frame_timestamp);
+                    let nearby = hazards.read().await.relevant_alerts(gps_lat, gps_lon, heading, frame_timestamp);
+                    let frame = frame.with_nearby_hazards(nearby);
+                    tracing::info!(
+                        speed_kmh = ?frame.speed_kmh,
+                        speed_limit_kmh = ?frame.speed_limit_kmh,
+                        latitude = gps_lat,
+                        longitude = gps_lon,
+                        heading_deg = ?heading,
+                        nearby_hazard_count = frame.nearby_hazards.len(),
+                        proximity_alert = ?frame.proximity_alert.as_ref().map(|a| &a.severity),
+                        coyote_alert = frame.coyote_alert.is_some(),
+                        navigation_provider = ?frame.navigation_provider,
+                        "ride_frame"
+                    );
+                    let packet = hud_transport::encode_phone(&frame);
+                    *latest.write().await = Some(packet.clone());
+
+                    let spoken_text = spoken_alert_text(&frame);
+                    let should_speak = {
+                        let mut guard = last_spoken.write().await;
+                        let changed = *guard != spoken_text;
+                        *guard = spoken_text.clone();
+                        changed
+                    };
+                    if should_speak {
+                        if let Some(message) = spoken_text {
+                            let latest = Arc::clone(&latest);
+                            tokio::spawn(async move {
+                                match alert_audio::generate_spoken_alert(&message).await {
+                                    Ok(audio) => {
+                                        let encoded = base64::engine::general_purpose::STANDARD.encode(audio);
+                                        let mut guard = latest.write().await;
+                                        if let Some(serde_json::Value::Object(map)) = guard.as_mut() {
+                                            map.insert("audio_pcm_base64".to_owned(), serde_json::Value::String(encoded));
+                                        }
+                                    }
+                                    Err(error) => eprintln!("Spoken alert failed: {error}"),
+                                }
+                            });
+                        }
+                    }
+
+                    ("200 OK", "application/json", packet.to_string())
+                } else {
+                    ("404 Not Found", "application/json", r#"{"error":"not found"}"#.to_owned())
+                };
+                let response = format!("HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{response_body}", response_body.len());
+                socket.write_all(response.as_bytes()).await?;
+                Ok(())
+            }
+            .instrument(tracing::info_span!("hud_request", peer = ?peer_addr))
+            .await;
+            if let Err(error) = result {
+                eprintln!("HUD request failed: {error}");
+            }
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_destination_is_rejected_before_network_call() {
+        let runtime = tokio::runtime::Runtime::new().expect("runtime");
+        let result = runtime.block_on(navigate_to("  "));
+        assert!(matches!(result, Err(NavigationError::MissingLocation)));
+    }
+}

@@ -1,0 +1,445 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Surface voice assistant test</title>
+<style>
+  :root { --bg:#09090b; --panel:#18181d; --elev:#252430; --accent:#eb0e14; --ok:#40d17a; --warn:#ffa626; --muted:#a3a3ad; --text:#fff; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
+  header { padding:22px 24px 6px; }
+  header .eyebrow { color:var(--accent); font-size:12px; font-weight:700; letter-spacing:2px; text-transform:uppercase; }
+  h1 { margin:4px 0 6px; font-size:28px; }
+  header p { margin:0; color:var(--muted); max-width:760px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(340px,1fr)); gap:16px; padding:16px 24px 40px; }
+  .card { background:var(--panel); border-radius:20px; padding:18px; }
+  .banner { margin:8px 24px 0; padding:12px 16px; border-radius:14px; background:rgba(255,166,38,.14); color:var(--warn); }
+  .banner a { color:#fff; }
+  .card.wide { grid-column:1/-1; }
+  h2 { margin:0 0 10px; font-size:17px; }
+  label { display:block; font-size:12px; color:var(--muted); margin:10px 0 4px; }
+  input[type=text], input[type=email], input[type=password], textarea {
+    width:100%; background:var(--elev); color:var(--text); border:1px solid #34323f; border-radius:12px; padding:10px 12px; font:inherit; }
+  textarea { min-height:190px; font:12px/1.4 ui-monospace,Menlo,monospace; }
+  button { background:var(--accent); color:#fff; border:0; border-radius:12px; padding:10px 16px; font:inherit; font-weight:600; cursor:pointer; }
+  button.secondary { background:var(--elev); }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .muted { color:var(--muted); font-size:12px; }
+  .pill { display:inline-block; padding:3px 10px; border-radius:999px; background:var(--elev); font-size:12px; }
+  .pill.ok { background:rgba(64,209,122,.18); color:var(--ok); }
+  .pill.warn { background:rgba(255,166,38,.18); color:var(--warn); }
+  .meter { height:8px; background:var(--elev); border-radius:99px; overflow:hidden; margin-top:10px; }
+  .meter > div { height:100%; width:0; background:var(--ok); transition:width .08s; }
+  .phone { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .phone div { background:var(--elev); border-radius:12px; padding:10px 12px; }
+  .phone b { display:block; font-size:11px; color:var(--muted); font-weight:600; text-transform:uppercase; letter-spacing:1px; }
+  .phone div.changed { outline:2px solid var(--ok); }
+  .tests { list-style:none; padding:0; margin:12px 0 0; display:grid; gap:6px; }
+  .tests li { background:var(--elev); border-radius:12px; padding:9px 12px; display:flex; justify-content:space-between; gap:10px; }
+  .tests small { display:block; color:var(--muted); }
+  #feed { height:340px; overflow-y:auto; display:flex; flex-direction:column; gap:8px; padding-right:4px; }
+  .bubble { max-width:80%; padding:8px 12px; border-radius:14px; }
+  .bubble.user { align-self:flex-end; background:rgba(235,14,20,.28); }
+  .bubble.assistant { align-self:flex-start; background:var(--elev); }
+  .action { display:flex; gap:10px; align-items:center; }
+  .action .dot { width:28px; height:28px; border-radius:50%; display:grid; place-items:center; background:rgba(64,209,122,.16); color:var(--ok); font-size:14px; flex:none; }
+  .action.problem .dot { background:rgba(255,166,38,.16); color:var(--warn); }
+  .action b { font-size:13px; } .action span { display:block; font-size:11px; color:var(--muted); }
+</style>
+</head>
+<body data-same-machine="unknown">
+<header>
+  <div class="eyebrow">Local test</div>
+  <h1>Voice assistant test</h1>
+  <p>This page acts as the phone: it uses this computer's microphone and speakers, shows what the assistant hears, says, and does, and applies its commands to the simulated phone below. Use headphones for the best result.</p>
+</header>
+
+<div id="banner" class="banner" hidden></div>
+
+<div class="grid">
+  <section class="card" id="auth-card">
+    <h2>1. Sign in</h2>
+    <label for="email">Email</label><input id="email" type="email" autocomplete="username">
+    <label for="password">Password</label><input id="password" type="password" autocomplete="current-password">
+    <div id="code-row" hidden><label for="code">6-digit code</label><input id="code" type="text" inputmode="numeric" autocomplete="one-time-code"></div>
+    <div class="row" style="margin-top:12px"><button id="signin">Sign in</button><span id="auth-status" class="pill">Signed out</span></div>
+  </section>
+
+  <section class="card">
+    <h2>2. Talk to it</h2>
+    <div class="row">
+      <button id="start" disabled>Start session</button>
+      <button id="stop" class="secondary" disabled>Stop</button>
+      <span id="state" class="pill">Idle</span>
+    </div>
+    <label><input type="checkbox" id="use-mic" checked> Use my microphone</label>
+    <label><input type="checkbox" id="hands-free"> Hands-free: stay quiet until I say &ldquo;Hey Surface&rdquo;</label>
+    <label><input type="checkbox" id="gate-mic" checked> Pause the mic while the assistant speaks (turn it off to talk over the assistant; use headphones)</label>
+    <div class="meter"><div id="level"></div></div>
+    <label for="typed">Or type something to say</label>
+    <div class="row"><input id="typed" type="text" placeholder="e.g. What bikes are in my garage?" style="flex:1"><button id="send" class="secondary" disabled>Send</button></div>
+    <p class="muted" id="hint">Sign in first, then start a session and speak.</p>
+  </section>
+
+  <section class="card">
+    <h2>Simulated phone</h2>
+    <div class="phone" id="phone"></div>
+    <div class="row" style="margin-top:10px"><button id="reset-phone" class="secondary">Reset phone</button></div>
+  </section>
+
+  <section class="card">
+    <h2>What the assistant can read</h2>
+    <p class="muted">The app shares this snapshot of the profile and garage. Edit it to test different answers.</p>
+    <textarea id="context" spellcheck="false"></textarea>
+    <div class="row" style="margin-top:10px"><button id="apply-context" class="secondary">Apply</button><span id="context-status" class="muted"></span></div>
+  </section>
+
+  <section class="card">
+    <h2>3. Guided test</h2>
+    <p class="muted">Asks the assistant each request for you and checks that it used the right tool and that the phone changed.</p>
+    <div class="row"><button id="run-tests" disabled>Run guided test</button><span id="test-summary" class="pill">Not run</span></div>
+    <ul class="tests" id="tests"></ul>
+  </section>
+
+  <section class="card wide">
+    <div class="row" style="justify-content:space-between"><h2 style="margin:0">Conversation and actions</h2><button id="clear" class="secondary">Clear</button></div>
+    <div id="feed" style="margin-top:12px"></div>
+  </section>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const DEFAULT_CONTEXT = {
+  profile: { name: "Alex Rider", phone: "+1 555 010 1111", email: "alex@example.com", emergency_name: "Sam Rider", emergency_phone: "+1 555 010 2222" },
+  garage: [{ name: "Ducati Panigale V4", make: "Ducati", model: "Panigale V4", year: 2023 }, { name: "Honda CB500X", make: "Honda", model: "CB500X", year: 2020 }],
+  helmets: [{ name: "Shoei RF-1400", brand: "Shoei", model: "RF-1400" }]
+};
+const DEFAULT_PHONE = { screen: "ride", speed_unit: "km/h", navigation_provider: "apple_maps", camera_alerts: true, overspeed_alerts: true, call: "", opened: "", openedUrl: "" };
+let places = {};
+
+let token = "", ws = null, ctx = null, micStream = null, micNode = null, ready = false;
+let nextPlayTime = 0, pendingPhrase = null, feed = [], phone = { ...DEFAULT_PHONE }, toolWaiters = [];
+
+/* ---------- helpers ---------- */
+const setState = (text, cls = "") => { $("state").textContent = text; $("state").className = "pill " + cls; };
+async function api(path, body) {
+  const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || ("Request failed (" + r.status + ")"));
+  return j;
+}
+
+/* ---------- sign in ---------- */
+$("signin").onclick = async () => {
+  $("auth-status").textContent = "Signing in…"; $("auth-status").className = "pill";
+  try {
+    const c = await api("/api/auth/login", { email: $("email").value, password: $("password").value });
+    if (c.mfa_required && !$("code").value) { $("code-row").hidden = false; throw new Error("Enter your 6-digit code, then sign in again."); }
+    const r = await api("/api/auth/mfa/verify", { pending_token: c.pending_token, code: $("code").value || "" });
+    token = r.token;
+    $("auth-status").textContent = "Signed in as " + r.account.email; $("auth-status").className = "pill ok";
+    $("start").disabled = false;
+    $("hint").textContent = "Start a session, then speak or use the guided test.";
+  } catch (e) { $("auth-status").textContent = e.message; $("auth-status").className = "pill warn"; }
+};
+
+/* ---------- simulated phone ---------- */
+const PHONE_FIELDS = [["screen", "Screen"], ["speed_unit", "Speed unit"], ["navigation_provider", "Navigation app"], ["camera_alerts", "Camera alerts"], ["overspeed_alerts", "Overspeed alerts"], ["call", "Phone call"], ["opened", "Maps opened"], ["places", "Saved places"]];
+let lastPhone = { ...phone }, lastPlaces = "{}";
+/* The only links a phone may open on the assistant's say-so: https links to the maps services. */
+function allowedLink(link) {
+  try {
+    const u = new URL(link);
+    if (u.protocol !== "https:" || u.username || u.password || u.port) return false;
+    if (u.hostname === "www.google.com") return u.pathname.startsWith("/maps");
+    if (u.hostname === "maps.apple.com") return true;
+    return (u.hostname === "waze.com" || u.hostname === "www.waze.com") && u.pathname.startsWith("/ul");
+  } catch { return false; }
+}
+function renderPhone() {
+  $("phone").innerHTML = PHONE_FIELDS.map(([k, label]) => {
+    let v = k === "places" ? (Object.keys(places).length ? Object.entries(places).map(([n, a]) => n + ": " + a).join("; ") : "—") : phone[k];
+    if (typeof v === "boolean") v = v ? "On" : "Off"; if (k === "call" || k === "opened") v = v || "—";
+    const changed = (k === "places" ? JSON.stringify(places) !== lastPlaces : phone[k] !== lastPhone[k]) ? "changed" : "";
+    const text = String(v).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+    const shown = k === "opened" && phone.openedUrl ? `<a href="${phone.openedUrl.replace(/"/g, "&quot;")}" target="_blank" rel="noopener" style="color:#fff">${text}</a>` : (k === "places" ? text : text.replaceAll("_", " "));
+    return `<div class="${changed}"><b>${label}</b>${shown}</div>`;
+  }).join("");
+  lastPhone = { ...phone };
+  lastPlaces = JSON.stringify(places);
+}
+function applyCommand(c) {
+  switch (c.action) {
+    case "open_screen": phone.screen = c.screen; break;
+    case "set_speed_unit": phone.speed_unit = c.unit; break;
+    case "set_navigation_provider": phone.navigation_provider = c.provider; break;
+    case "set_camera_alerts": phone.camera_alerts = !!c.enabled; break;
+    case "set_overspeed_alerts": phone.overspeed_alerts = !!c.enabled; break;
+    case "open_url":
+      if (allowedLink(c.url)) { phone.opened = c.label || "Maps"; phone.openedUrl = c.url; }
+      break;
+    case "save_place":
+      if (c.name && c.address) places[String(c.name).toLowerCase()] = c.address;
+      break;
+    case "call_emergency_contact": {
+      const p = (readContext() || {}).profile || {};
+      phone.call = "Dialing " + (p.emergency_name || "emergency contact") + " " + (p.emergency_phone || "");
+      break;
+    }
+  }
+  renderPhone();
+}
+$("reset-phone").onclick = () => { phone = { ...DEFAULT_PHONE }; places = {}; renderPhone(); sendContext(); };
+
+/* ---------- context snapshot ---------- */
+$("context").value = JSON.stringify(DEFAULT_CONTEXT, null, 2);
+function readContext() { try { return JSON.parse($("context").value); } catch { return null; } }
+function buildContext() {
+  const base = readContext() || {};
+  return { type: "context", ...base, places, settings: {
+    navigation_provider: phone.navigation_provider, speed_unit: phone.speed_unit,
+    camera_alerts: phone.camera_alerts, overspeed_alerts: phone.overspeed_alerts } };
+}
+function sendContext() { if (ws && ws.readyState === 1 && ready) ws.send(JSON.stringify(buildContext())); }
+$("apply-context").onclick = () => {
+  if (!readContext()) { $("context-status").textContent = "That isn't valid JSON."; return; }
+  $("context-status").textContent = "Applied."; sendContext();
+};
+
+/* ---------- feed ---------- */
+function addFeed(item) { feed.push(item); if (feed.length > 80) feed.shift(); renderFeed(); }
+function appendTranscript(kind, text) {
+  const last = feed[feed.length - 1];
+  if (last && last.kind === kind) {
+    const space = !/\s$/.test(last.title) && !/^[\s\p{P}]/u.test(text) ? " " : "";
+    last.title += space + text;
+  } else feed.push({ kind, title: text.trim() });
+  renderFeed();
+}
+function renderFeed() {
+  const el = $("feed");
+  el.innerHTML = feed.map(i => {
+    const t = i.title.replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+    if (i.kind === "user" || i.kind === "assistant") return `<div class="bubble ${i.kind}">${t}</div>`;
+    const d = (i.detail || "").replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+    return `<div class="action ${i.kind === "problem" ? "problem" : ""}"><div class="dot">${i.kind === "problem" ? "!" : "✓"}</div><div><b>${t}</b>${d ? `<span>${d}</span>` : ""}</div></div>`;
+  }).join("");
+  el.scrollTop = el.scrollHeight;
+}
+$("clear").onclick = () => { feed = []; renderFeed(); };
+const TOOL_TITLES = {
+  get_my_location: "Checked your location", get_current_route: "Checked your route", start_navigation: "Started navigation",
+  change_route: "Changed the route", search_in_maps: "Searched your maps app", save_place: "Saved a place",
+  get_profile: "Read your profile", get_garage: "Checked your garage", get_device_settings: "Read your app settings",
+  get_ride_status: "Checked ride status", set_navigation_provider: "Changed navigation app", set_speed_unit: "Changed speed unit",
+  set_camera_alerts: "Updated camera alerts", set_overspeed_alerts: "Updated overspeed alerts", call_emergency_contact: "Calling your emergency contact",
+  web_search: "Searched the web", read_webpage: "Read a web page", get_weather: "Checked the weather",
+  report_road_hazard: "Reported a road hazard", mute_safety_alerts: "Muted spoken alerts", unmute_safety_alerts: "Unmuted spoken alerts"
+};
+function toolDetail(e) {
+  const a = e.args || {}, r = e.result || {};
+  if (e.name === "web_search") return "\u201C" + (a.query || "") + "\u201D" + (r.source ? " \u00b7 " + r.source : "");
+  if (e.name === "read_webpage") { try { return new URL(a.url).hostname; } catch { return ""; } }
+  if (e.name === "get_weather") return a.place || "Your location";
+  if (["start_navigation", "change_route"].includes(e.name)) return (r.provider_note || ((r.opened_in || "Maps") + " \u00b7 " + (r.destination || "")));
+  if (e.name === "search_in_maps") return (r.opened_in || "Maps") + " \u00b7 " + (r.search || "");
+  if (e.name === "save_place") return (r.saved || "") + ": " + (r.address || "");
+  return r.note ? "Sent to the phone" : "";
+}
+function recordTool(e) {
+  const title = e.name === "open_screen" ? "Opened the " + (e.args.screen || "requested") + " screen" : (TOOL_TITLES[e.name] || e.name);
+  if (e.result && e.result.error) addFeed({ kind: "problem", title, detail: e.result.error });
+  else addFeed({ kind: "action", title, detail: toolDetail(e) });
+}
+
+/* ---------- server events ---------- */
+let lastWakeAsleep = false;
+/* A short rising two-note chime so you know the assistant woke up. */
+function playChime() {
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  [[880, 0], [1318.5, 0.09]].forEach(([freq, offset]) => {
+    const osc = ctx.createOscillator(), gain = ctx.createGain();
+    osc.frequency.value = freq; osc.type = "sine";
+    gain.gain.setValueAtTime(0.0001, t + offset);
+    gain.gain.exponentialRampToValueAtTime(0.18, t + offset + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + offset + 0.14);
+    osc.connect(gain); gain.connect(ctx.destination);
+    osc.start(t + offset); osc.stop(t + offset + 0.16);
+  });
+}
+function onEvent(e) {
+  if (e.type === "wake") {
+    if (e.awake && lastWakeAsleep) playChime();
+    lastWakeAsleep = !!e.hands_free && !e.awake;
+  }
+  if (e.type === "ready") {
+    ready = true; setState("Listening", "ok"); sendContext();
+    if (pendingPhrase) { const p = pendingPhrase; pendingPhrase = null; say(p); }
+    $("send").disabled = false; $("run-tests").disabled = false;
+  } else if (e.type === "transcript") appendTranscript(e.role === "user" ? "user" : "assistant", e.text);
+  else if (e.type === "device_command") { applyCommand(e); sendContext(); }
+  else if (e.type === "tool_event") { recordTool(e); toolWaiters = toolWaiters.filter(w => !w(e)); }
+  else if (e.type === "interrupted") stopPlayback();
+  else if (e.type === "wake") {
+    if (e.hands_free && !e.awake) setState("Waiting for “Hey Surface”", "warn");
+    else if (ready) setState(isSpeaking() ? "Speaking" : "Listening", "ok");
+  }
+  else if (e.type === "error") { addFeed({ kind: "problem", title: "Voice session problem", detail: e.message }); $("hint").textContent = e.message; setState("Problem", "warn"); }
+}
+function say(text) { if (ws && ws.readyState === 1 && ready) ws.send(JSON.stringify({ type: "say", text })); else pendingPhrase = text; }
+$("send").onclick = () => { const t = $("typed").value.trim(); if (t) { say(t); $("typed").value = ""; } };
+$("typed").addEventListener("keydown", e => { if (e.key === "Enter") $("send").click(); });
+
+/* ---------- audio ---------- */
+let playing = new Set();
+function stopPlayback() { playing.forEach(s => { try { s.stop(); } catch {} }); playing.clear(); nextPlayTime = 0; }
+function playPcm(arrayBuffer) {
+  if (!ctx) return;
+  const pcm = new Int16Array(arrayBuffer); if (!pcm.length) return;
+  const buf = ctx.createBuffer(1, pcm.length, 24000), ch = buf.getChannelData(0);
+  for (let i = 0; i < pcm.length; i++) ch[i] = pcm[i] / 32768;
+  const src = ctx.createBufferSource(); src.buffer = buf; src.connect(ctx.destination);
+  const at = Math.max(ctx.currentTime + 0.02, nextPlayTime); src.start(at); nextPlayTime = at + buf.duration;
+  playing.add(src); src.onended = () => playing.delete(src);
+  setState("Speaking", "ok");
+}
+const isSpeaking = () => ctx && nextPlayTime > ctx.currentTime;
+setInterval(() => {
+  if (ready && !isSpeaking() && $("state").textContent === "Speaking") {
+    setState($("hands-free").checked && lastWakeAsleep ? "Waiting for “Hey Surface”" : "Listening", $("hands-free").checked && lastWakeAsleep ? "warn" : "ok");
+  }
+}, 250);
+
+let resamplePos = 0, outBuf = [];
+function handleMic(float32) {
+  let sum = 0; for (const v of float32) sum += v * v;
+  $("level").style.width = Math.min(100, Math.sqrt(sum / float32.length) * 400) + "%";
+  if (!ws || ws.readyState !== 1 || !ready) return;
+  if ($("gate-mic").checked && isSpeaking()) { resamplePos = 0; outBuf = []; return; }
+  const ratio = ctx.sampleRate / 16000;
+  while (resamplePos < float32.length - 1) {
+    const i = Math.floor(resamplePos), f = resamplePos - i;
+    outBuf.push(float32[i] * (1 - f) + float32[i + 1] * f); resamplePos += ratio;
+  }
+  resamplePos -= float32.length;
+  while (outBuf.length >= 1600) {
+    const chunk = outBuf.splice(0, 1600), pcm = new Int16Array(1600);
+    for (let i = 0; i < 1600; i++) pcm[i] = Math.max(-1, Math.min(1, chunk[i])) * 32767;
+    ws.send(pcm.buffer);
+  }
+}
+async function startMic() {
+  micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } });
+  const source = ctx.createMediaStreamSource(micStream);
+  const code = "class P extends AudioWorkletProcessor{process(i){const c=i[0][0];if(c)this.port.postMessage(c.slice(0));return true}}registerProcessor('pcm-tap',P);";
+  await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type: "application/javascript" })));
+  micNode = new AudioWorkletNode(ctx, "pcm-tap");
+  micNode.port.onmessage = e => handleMic(e.data);
+  const silent = ctx.createGain(); silent.gain.value = 0;
+  source.connect(micNode); micNode.connect(silent); silent.connect(ctx.destination);
+}
+
+/* ---------- session ---------- */
+$("start").onclick = async () => {
+  $("start").disabled = true; setState("Connecting…");
+  ctx = new AudioContext(); await ctx.resume(); nextPlayTime = 0; ready = false;
+  if ($("use-mic").checked && MIC_OK) {
+    try { await startMic(); }
+    catch (e) { $("hint").textContent = "Microphone unavailable (" + e.message + "). You can still type or use the guided test."; $("use-mic").checked = false; }
+  }
+  // A local server listens for voice on the next port; a public one routes /voice to it.
+  const secure = location.protocol === "https:";
+  const voiceBase = (secure ? "wss" : "ws") + "://" + location.hostname + (location.port ? ":" + (Number(location.port) + 1) + "/" : (secure ? "/voice" : ":8788/"));
+  const port = location.port ? Number(location.port) + 1 : (secure ? 443 : 8788);
+  ws = new WebSocket(voiceBase + "?token=" + encodeURIComponent(token) + ($("hands-free").checked ? "&hands_free=1" : ""));
+  ws.binaryType = "arraybuffer";
+  ws.onmessage = m => typeof m.data === "string" ? onEvent(JSON.parse(m.data)) : playPcm(m.data);
+  ws.onopen = () => { $("stop").disabled = false; };
+  ws.onclose = ev => {
+    ready = false; cleanupAudio(); $("start").disabled = !token; $("stop").disabled = true; $("send").disabled = true; $("run-tests").disabled = true;
+    if (ev.code === 1008) { setState("Sign in required", "warn"); $("auth-status").textContent = "Session rejected, sign in again"; $("auth-status").className = "pill warn"; }
+    else { setState("Ended"); if (!ev.wasClean || ev.code !== 1000) $("hint").textContent = "Session closed (code " + ev.code + (ev.reason ? ": " + ev.reason : "") + "). Press Start session to reconnect."; }
+  };
+  ws.onerror = () => { setState("Couldn't connect", "warn"); $("hint").textContent = "Is the voice port " + port + " reachable and GEMINI_API_KEY set on the server?"; };
+};
+function cleanupAudio() {
+  if (micStream) micStream.getTracks().forEach(t => t.stop());
+  micStream = null; micNode = null; if (ctx) ctx.close(); ctx = null; $("level").style.width = "0";
+}
+$("stop").onclick = () => { if (ws) ws.close(1000); };
+
+$("hands-free").addEventListener("change", () => {
+  if (ws && ws.readyState === 1 && ready) ws.send(JSON.stringify({ type: "hands_free", enabled: $("hands-free").checked }));
+});
+
+/* ---------- guided test ---------- */
+const TESTS = [
+  { label: "Read your profile", phrase: "Who is my emergency contact?", expect: "get_profile" },
+  { label: "Read your garage", phrase: "What bikes are in my garage?", expect: "get_garage" },
+  { label: "Open a screen", phrase: "Open my garage.", expect: "open_screen", check: () => phone.screen === "garage", detail: "phone screen = garage" },
+  { label: "Change speed unit", phrase: "Switch my speed unit to miles per hour.", expect: "set_speed_unit", check: () => phone.speed_unit === "mph", detail: "speed unit = mph" },
+  { label: "Change navigation app", phrase: "Use Waze for navigation.", expect: "set_navigation_provider", check: () => phone.navigation_provider === "waze", detail: "navigation app = waze" },
+  { label: "Turn camera alerts off", phrase: "Turn off camera alerts.", expect: "set_camera_alerts", check: () => phone.camera_alerts === false, detail: "camera alerts = off" },
+  { label: "Mute spoken alerts", phrase: "Mute safety alerts.", expect: "mute_safety_alerts" },
+  { label: "Check ride status", phrase: "What's my current speed?", expect: "get_ride_status" },
+  { label: "Start navigation", phrase: "Take me to the Eiffel Tower in Paris.", expect: "start_navigation", check: () => phone.openedUrl.includes("Eiffel"), detail: "maps opened to the Eiffel Tower" },
+  { label: "Change the route", phrase: "Avoid highways on that route.", expect: "change_route", check: () => phone.openedUrl.includes("avoid=highways"), detail: "route reopened avoiding highways" },
+  { label: "Save a place", phrase: "Save my home as 1 Main Street, London.", expect: "save_place", check: () => !!places.home, detail: "home saved" },
+  { label: "Navigate to a saved place", phrase: "Take me home.", expect: "start_navigation", check: () => phone.openedUrl.includes("Main%20Street"), detail: "maps opened to the saved address" },
+  { label: "Search near me", phrase: "Find a gas station near me.", expect: "search_in_maps", check: () => phone.openedUrl.includes("gas"), detail: "maps search opened" },
+  { label: "Weather anywhere", phrase: "What's the weather in Lisbon right now?", expect: "get_weather" },
+  { label: "Search the internet", phrase: "Search the web for who won the most recent Formula One grand prix.", expect: "web_search" }
+];
+function renderTests(results = {}) {
+  $("tests").innerHTML = TESTS.map((t, i) => {
+    const r = results[i];
+    const badge = !r ? "" : r.state === "running" ? "…" : r.state === "pass" ? "✅" : "❌";
+    return `<li><div>${t.label}<small>“${t.phrase}”${r && r.note ? " — " + r.note : ""}</small></div><div>${badge}</div></li>`;
+  }).join("");
+}
+renderTests();
+const waitTool = (name, ms) => new Promise(res => {
+  const t = setTimeout(() => res(null), ms);
+  toolWaiters.push(e => { if (e.name === name) { clearTimeout(t); res(e); return true; } return false; });
+});
+const waitQuiet = async () => { const end = Date.now() + 15000; await new Promise(r => setTimeout(r, 1200)); while (isSpeaking() && Date.now() < end) await new Promise(r => setTimeout(r, 250)); };
+$("run-tests").onclick = async () => {
+  if (!ready) return;
+  $("run-tests").disabled = true; phone = { ...DEFAULT_PHONE }; places = {}; renderPhone(); sendContext();
+  if ($("hands-free").checked) { $("hands-free").checked = false; ws.send(JSON.stringify({ type: "hands_free", enabled: false })); }
+  const results = {}; let passed = 0; $("test-summary").textContent = "Running…"; $("test-summary").className = "pill";
+  for (let i = 0; i < TESTS.length; i++) {
+    const t = TESTS[i]; results[i] = { state: "running" }; renderTests(results);
+    const waiting = waitTool(t.expect, 25000); say(t.phrase);
+    const event = await waiting;
+    if (!event) results[i] = { state: "fail", note: "the assistant never called " + t.expect };
+    else if (event.result && event.result.error) results[i] = { state: "fail", note: event.result.error };
+    else if (t.check && !t.check()) results[i] = { state: "fail", note: "phone didn't change (" + t.detail + ")" };
+    else { results[i] = { state: "pass", note: t.detail || "used " + t.expect }; passed++; }
+    renderTests(results); await waitQuiet();
+  }
+  $("test-summary").textContent = passed + " of " + TESTS.length + " passed"; $("test-summary").className = "pill " + (passed === TESTS.length ? "ok" : "warn");
+  $("run-tests").disabled = !ready;
+};
+
+renderPhone(); renderFeed();
+
+/* ---------- microphone availability ---------- */
+const MIC_OK = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+(function checkSecureContext() {
+  if (window.isSecureContext && MIC_OK) return;
+  const sameMachine = document.body.dataset.sameMachine === "true";
+  const local = `http://localhost:${location.port || 80}/voice-test`;
+  if (sameMachine && !["localhost", "127.0.0.1"].includes(location.hostname)) { location.replace(local); return; }
+  $("banner").hidden = false;
+  $("banner").innerHTML = sameMachine
+    ? `Your browser blocks the microphone on this address. Open <a href="${local}">${local}</a> instead.`
+    : `Browsers only allow the microphone on <b>localhost</b> or HTTPS. Open <b>${local}</b> on the computer running the server, or use the phone app. You can still type to the assistant here.`;
+  $("use-mic").checked = false; $("use-mic").disabled = true;
+})();
+</script>
+</body>
+</html>
