@@ -75,7 +75,7 @@
       <span id="state" class="pill">Idle</span>
     </div>
     <label><input type="checkbox" id="use-mic" checked> Use my microphone</label>
-    <label><input type="checkbox" id="hands-free"> Hands-free: stay quiet until I say &ldquo;Hey Surface&rdquo;</label>
+    <label><input type="checkbox" id="hands-free"> Hands-free: stay quiet until I say &ldquo;Hey Marie&rdquo;</label>
     <label><input type="checkbox" id="gate-mic" checked> Pause the mic while the assistant speaks (turn it off to talk over the assistant; use headphones)</label>
     <div class="meter"><div id="level"></div></div>
     <label for="typed">Or type something to say</label>
@@ -284,7 +284,7 @@ function onEvent(e) {
   else if (e.type === "tool_event") { recordTool(e); toolWaiters = toolWaiters.filter(w => !w(e)); }
   else if (e.type === "interrupted") stopPlayback();
   else if (e.type === "wake") {
-    if (e.hands_free && !e.awake) setState("Waiting for “Hey Surface”", "warn");
+    if (e.hands_free && !e.awake) setState("Waiting for “Hey Marie”", "warn");
     else if (ready) setState(isSpeaking() ? "Speaking" : "Listening", "ok");
   }
   else if (e.type === "error") { addFeed({ kind: "problem", title: "Voice session problem", detail: e.message }); $("hint").textContent = e.message; setState("Problem", "warn"); }
@@ -309,7 +309,7 @@ function playPcm(arrayBuffer) {
 const isSpeaking = () => ctx && nextPlayTime > ctx.currentTime;
 setInterval(() => {
   if (ready && !isSpeaking() && $("state").textContent === "Speaking") {
-    setState($("hands-free").checked && lastWakeAsleep ? "Waiting for “Hey Surface”" : "Listening", $("hands-free").checked && lastWakeAsleep ? "warn" : "ok");
+    setState($("hands-free").checked && lastWakeAsleep ? "Waiting for “Hey Marie”" : "Listening", $("hands-free").checked && lastWakeAsleep ? "warn" : "ok");
   }
 }, 250);
 

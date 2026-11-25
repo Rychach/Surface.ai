@@ -11,7 +11,7 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 
 /**
- * Listens for "Hey Surface" on the phone using Android's on-device speech
+ * Listens for "Hey Marie" on the phone using Android's on-device speech
  * recognizer, so nothing leaves the device while the assistant is waiting to
  * be woken. It owns the microphone while it listens, so the voice session only
  * records after the phrase is heard.
@@ -111,17 +111,17 @@ class WakeWordListener(
 
 /**
  * The same wake-phrase rule the server uses, so on-device and server-side
- * detection agree: a greeting word immediately followed by "surface".
+ * detection agree: a greeting word immediately followed by "Marie" (or a common mishearing).
  */
 object WakePhrase {
     private val greetings = setOf("hey", "hay", "hi", "okay", "ok", "yo")
-    private val names = setOf("surface", "surfaces", "serface", "surfice", "surfus", "surfis")
+    private val names = setOf("marie", "mary", "maria", "mari", "maree")
 
     private fun normalize(word: String) = word.lowercase().filter { it.isLetterOrDigit() }
 
     private fun indexAfterPhrase(words: List<String>): Int? {
         val normalized = words.map(::normalize)
-        normalized.indexOf("heysurface").takeIf { it >= 0 }?.let { return it + 1 }
+        normalized.indexOf("heymarie").takeIf { it >= 0 }?.let { return it + 1 }
         for (i in 0 until normalized.size - 1) {
             if (normalized[i] in greetings && normalized[i + 1] in names) return i + 2
         }

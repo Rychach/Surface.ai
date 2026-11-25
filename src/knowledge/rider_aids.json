@@ -1,0 +1,2412 @@
+{
+  "notes": "Motorcycle rider aids, model years 2016-2026, Japanese and European brands. Researched 2026-11-24 from manufacturer press releases, spec pages and owner's manuals (Bosch, IIHS and training bodies for the brand-neutral entries). Fitment varies by market, model year and trim.",
+  "entries": [
+    {
+      "name": "ABS anti-lock brakes",
+      "brand": "All brands",
+      "aid_type": "abs",
+      "keywords": [
+        "abs",
+        "anti-lock brakes",
+        "antilock",
+        "brakes pulsing",
+        "lever vibrating",
+        "wheel locking",
+        "does abs work"
+      ],
+      "what_it_does": "Sensors watch each wheel. If one is about to lock, ABS releases and reapplies brake pressure many times a second, so you can brake hard and still stay upright and steer. IIHS found ABS cuts fatal crash involvement by about 22 percent.",
+      "how_to_use": "Brake as trained: squeeze the front lever firmly and progressively, use both brakes, and if ABS kicks in, keep squeezing.",
+      "limits": "It can't create grip, and on gravel or loose, uneven surfaces it can make stopping distances longer.",
+      "standard_on": "About 71 percent of 2025 models have ABS standard (IIHS); mandatory in the EU above 125 cc since 2016-2017",
+      "optional_on": "",
+      "source_url": "https://www.iihs.org/news/detail/largest-study-of-its-kind-strengthens-argument-for-motorcycle-abs",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Combined or linked brakes",
+      "brand": "All brands",
+      "aid_type": "combined_brakes",
+      "keywords": [
+        "linked brakes",
+        "combined brakes",
+        "cbs",
+        "integral brakes",
+        "rear pedal brakes the front"
+      ],
+      "what_it_does": "Using one brake control also applies some braking at the other wheel, spreading the braking and keeping the bike more stable.",
+      "how_to_use": "Still use both controls; the owner's manual explains how your bike links them.",
+      "limits": "How much it links varies by bike, and it doesn't replace proper use of both brakes.",
+      "standard_on": "Common on touring bikes and small 125s (an EU alternative to ABS on 125 cc and below)",
+      "optional_on": "",
+      "source_url": "https://msf-usa.org/wp-content/uploads/2023/02/motorcycle-operator-manual.pdf",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "IMU lean angle sensor",
+      "brand": "All brands",
+      "aid_type": "imu",
+      "keywords": [
+        "imu",
+        "lean angle sensor",
+        "six axis",
+        "6-axis",
+        "gyro",
+        "inertial measurement unit"
+      ],
+      "what_it_does": "A small sensor box that measures how the bike accelerates and rotates about a hundred times a second, so it knows lean and pitch angle. That's what lets ABS, traction control and cornering lights adapt when you're leaned over.",
+      "how_to_use": "Nothing to do; after a crash or tip-over, have the IMU-based systems checked.",
+      "limits": "It only senses the bike's own motion, not grip, the road surface or traffic.",
+      "standard_on": "Most mid and high-end bikes from about 2016",
+      "optional_on": "",
+      "source_url": "https://www.bosch-mobility.com/en/solutions/driving-safety/motorcycle-stability-control/",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Cornering ABS",
+      "brand": "All brands",
+      "aid_type": "cornering_abs",
+      "keywords": [
+        "cornering abs",
+        "lean sensitive abs",
+        "lean angle abs",
+        "msc",
+        "motorcycle stability control",
+        "braking in a corner",
+        "brake in a turn"
+      ],
+      "what_it_does": "Uses lean angle to build brake pressure more gently when you're leaned over, lowering the risk of the tyre losing grip or the bike standing up and running wide.",
+      "how_to_use": "Best practice is still to straighten up then brake; if you must brake leaned, brake smoothly and less hard than upright.",
+      "limits": "A leaned tyre has less grip for braking, and cornering ABS can't save entering a corner too fast.",
+      "standard_on": "Spread widely since the 2014 KTM 1190 Adventure",
+      "optional_on": "",
+      "source_url": "https://www.bosch-mobility.com/en/solutions/driving-safety/motorcycle-stability-control/",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Off-road ABS mode",
+      "brand": "All brands",
+      "aid_type": "abs",
+      "keywords": [
+        "offroad abs",
+        "off-road abs",
+        "enduro abs",
+        "turn off rear abs",
+        "abs on gravel",
+        "abs on dirt"
+      ],
+      "what_it_does": "An ABS setting for dirt: the rear wheel can lock, the front gets more slip before ABS steps in, and cornering ABS is switched off.",
+      "how_to_use": "Use it only on gravel or dirt and switch back to road ABS on pavement.",
+      "limits": "It needs much more rider skill and isn't meant for tarmac.",
+      "standard_on": "Adventure bikes",
+      "optional_on": "",
+      "source_url": "https://www.ktm.com/en-nl/tech-guide/offroad-abs.html",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Rear-wheel lift control",
+      "brand": "All brands",
+      "aid_type": "rear_lift_control",
+      "keywords": [
+        "rear wheel lifting",
+        "stoppie",
+        "stoppie control",
+        "back end coming up",
+        "rear lift"
+      ],
+      "what_it_does": "Under very hard front braking it detects the rear wheel leaving the ground and eases front brake pressure to set it back down.",
+      "how_to_use": "Brake progressively rather than snatching the lever.",
+      "limits": "It can't help if the weight shifts extremely fast, and some off-road modes turn it off.",
+      "standard_on": "Most bikes with cornering ABS",
+      "optional_on": "",
+      "source_url": "https://www.bosch-mobility.com/en/solutions/driving-safety/motorcycle-stability-control/",
+      "confidence": "medium",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Traction control",
+      "brand": "All brands",
+      "aid_type": "traction_control",
+      "keywords": [
+        "traction control",
+        "tc",
+        "rear wheel spinning",
+        "wheelspin",
+        "tc light flashing",
+        "traction light"
+      ],
+      "what_it_does": "Compares rear-wheel speed with the front wheel and engine. When the rear starts to spin it cuts engine power until grip returns, and cornering versions allow less slip the further you lean.",
+      "how_to_use": "Leave it on in the wet or on slippery roads; rain modes use the most traction control.",
+      "limits": "It works on acceleration only. It can't fix too much speed into a corner, sliding under braking, or a front tyre slipping.",
+      "standard_on": "Spread from superbikes to mid-size bikes since about 2016",
+      "optional_on": "",
+      "source_url": "https://www.ktm.com/en-nl/tech-guide/cornering-motorcycle-traction-control.html",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Wheelie control",
+      "brand": "All brands",
+      "aid_type": "wheelie_control",
+      "keywords": [
+        "wheelie control",
+        "anti-wheelie",
+        "anti wheelie",
+        "front lifting",
+        "front wheel lifting"
+      ],
+      "what_it_does": "Spots the front wheel lifting under hard acceleration and trims engine torque to keep it low.",
+      "how_to_use": "Keep it on for road riding, especially two-up or on powerful bikes.",
+      "limits": "It limits wheelie height rather than preventing every lift; some modes allow more or turn it off.",
+      "standard_on": "Most bikes with an IMU",
+      "optional_on": "",
+      "source_url": "https://www.ktm.com/en-nl/tech-guide/anti-wheelie.html",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Slide control",
+      "brand": "All brands",
+      "aid_type": "slide_control",
+      "keywords": [
+        "slide control",
+        "rear stepping out",
+        "drift control",
+        "rear sliding"
+      ],
+      "what_it_does": "Uses the IMU to detect the rear tyre sliding sideways and reduces power to control the slide.",
+      "how_to_use": "A track and performance aid; don't rely on it for road riding.",
+      "limits": "Barely noticeable at road pace.",
+      "standard_on": "Sport bikes since the 2015 Yamaha YZF-R1",
+      "optional_on": "",
+      "source_url": "https://www.bosch-mobility.com/en/solutions/driving-safety/motorcycle-stability-control/",
+      "confidence": "medium",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Launch control",
+      "brand": "All brands",
+      "aid_type": "launch_control",
+      "keywords": [
+        "launch control",
+        "race start",
+        "drag start"
+      ],
+      "what_it_does": "For standing starts: with the throttle fully open it holds revs in the best range and limits wheelies and wheelspin as you release the clutch.",
+      "how_to_use": "Track or closed course only.",
+      "limits": "Meant for maximum-acceleration starts, not traffic.",
+      "standard_on": "Sport bikes",
+      "optional_on": "",
+      "source_url": "https://www.ktm.com/en-nl/tech-guide/launch-control.html",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Engine brake control",
+      "brand": "All brands",
+      "aid_type": "engine_brake_control",
+      "keywords": [
+        "engine brake control",
+        "engine braking control",
+        "msr",
+        "motor slip regulation",
+        "rear hopping",
+        "rear locking when i shut off",
+        "downshift hop"
+      ],
+      "what_it_does": "If you snap the throttle shut or downshift hard, engine braking can lock or chatter the rear tyre; the system opens the throttle slightly to keep the rear rolling.",
+      "how_to_use": "Still downshift smoothly and match revs, especially in the wet.",
+      "limits": "It can't overcome a downshift several gears too low on very low grip; it works with the slipper clutch.",
+      "standard_on": "Most bikes with cornering electronics",
+      "optional_on": "",
+      "source_url": "https://www.ktm.com/en-nl/tech-guide/motor-slip-regulation.html",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Hill hold",
+      "brand": "All brands",
+      "aid_type": "hill_hold",
+      "keywords": [
+        "hill hold",
+        "hill start",
+        "hill start assist",
+        "rolling back on a hill",
+        "vehicle hold",
+        "auto hold"
+      ],
+      "what_it_does": "When you're stopped on a slope and let go of the brake, it keeps the brakes on until you pull away, so the bike doesn't roll back. Vehicle hold keeps it braked even on flat ground.",
+      "how_to_use": "Learn how your bike engages and releases it from the owner's manual, and keep a hand or foot ready on the brake.",
+      "limits": "It isn't a parking brake, and some versions time out.",
+      "standard_on": "Touring and adventure bikes",
+      "optional_on": "",
+      "source_url": "https://www.ktm.com/en-nl/tech-guide/hill-hold-control.html",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Riding modes",
+      "brand": "All brands",
+      "aid_type": "riding_modes",
+      "keywords": [
+        "riding modes",
+        "ride modes",
+        "rain mode",
+        "sport mode",
+        "change mode",
+        "offroad mode",
+        "which mode"
+      ],
+      "what_it_does": "One button changes several things together: power and throttle response, traction and wheelie control levels, ABS, and on some bikes the suspension.",
+      "how_to_use": "Choose Rain for wet or slippery roads; use off-road modes only off-road, because they allow wheelspin, slides and rear-wheel lock.",
+      "limits": "A mode can't add grip; braking distances still grow in the wet.",
+      "standard_on": "Almost all modern bikes",
+      "optional_on": "",
+      "source_url": "https://www.ktm.com/en-nl/tech-guide/engine-map-selection.html",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Quickshifter",
+      "brand": "All brands",
+      "aid_type": "quickshifter",
+      "keywords": [
+        "quickshifter",
+        "quick shifter",
+        "clutchless shift",
+        "clutchless shifting",
+        "blipper",
+        "shift assist",
+        "auto blipper"
+      ],
+      "what_it_does": "Lets you change gear without the clutch: on upshifts it cuts ignition for a split second, on downshifts it blips the throttle to match revs.",
+      "how_to_use": "Make a firm, deliberate press on the lever; use the clutch to pull away, stop, and at very low speeds.",
+      "limits": "It doesn't replace the clutch for starting and stopping.",
+      "standard_on": "Sport and premium bikes",
+      "optional_on": "",
+      "source_url": "https://www.ktm.com/en-nl/tech-guide/quickshifter.html",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Automatic and automated clutches",
+      "brand": "All brands",
+      "aid_type": "automated_clutch",
+      "keywords": [
+        "automatic motorcycle",
+        "automatic transmission",
+        "no clutch lever",
+        "dct",
+        "e-clutch",
+        "y-amt",
+        "asa",
+        "amt",
+        "semi automatic"
+      ],
+      "what_it_does": "These take some or all of the clutch work off you. Honda DCT uses two clutches and can be fully automatic; Honda E-Clutch keeps a normal lever and pedal but works the clutch for you; Yamaha Y-AMT, BMW ASA and KTM AMT remove the clutch lever and offer manual and automatic modes.",
+      "how_to_use": "Practise slow manoeuvres in a car park first, and learn from the manual how to select neutral or park and how the bike behaves on slopes.",
+      "limits": "None of them change braking or grip, and without a clutch lever you can't slip the clutch for slow-speed control.",
+      "standard_on": "Honda DCT since 2010; E-Clutch, ASA and Y-AMT from 2024; KTM AMT 2025",
+      "optional_on": "",
+      "source_url": "https://honda.co.uk/motorcycles/experience-honda/e-clutch.html",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Cruise control",
+      "brand": "All brands",
+      "aid_type": "cruise_control",
+      "keywords": [
+        "cruise control",
+        "set speed",
+        "cruise on",
+        "speed hold"
+      ],
+      "what_it_does": "Holds a speed you set on the handlebar switch. It doesn't watch traffic.",
+      "how_to_use": "Use it on open highways; cancel it in heavy traffic and in the wet. Braking or the clutch cancels it on most bikes.",
+      "limits": "It won't slow down for vehicles ahead.",
+      "standard_on": "Touring and many mid-size bikes",
+      "optional_on": "",
+      "source_url": "https://www.ktm.com/en-nl/tech-guide/cruise-control.html",
+      "confidence": "medium",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Radar adaptive cruise control",
+      "brand": "All brands",
+      "aid_type": "adaptive_cruise",
+      "keywords": [
+        "adaptive cruise",
+        "radar cruise",
+        "acc",
+        "distance setting",
+        "following distance cruise"
+      ],
+      "what_it_does": "A front radar measures the gap to the vehicle ahead and gently slows the bike, with the engine and brakes, to keep your chosen gap, then speeds back up.",
+      "how_to_use": "Treat it as a comfort aid and keep your hands ready on the brake; you remain fully responsible for heavy braking.",
+      "limits": "It brakes gently, about 0.59 g at most in an SAE test, may not react to stopped vehicles or traffic you're closing on fast, and limits braking as you lean further. It is not emergency braking.",
+      "standard_on": "First on the 2021 Ducati Multistrada V4 S, KTM 1290 Super Adventure S and BMW R 1250 RT",
+      "optional_on": "",
+      "source_url": "https://saemobilus.sae.org/papers/evaluation-bosch-radar-based-adaptive-cruise-control-system-a-2022-ducati-multistrada-v4s-2024-01-2478",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Forward collision warning and brake assist",
+      "brand": "All brands",
+      "aid_type": "collision_warning",
+      "keywords": [
+        "collision warning",
+        "forward collision warning",
+        "fcw",
+        "brake warning",
+        "brake assist",
+        "emergency brake assist"
+      ],
+      "what_it_does": "Warns you with a sound, light or brake pulse if you're closing on a vehicle ahead and not reacting. Emergency brake assist adds brake pressure if you're braking but not hard enough.",
+      "how_to_use": "When it warns, brake firmly straight away.",
+      "limits": "It warns but doesn't brake for you; brake assist only acts after you start braking. It isn't car-style automatic emergency braking.",
+      "standard_on": "Radar-equipped touring and adventure bikes",
+      "optional_on": "",
+      "source_url": "https://www.bosch-mobility.com/en/solutions/assistance-systems/advanced-rider-assistance-systems-2w/",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Blind spot detection",
+      "brand": "All brands",
+      "aid_type": "blind_spot",
+      "keywords": [
+        "blind spot",
+        "blind spot detection",
+        "blind spot warning",
+        "mirror light",
+        "lane change warning",
+        "lane change assist"
+      ],
+      "what_it_does": "A rear radar spots vehicles in hard-to-see areas beside and behind you and lights a warning, usually in the mirror.",
+      "how_to_use": "Always do a head check before changing lanes; the light is a backup.",
+      "limits": "It only warns and may miss fast-approaching or small vehicles.",
+      "standard_on": "Radar-equipped touring and adventure bikes",
+      "optional_on": "",
+      "source_url": "https://www.bosch-mobility.com/en/solutions/assistance-systems/advanced-rider-assistance-systems-2w/",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Rear collision warning",
+      "brand": "All brands",
+      "aid_type": "collision_warning",
+      "keywords": [
+        "rear radar",
+        "rear collision warning",
+        "car too close behind",
+        "tailgater warning",
+        "hazards came on by themselves"
+      ],
+      "what_it_does": "Warns you if a vehicle behind gets too close, and can flash your hazards to alert the driver if a rear-end crash looks imminent.",
+      "how_to_use": "If it warns, think about an escape path and space ahead.",
+      "limits": "It can't stop the vehicle behind.",
+      "standard_on": "Radar-equipped touring and adventure bikes",
+      "optional_on": "",
+      "source_url": "https://www.bosch-mobility.com/en/solutions/assistance-systems/advanced-rider-assistance-systems-2w/",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Semi-active suspension",
+      "brand": "All brands",
+      "aid_type": "semi_active_suspension",
+      "keywords": [
+        "semi-active",
+        "semi active",
+        "electronic suspension",
+        "auto preload",
+        "auto level",
+        "suspension mode",
+        "adaptive suspension"
+      ],
+      "what_it_does": "Sensors read suspension movement, braking and acceleration, and the system changes damping in real time, firming up under braking and softening on bumps. Some also set preload automatically for passenger and luggage.",
+      "how_to_use": "Use comfort or road settings day to day; use auto preload, or set the load before a two-up trip.",
+      "limits": "It can't fix worn parts or a big overload.",
+      "standard_on": "Premium touring, adventure and sport bikes",
+      "optional_on": "",
+      "source_url": "https://www.ktm.com/en-nl/tech-guide/semi-active-suspension.html",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Tyre pressure monitoring",
+      "brand": "All brands",
+      "aid_type": "tpms",
+      "keywords": [
+        "tpms",
+        "tyre pressure warning",
+        "tire pressure warning",
+        "low tyre",
+        "low tire",
+        "tyre pressure"
+      ],
+      "what_it_does": "Sensors report tyre pressures to the dash and warn you of pressure loss, including slow leaks.",
+      "how_to_use": "If it warns, slow smoothly, stop safely and inspect the tyre.",
+      "limits": "It doesn't replace cold checks with a gauge; some only report once moving, and sensor batteries run down.",
+      "standard_on": "Touring and premium bikes",
+      "optional_on": "",
+      "source_url": "https://www.ktm.com/en-nl/tech-guide/tire-pressure-management-system.html",
+      "confidence": "medium",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Cornering lights",
+      "brand": "All brands",
+      "aid_type": "cornering_lights",
+      "keywords": [
+        "cornering lights",
+        "adaptive headlight",
+        "lights in bends",
+        "bending lights"
+      ],
+      "what_it_does": "Using lean angle, extra LEDs switch on or the beam shifts to light the inside of the bend that a fixed headlight leaves dark.",
+      "how_to_use": "Still ride at a speed where you can stop within the distance you can see.",
+      "limits": "It only lights the road; it doesn't add grip.",
+      "standard_on": "Premium touring and adventure bikes",
+      "optional_on": "",
+      "source_url": "https://www.bosch-mobility.com/en/solutions/driving-safety/motorcycle-stability-control/",
+      "confidence": "low",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Crash detection and emergency call",
+      "brand": "All brands",
+      "aid_type": "emergency_call",
+      "keywords": [
+        "crash detection",
+        "emergency call",
+        "ecall",
+        "sos",
+        "help connect",
+        "crash alert"
+      ],
+      "what_it_does": "After a crash, a detection system on the bike or phone alerts a 24-hour service centre with your location and any medical details, which then calls emergency services. Bosch says it can cut response time by up to half.",
+      "how_to_use": "Pair and enable it before riding, keep your details current, and know how to cancel a false alarm.",
+      "limits": "It needs a mobile connection and only works where the service runs.",
+      "standard_on": "Various brands, often optional",
+      "optional_on": "",
+      "source_url": "https://bosch-presse.de/pressportal/de/en/faster-emergency-assistance-bosch-introduces-automatic-emergency-calls-for-motorcycles-211520.html",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Emergency stop signal",
+      "brand": "All brands",
+      "aid_type": "emergency_stop_signal",
+      "keywords": [
+        "emergency stop signal",
+        "hazards flashed when i braked",
+        "ess",
+        "hazard flash",
+        "brake light flashing"
+      ],
+      "what_it_does": "Under emergency braking above a set speed, the indicators or brake light flash rapidly to warn traffic behind.",
+      "how_to_use": "Nothing to do; it's automatic.",
+      "limits": "It only warns, and the thresholds differ by model.",
+      "standard_on": "Many recent models",
+      "optional_on": "",
+      "source_url": "https://global.honda/en/motorcycle-aftersales/plusone/202407.html",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "HSTC Honda Selectable Torque Control",
+      "brand": "Honda",
+      "aid_type": "traction_control",
+      "keywords": [
+        "hstc",
+        "honda selectable torque control",
+        "torque control",
+        "honda traction control"
+      ],
+      "what_it_does": "Honda's traction control: senses rear-wheel spin and trims engine torque to restore grip, lean-sensitive on IMU bikes.",
+      "how_to_use": "Set through the riding modes or a User mode, and it can be switched off. The Africa Twin has 7 levels; the NT1100, Hornet 750 and Transalp have 3.",
+      "limits": "",
+      "standard_on": "CBR1000RR-R (2020 on), Africa Twin (IMU-linked from 2020), Gold Wing Tour (2018 on), Rebel 1100 (2021 on), NT1100 (2022 on), Hornet 750 and Transalp (2023 on)",
+      "optional_on": "",
+      "source_url": "https://hondanews.com",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Honda Wheelie Control",
+      "brand": "Honda",
+      "aid_type": "wheelie_control",
+      "keywords": [
+        "wheelie control",
+        "anti-wheelie",
+        "honda wheelie"
+      ],
+      "what_it_does": "Limits front-wheel lift under hard acceleration.",
+      "how_to_use": "3 levels and it can be switched off; on the Africa Twin level 1 allows intentional lifts and level 3 suppresses them most.",
+      "limits": "",
+      "standard_on": "Africa Twin (2020 on), CBR1000RR-R, Rebel 1100, NT1100, Hornet 750, Transalp",
+      "optional_on": "",
+      "source_url": "https://hondanews.com",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Honda Cornering ABS and Rear Lift Control",
+      "brand": "Honda",
+      "aid_type": "cornering_abs",
+      "keywords": [
+        "cornering abs",
+        "rear lift control",
+        "honda abs",
+        "rear abs off",
+        "off-road abs",
+        "stoppie control"
+      ],
+      "what_it_does": "Uses the six-axis IMU to adjust ABS while braking in a turn, and eases front brake pressure if the rear wheel starts lifting under hard braking.",
+      "how_to_use": "Always on; on the Africa Twin front ABS has On-Road and Off-Road settings that follow the riding mode, and rear ABS can be switched off for dirt.",
+      "limits": "",
+      "standard_on": "Africa Twin (2020 on), CBR1000RR-R (2020 on)",
+      "optional_on": "",
+      "source_url": "https://hondanews.com",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Honda Riding Modes",
+      "brand": "Honda",
+      "aid_type": "riding_modes",
+      "keywords": [
+        "riding modes",
+        "tour mode",
+        "urban mode",
+        "gravel mode",
+        "rain mode",
+        "user mode",
+        "honda modes",
+        "throttle by wire"
+      ],
+      "what_it_does": "Each mode presets power, engine braking, HSTC and wheelie control, and where fitted ABS and suspension.",
+      "how_to_use": "Select on the left switch. Africa Twin: Tour, Urban, Gravel, Off-Road, User 1 and 2. Gold Wing: Tour, Sport, Econ, Rain. Rebel 1100 and Hornet 750: Standard, Sport, Rain, User. Transalp adds Gravel.",
+      "limits": "",
+      "standard_on": "Africa Twin, Gold Wing, Rebel 1100, Hornet 750, Transalp, NT1100",
+      "optional_on": "",
+      "source_url": "https://hondanews.com",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Honda Engine Brake Control",
+      "brand": "Honda",
+      "aid_type": "engine_brake_control",
+      "keywords": [
+        "engine brake",
+        "engine braking level",
+        "honda engine brake"
+      ],
+      "what_it_does": "Sets how strongly the engine slows the bike when you close the throttle.",
+      "how_to_use": "3 levels, set inside the riding and User modes.",
+      "limits": "",
+      "standard_on": "Africa Twin (2020 on), CBR1000RR-R, Hornet 750, Transalp, Rebel 1100",
+      "optional_on": "",
+      "source_url": "https://hondanews.com",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Honda Start Mode launch control",
+      "brand": "Honda",
+      "aid_type": "launch_control",
+      "keywords": [
+        "launch control",
+        "start mode",
+        "honda launch"
+      ],
+      "what_it_does": "Holds revs and manages torque for a hard standing start.",
+      "how_to_use": "Arm it from the menu before the start; the rpm is adjustable.",
+      "limits": "",
+      "standard_on": "CBR1000RR-R Fireblade and SP (2020 on)",
+      "optional_on": "",
+      "source_url": "https://www.honda.co.uk/motorcycles.html",
+      "confidence": "medium",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Honda Quickshifter",
+      "brand": "Honda",
+      "aid_type": "quickshifter",
+      "keywords": [
+        "quickshifter",
+        "quick shifter",
+        "honda quickshifter",
+        "clutchless shift"
+      ],
+      "what_it_does": "Clutchless up and down shifts.",
+      "how_to_use": "Can be switched on or off, with adjustable shift-load levels.",
+      "limits": "",
+      "standard_on": "CBR1000RR-R Fireblade SP (2020 on)",
+      "optional_on": "",
+      "source_url": "https://hondanews.com",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Honda Cruise Control",
+      "brand": "Honda",
+      "aid_type": "cruise_control",
+      "keywords": [
+        "cruise control",
+        "honda cruise",
+        "set speed"
+      ],
+      "what_it_does": "Holds a set speed without throttle input.",
+      "how_to_use": "Set and resume on the left switchgear; braking, the clutch or rolling the throttle past closed cancels it.",
+      "limits": "",
+      "standard_on": "Gold Wing (2018 on), Africa Twin (2020 on), Rebel 1100 (standard, unusual in its class), NT1100",
+      "optional_on": "",
+      "source_url": "https://hondanews.com",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "DCT Dual Clutch Transmission",
+      "brand": "Honda",
+      "aid_type": "automated_clutch",
+      "keywords": [
+        "dct",
+        "dual clutch",
+        "dual clutch transmission",
+        "honda automatic",
+        "paddle shift",
+        "at mode",
+        "g switch"
+      ],
+      "what_it_does": "Two computer-run clutches give a fully automatic or button-shifted gearbox with no clutch lever. Honda introduced it in 2010.",
+      "how_to_use": "AT-D is relaxed, AT-S is sporty with 3 levels, and MT lets you shift with the plus and minus triggers on the left bar; a manual shift in AT mode reverts to auto after a few seconds. On the Africa Twin the G switch reduces clutch slip off-road.",
+      "limits": "",
+      "standard_on": "",
+      "optional_on": "Africa Twin and Adventure Sports, NT1100, Rebel 1100, Gold Wing (2018 on, 7-speed), NC750X",
+      "source_url": "https://global.honda/en/tech/Dual_Clutch_Transmission_DCT/",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Gold Wing Walking Mode",
+      "brand": "Honda",
+      "aid_type": "other",
+      "keywords": [
+        "walking mode",
+        "reverse",
+        "walk mode",
+        "back up",
+        "creep"
+      ],
+      "what_it_does": "Moves the bike forward at about 1 mph or backward at under 1 mph under power, for parking.",
+      "how_to_use": "Select it when stopped on a DCT Gold Wing, then use the plus and minus buttons.",
+      "limits": "",
+      "standard_on": "Gold Wing DCT models (2018 on); the manual Gold Wing has no reverse",
+      "optional_on": "",
+      "source_url": "https://hondanews.com",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Honda Hill Start Assist",
+      "brand": "Honda",
+      "aid_type": "hill_hold",
+      "keywords": [
+        "hill start assist",
+        "hill hold",
+        "hill start",
+        "honda hill"
+      ],
+      "what_it_does": "Briefly holds the brakes after you stop on a slope so the bike won't roll back as you pull away.",
+      "how_to_use": "Automatic.",
+      "limits": "",
+      "standard_on": "Gold Wing (2018 on)",
+      "optional_on": "",
+      "source_url": "https://hondanews.com",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Honda E-Clutch",
+      "brand": "Honda",
+      "aid_type": "automated_clutch",
+      "keywords": [
+        "e-clutch",
+        "e clutch",
+        "electronic clutch",
+        "honda no clutch",
+        "no clutch"
+      ],
+      "what_it_does": "Electronically works a normal clutch for pulling away, stopping and shifting, so you just use the foot shifter. The clutch lever still works whenever you want it.",
+      "how_to_use": "Active when the engine starts. Shift-pedal feel can be set Hard, Medium or Soft. Turn it off with the left switch and the dash shows M; pulling the lever overrides it for a few seconds.",
+      "limits": "",
+      "standard_on": "",
+      "optional_on": "CB650R and CBR650R (2024 on); spreading to more models such as the Hornet 750 and Transalp for 2026",
+      "source_url": "https://hondanews.com/en-US/releases/release-410d07897fdd63d8043cb7275007243d-2024-honda-e-clutch",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Honda electronic suspension",
+      "brand": "Honda",
+      "aid_type": "semi_active_suspension",
+      "keywords": [
+        "eera",
+        "electronic suspension",
+        "semi-active",
+        "honda suspension",
+        "smart-ec"
+      ],
+      "what_it_does": "Adjusts damping continuously to the road and riding: Showa EERA on the Africa Twin ES, Öhlins Smart-EC on the Fireblade SP.",
+      "how_to_use": "On the Africa Twin Adventure Sports ES choose Hard, Mid, Soft, Off-Road or User; User allows damping changes and 24 rear preload steps.",
+      "limits": "",
+      "standard_on": "Africa Twin Adventure Sports ES (2020 on), CBR1000RR-R SP (2020 on)",
+      "optional_on": "",
+      "source_url": "https://hondanews.com",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Honda Electronic Steering Damper",
+      "brand": "Honda",
+      "aid_type": "other",
+      "keywords": [
+        "steering damper",
+        "hesd",
+        "honda steering damper"
+      ],
+      "what_it_does": "Electronically varies steering damping with speed.",
+      "how_to_use": "3 levels.",
+      "limits": "",
+      "standard_on": "CBR1000RR-R SP",
+      "optional_on": "",
+      "source_url": "https://www.honda.co.uk/motorcycles.html",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Honda Smart Key and RoadSync",
+      "brand": "Honda",
+      "aid_type": "connectivity",
+      "keywords": [
+        "smart key",
+        "keyless",
+        "roadsync",
+        "road sync",
+        "honda app",
+        "apple carplay",
+        "android auto"
+      ],
+      "what_it_does": "Smart Key gives keyless ignition; RoadSync links your phone for navigation, calls, music and messages with voice control through a headset. The Gold Wing, Africa Twin and NT1100 also offer Apple CarPlay.",
+      "how_to_use": "Pair the phone and headset, then use the left-bar joystick.",
+      "limits": "",
+      "standard_on": "Smart Key: Gold Wing (2018 on). RoadSync: Hornet 750 and Transalp (2023 on), CB and CBR650R (2024 on). CarPlay: Gold Wing (2018 on)",
+      "optional_on": "",
+      "source_url": "https://www.honda.co.uk/motorcycles.html",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Honda Emergency Stop Signal",
+      "brand": "Honda",
+      "aid_type": "emergency_stop_signal",
+      "keywords": [
+        "emergency stop signal",
+        "ess",
+        "hazard flash",
+        "hazards flashed"
+      ],
+      "what_it_does": "Flashes the indicators automatically under hard braking to warn traffic behind.",
+      "how_to_use": "Automatic.",
+      "limits": "",
+      "standard_on": "NT1100 (2022, European models); may differ on US bikes",
+      "optional_on": "",
+      "source_url": "https://global.honda/en/motorcycle-aftersales/plusone/202407.html",
+      "confidence": "medium",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Honda SENSING RIDE",
+      "brand": "Honda",
+      "aid_type": "adaptive_cruise",
+      "keywords": [
+        "honda sensing",
+        "sensing ride",
+        "honda radar",
+        "adaptive cruise",
+        "radar cruise",
+        "group ride assist"
+      ],
+      "what_it_does": "Honda's first radar safety suite, with front and rear radar: adaptive cruise including stop and go, group ride assist, forward collision warning, emergency brake assist, blind spot information and rear collision warning.",
+      "how_to_use": "Operating details aren't published yet.",
+      "limits": "",
+      "standard_on": "2027 Africa Twin Adventure Sports, announced November 3, 2026; more models to follow",
+      "optional_on": "",
+      "source_url": "https://global.honda/en/newsroom/news/2026/2261103beng.html",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "YRC Yamaha Ride Control",
+      "brand": "Yamaha",
+      "aid_type": "riding_modes",
+      "keywords": [
+        "yrc",
+        "yamaha ride control",
+        "riding modes",
+        "yamaha modes",
+        "ride control"
+      ],
+      "what_it_does": "Yamaha's master menu that bundles the engine map and rider-aid levels into preset and custom modes.",
+      "how_to_use": "Pick a mode on the dash with the bar switches; some models also use the app. MT-07 2025: Sport, Street and custom. Tracer 9 GT+: Sport, Street, Rain and Custom.",
+      "limits": "",
+      "standard_on": "R1 (2015 on), MT-09 (2021 on), R9 (2025), MT-07 (2025), Tracer 9 GT and GT+",
+      "optional_on": "",
+      "source_url": "https://www.yamahamotorsports.com/models/tracer-9-gt-plus/features",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "TCS Yamaha Traction Control",
+      "brand": "Yamaha",
+      "aid_type": "traction_control",
+      "keywords": [
+        "tcs",
+        "yamaha traction control",
+        "traction control system"
+      ],
+      "what_it_does": "Cuts rear-wheel spin; on IMU bikes it's lean-sensitive and intervenes more at deeper lean.",
+      "how_to_use": "Levels vary by model and it can be turned off. Tracer 9 GT+ has 3 levels plus off; Ténéré 700 and MT-07 have a simple on/off switch.",
+      "limits": "",
+      "standard_on": "MT-09 (lean-sensitive from 2021), Tracer 9 GT and GT+, R1, R9 (2025), R7 (2026), MT-07 (2025), Ténéré 700 (2025)",
+      "optional_on": "",
+      "source_url": "https://www.yamahamotorsports.com/models/tracer-9-gt-plus/features",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "SCS Slide Control and LIF Lift Control",
+      "brand": "Yamaha",
+      "aid_type": "slide_control",
+      "keywords": [
+        "scs",
+        "slide control",
+        "lif",
+        "lift control",
+        "yamaha wheelie",
+        "yamaha slide"
+      ],
+      "what_it_does": "Slide control trims power when the rear tyre slides sideways; lift control reduces power when the front wheel is about to lift.",
+      "how_to_use": "Preset in the riding modes; in the custom mode you choose the level or turn them off.",
+      "limits": "",
+      "standard_on": "R1, MT-09 (2021 on), Tracer 9 GT and GT+, R9, R7 (2026)",
+      "optional_on": "",
+      "source_url": "https://www.yamahamotorsports.com/models/tracer-9-gt-plus/features",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "BC Brake Control",
+      "brand": "Yamaha",
+      "aid_type": "cornering_abs",
+      "keywords": [
+        "bc",
+        "brake control",
+        "yamaha cornering abs",
+        "yamaha abs",
+        "bc1",
+        "bc2"
+      ],
+      "what_it_does": "Uses the IMU and wheel speeds to modulate front and rear brake pressure, including when leaned over.",
+      "how_to_use": "Can be switched on or off; ABS itself stays on. On the R1, BC1 is for upright braking and BC2 adds corner braking.",
+      "limits": "",
+      "standard_on": "R1 (2020 on), MT-09 (2021 on), Tracer 9 GT and GT+, R9, R7 (2026)",
+      "optional_on": "",
+      "source_url": "https://www.yamahamotorsports.com/models/tracer-9-gt-plus/features",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "EBM Engine Brake Management",
+      "brand": "Yamaha",
+      "aid_type": "engine_brake_control",
+      "keywords": [
+        "ebm",
+        "engine brake management",
+        "yamaha engine brake"
+      ],
+      "what_it_does": "Sets how much engine braking you get off the throttle.",
+      "how_to_use": "3 modes on the R1; selectable in the custom mode.",
+      "limits": "",
+      "standard_on": "R1 (2020 on), R9 (2025), R7 (2026)",
+      "optional_on": "",
+      "source_url": "https://global.yamaha-motor.com",
+      "confidence": "medium",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "LCS Launch Control and QSS Quick Shift",
+      "brand": "Yamaha",
+      "aid_type": "quickshifter",
+      "keywords": [
+        "lcs",
+        "launch control",
+        "qss",
+        "quick shift",
+        "yamaha quickshifter",
+        "yamaha launch"
+      ],
+      "what_it_does": "Launch control caps revs and manages wheelspin and wheelies for race starts; the quick shifter gives clutchless up and down shifts, and on the Tracer 9 GT+ works with cruise control.",
+      "how_to_use": "Arm launch from a stop, hold full throttle and release the clutch; the quick shifter can be switched off in the menu.",
+      "limits": "",
+      "standard_on": "Launch: R1, R9, R7 (2026). Quick shift: R1 (up and down from 2020), Tracer 9 GT and GT+, R9, R7 (2026)",
+      "optional_on": "2025 R7 is wired for an optional quick shifter",
+      "source_url": "https://www.yamahamotorsports.com/models/tracer-9-gt-plus/features",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Y-AMT Yamaha Automated Manual Transmission",
+      "brand": "Yamaha",
+      "aid_type": "automated_clutch",
+      "keywords": [
+        "y-amt",
+        "yamaha automatic",
+        "automated manual",
+        "yamaha no clutch",
+        "at mode",
+        "mt mode"
+      ],
+      "what_it_does": "Actuators work the clutch and gearbox, so there's no clutch lever or foot shifter. In AT mode the bike picks the gear; in MT mode you shift with a lever on the left bar.",
+      "how_to_use": "Switch AT and MT with the button on the right bar.",
+      "limits": "",
+      "standard_on": "",
+      "optional_on": "MT-09 Y-AMT (from model year 2025), Tracer 9 GT+ Y-AMT (2025)",
+      "source_url": "https://global.yamaha-motor.com/news/2024/0726/y-amt.html",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Yamaha Adaptive Cruise Control and Unified Brake System",
+      "brand": "Yamaha",
+      "aid_type": "adaptive_cruise",
+      "keywords": [
+        "adaptive cruise",
+        "radar cruise",
+        "acc",
+        "ubs",
+        "unified brake system",
+        "yamaha radar"
+      ],
+      "what_it_does": "Front radar holds your speed and keeps a gap to the vehicle ahead. The Unified Brake System shares braking between the wheels and, linked to the radar, adds brake force if you brake while closing on a vehicle; it doesn't brake on its own.",
+      "how_to_use": "Set it like normal cruise and choose one of 4 following distances; the quick shifter works without cancelling it, and on Y-AMT bikes in AT mode it shifts gears while following.",
+      "limits": "",
+      "standard_on": "Tracer 9 GT+ (2023 on, US 2024 model)",
+      "optional_on": "",
+      "source_url": "https://www.yamahamotorsports.com/models/tracer-9-gt-plus/features",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Yamaha collision warning, blind spot and vehicle hold",
+      "brand": "Yamaha",
+      "aid_type": "blind_spot",
+      "keywords": [
+        "forward collision warning",
+        "blind spot",
+        "bsd",
+        "vehicle hold",
+        "vhc",
+        "yamaha blind spot"
+      ],
+      "what_it_does": "Forward collision warning gives a two-stage alert, a dash warning then a rear-brake pulse; blind spot detection uses a rear radar and a mirror light; vehicle hold keeps the brakes on when stopped on a slope.",
+      "how_to_use": "Collision warning can be switched off; vehicle hold has Advanced and Manual settings.",
+      "limits": "",
+      "standard_on": "Tracer 9 GT+ (2025 model year)",
+      "optional_on": "",
+      "source_url": "https://global.yamaha-motor.com/jp/news/2025/0415/tracer.html",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Yamaha semi-active suspension",
+      "brand": "Yamaha",
+      "aid_type": "semi_active_suspension",
+      "keywords": [
+        "kads",
+        "semi-active",
+        "yamaha suspension",
+        "electronic suspension"
+      ],
+      "what_it_does": "KYB semi-active suspension adjusts damping continuously from IMU data.",
+      "how_to_use": "Damping follows the riding mode.",
+      "limits": "",
+      "standard_on": "Tracer 9 GT and GT+ (2021 on)",
+      "optional_on": "",
+      "source_url": "https://www.yamahamotorsports.com/models/tracer-9-gt-plus/features",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Yamaha connectivity",
+      "brand": "Yamaha",
+      "aid_type": "connectivity",
+      "keywords": [
+        "y-connect",
+        "myride",
+        "myride-link",
+        "yamaha app",
+        "garmin"
+      ],
+      "what_it_does": "Links your phone to the dash for notifications and music, with Garmin navigation on the Tracer 9 GT+.",
+      "how_to_use": "Pair through the Yamaha app.",
+      "limits": "",
+      "standard_on": "MT-07 (2025, Y-Connect), Tracer 9 GT+ (MyRide-Link)",
+      "optional_on": "",
+      "source_url": "https://www.yamahamotorsports.com/models/tracer-9-gt-plus/features",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "KTRC Kawasaki Traction Control",
+      "brand": "Kawasaki",
+      "aid_type": "traction_control",
+      "keywords": [
+        "ktrc",
+        "s-ktrc",
+        "kawasaki traction control"
+      ],
+      "what_it_does": "Limits rear-wheel spin; S-KTRC on the ZX-10R is a predictive, race-oriented version.",
+      "how_to_use": "Set through the Integrated Riding Modes or Manual mode; the ZX-10R has 5 modes and the ZX-6R 3 levels.",
+      "limits": "",
+      "standard_on": "ZX-10R, ZX-6R, Z900 (IMU from 2025), Ninja 1000SX, H2 SX, Versys 1000",
+      "optional_on": "",
+      "source_url": "https://www.kawasaki.com",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "KCMF Kawasaki Cornering Management Function",
+      "brand": "Kawasaki",
+      "aid_type": "cornering_abs",
+      "keywords": [
+        "kcmf",
+        "cornering management",
+        "kawasaki cornering abs"
+      ],
+      "what_it_does": "Uses IMU data to adjust traction control and ABS through the whole corner.",
+      "how_to_use": "Automatic.",
+      "limits": "",
+      "standard_on": "ZX-10R (from 2016), Ninja 1000SX (2020 on), Versys 1000 SE (2019 on), H2 SX (2022 on), Z900 (2025 on)",
+      "optional_on": "",
+      "source_url": "https://www.kawasaki.com",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "KIBS Kawasaki Intelligent ABS",
+      "brand": "Kawasaki",
+      "aid_type": "abs",
+      "keywords": [
+        "kibs",
+        "kawasaki abs",
+        "intelligent abs"
+      ],
+      "what_it_does": "Multi-sensing supersport ABS that blends brake pressure for sport riding, with cornering control through KCMF.",
+      "how_to_use": "Always on.",
+      "limits": "",
+      "standard_on": "ZX-10R, Ninja 1000SX, Versys 1000",
+      "optional_on": "ZX-6R (ABS and non-ABS versions); KLR650 (ABS optional from 2022)",
+      "source_url": "https://www.kawasaki.com",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "KLCM, KEBC and KQS",
+      "brand": "Kawasaki",
+      "aid_type": "quickshifter",
+      "keywords": [
+        "klcm",
+        "launch control",
+        "kebc",
+        "engine brake control",
+        "kqs",
+        "kawasaki quickshifter",
+        "kawasaki launch"
+      ],
+      "what_it_does": "KLCM gives 3 launch modes that limit wheelspin and wheelies; KEBC reduces engine braking; KQS gives clutchless up and down shifts, above 2,500 rpm on the street on the ZX-10R.",
+      "how_to_use": "Select them in the menu.",
+      "limits": "",
+      "standard_on": "Launch: ZX-10R. Engine brake: ZX-10R, H2 SX. Quick shifter: ZX-10R, Ninja 1000SX (2020 on), H2 SX, ZX-6R, Z900 (2025)",
+      "optional_on": "",
+      "source_url": "https://www.kawasaki.com",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Kawasaki Riding Modes and Cruise Control",
+      "brand": "Kawasaki",
+      "aid_type": "riding_modes",
+      "keywords": [
+        "integrated riding modes",
+        "riding modes",
+        "sport road rain",
+        "power mode",
+        "kawasaki cruise",
+        "cruise control"
+      ],
+      "what_it_does": "Riding modes link traction control, power mode and on SE models the electronic suspension in one setting; cruise holds a set speed.",
+      "how_to_use": "Sport, Road, Rain and Manual modes; power modes Full, Middle and Low. Cruise is set from the left bar.",
+      "limits": "",
+      "standard_on": "Modes: ZX-10R, ZX-6R, H2 SX, Z900. Cruise: ZX-10R, Ninja 1000SX (2020 on), Versys 1000, H2 SX, Z900 (2025)",
+      "optional_on": "",
+      "source_url": "https://www.kawasaki.com",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "KECS Kawasaki Electronic Control Suspension",
+      "brand": "Kawasaki",
+      "aid_type": "semi_active_suspension",
+      "keywords": [
+        "kecs",
+        "skyhook",
+        "kawasaki suspension",
+        "electronic suspension"
+      ],
+      "what_it_does": "Valves adjust fork and shock damping every millisecond for the road, speed and braking.",
+      "how_to_use": "Linked to the riding modes, with 3 preload settings: rider only, rider with luggage, and rider with passenger and luggage.",
+      "limits": "",
+      "standard_on": "ZX-10R SE (2018), Versys 1000 SE LT+ (2019), Ninja H2 SX SE (2022)",
+      "optional_on": "",
+      "source_url": "https://www.kawasaki.com",
+      "confidence": "medium",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Kawasaki ARAS radar",
+      "brand": "Kawasaki",
+      "aid_type": "adaptive_cruise",
+      "keywords": [
+        "aras",
+        "advanced rider assist",
+        "kawasaki radar",
+        "adaptive cruise",
+        "forward collision warning",
+        "blind spot"
+      ],
+      "what_it_does": "Bosch front and rear radar giving adaptive cruise, forward collision warning, and blind spot detection with an LED in the mirror that flashes if you signal toward a car.",
+      "how_to_use": "The cruise button turns adaptive cruise on and off; 3 distance settings.",
+      "limits": "",
+      "standard_on": "Ninja H2 SX SE (2022), which also adds vehicle hold, tyre pressure monitoring and keyless KIPASS",
+      "optional_on": "",
+      "source_url": "https://www.kawasaki.com",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Kawasaki Rideology app and e-boost",
+      "brand": "Kawasaki",
+      "aid_type": "connectivity",
+      "keywords": [
+        "rideology",
+        "rideology app",
+        "e-boost",
+        "hybrid boost",
+        "ninja 7 hybrid",
+        "walk mode"
+      ],
+      "what_it_does": "Rideology shows vehicle info, ride logs and notifications and lets you set modes. On the Ninja 7 Hybrid, e-boost adds electric power in Sport-Hybrid mode, and the automated gearbox has a walk mode with reverse.",
+      "how_to_use": "For e-boost press the right-bar button; a 5-second countdown appears.",
+      "limits": "",
+      "standard_on": "Rideology: ZX-10R, ZX-6R and most current models. e-boost: Ninja 7 Hybrid (2024)",
+      "optional_on": "",
+      "source_url": "https://www.kawasaki.com",
+      "confidence": "medium",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Suzuki S.I.R.S. and Drive Mode Selector",
+      "brand": "Suzuki",
+      "aid_type": "riding_modes",
+      "keywords": [
+        "sirs",
+        "s.i.r.s",
+        "suzuki intelligent ride system",
+        "sdms",
+        "drive mode selector",
+        "a b c mode",
+        "suzuki modes"
+      ],
+      "what_it_does": "S.I.R.S. is Suzuki's name for its rider-aid package. The Drive Mode Selector sets power and throttle response: A Active, B Basic, C Comfort. On the Hayabusa, SDMS-alpha bundles power, traction, anti-lift, engine braking and quick shift into presets plus custom modes.",
+      "how_to_use": "Use the left-bar mode switch.",
+      "limits": "",
+      "standard_on": "Hayabusa (2022 on), GSX-S1000 and GT (2022 on), GSX-R1000R, GSX-8S and 8R, V-Strom 1050 and 1050DE (2023), V-Strom 800DE (2023)",
+      "optional_on": "",
+      "source_url": "https://www.globalsuzuki.com/motorcycle/",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Suzuki Motion Track Traction Control",
+      "brand": "Suzuki",
+      "aid_type": "traction_control",
+      "keywords": [
+        "motion track",
+        "stcs",
+        "suzuki traction control",
+        "g mode",
+        "gravel mode"
+      ],
+      "what_it_does": "Limits rear-wheel spin; Motion Track versions use the IMU to account for lean angle.",
+      "how_to_use": "All versions can be switched off. Hayabusa and GSX-R1000R have 10 levels, GSX-S1000GT 5. The V-Strom DE models add G for gravel, which allows rear slip off-road.",
+      "limits": "",
+      "standard_on": "GSX-R1000 and R (2017 on), Hayabusa (2022 on), GSX-S1000GT, GSX-8S, V-Strom 1050DE and 800DE",
+      "optional_on": "",
+      "source_url": "https://www.globalsuzuki.com/motorcycle/",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Suzuki Anti-lift, Launch and Engine Brake Control",
+      "brand": "Suzuki",
+      "aid_type": "wheelie_control",
+      "keywords": [
+        "anti-lift",
+        "suzuki wheelie",
+        "suzuki launch",
+        "launch control",
+        "suzuki engine brake"
+      ],
+      "what_it_does": "Anti-lift stops wheelies, launch control manages starts, and engine brake control sets engine braking.",
+      "how_to_use": "On the Hayabusa launch limits are 4,000, 6,000 or 8,000 rpm and engine braking has 3 modes plus off.",
+      "limits": "",
+      "standard_on": "Hayabusa (2022 on); GSX-R1000R (launch control, 2017 on)",
+      "optional_on": "",
+      "source_url": "https://www.globalsuzuki.com/motorcycle/",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Suzuki Bi-directional Quick Shift",
+      "brand": "Suzuki",
+      "aid_type": "quickshifter",
+      "keywords": [
+        "bi-directional quick shift",
+        "quick shift",
+        "suzuki quickshifter"
+      ],
+      "what_it_does": "Clutchless up and down shifts with an automatic blip.",
+      "how_to_use": "Can be switched on or off; the Hayabusa has a sharper Mode 1 and lighter Mode 2.",
+      "limits": "",
+      "standard_on": "GSX-R1000R (2017 on), Hayabusa, GSX-S1000 and GT (2022 on), V-Strom 1050 (2023 on), V-Strom 800DE, GSX-8S and 8R",
+      "optional_on": "",
+      "source_url": "https://www.globalsuzuki.com/motorcycle/",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Suzuki Cruise Control and Speed Limiter",
+      "brand": "Suzuki",
+      "aid_type": "cruise_control",
+      "keywords": [
+        "cruise control",
+        "speed limiter",
+        "active speed limiter",
+        "suzuki cruise"
+      ],
+      "what_it_does": "Cruise holds a set speed; the speed limiter caps speed at a limit you set.",
+      "how_to_use": "On the GSX-S1000GT cruise works from 30 to 180 km/h above 2,000 rpm in 2nd gear or higher; set with the plus and minus switch and RES.",
+      "limits": "",
+      "standard_on": "GSX-S1000GT (2022), Hayabusa (2022, both), V-Strom 1050 (2023)",
+      "optional_on": "",
+      "source_url": "https://www.globalsuzuki.com/motorcycle/",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Suzuki Motion Track Brake System",
+      "brand": "Suzuki",
+      "aid_type": "cornering_abs",
+      "keywords": [
+        "motion track brake",
+        "suzuki cornering abs",
+        "combined brake",
+        "slope dependent",
+        "load dependent",
+        "suzuki abs"
+      ],
+      "what_it_does": "IMU-aware ABS that works while leaning and limits rear lift. Combined braking applies the rear when you use the front, and slope and load control adjust for downhill braking, luggage and a passenger.",
+      "how_to_use": "ABS can't be switched off on the Hayabusa; the V-Strom 1050 has 2 modes, and the DE models can turn rear ABS off for gravel.",
+      "limits": "",
+      "standard_on": "GSX-R1000 and R (2017 on), Hayabusa (2022 on), V-Strom 1050 and DE (2023 on)",
+      "optional_on": "",
+      "source_url": "https://www.globalsuzuki.com/motorcycle/",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Suzuki Hill Hold, Easy Start and Low RPM Assist",
+      "brand": "Suzuki",
+      "aid_type": "hill_hold",
+      "keywords": [
+        "hill hold",
+        "easy start",
+        "low rpm assist",
+        "anti-stall",
+        "suzuki hill hold",
+        "emergency stop signal"
+      ],
+      "what_it_does": "Hill hold keeps the rear brake on for about 30 seconds after an uphill stop. Easy Start starts the engine with one tap, and Low RPM Assist raises idle when pulling away to prevent stalls. Some markets also get an emergency stop signal.",
+      "how_to_use": "All automatic; hill hold can be switched on or off on the V-Strom 1050.",
+      "limits": "",
+      "standard_on": "Hill hold: Hayabusa, V-Strom 1050. Easy Start and Low RPM Assist: nearly all models. Emergency stop signal: Hayabusa outside North America",
+      "optional_on": "",
+      "source_url": "https://www.globalsuzuki.com/motorcycle/",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "ABS Pro",
+      "brand": "BMW",
+      "aid_type": "cornering_abs",
+      "keywords": [
+        "abs pro",
+        "cornering abs",
+        "lean angle abs",
+        "integral abs"
+      ],
+      "what_it_does": "BMW's lean-sensitive ABS: hard braking while leaned over is less likely to stand the bike up or lock a wheel. On integral versions the front lever also applies some rear brake.",
+      "how_to_use": "Always on; how much it intervenes follows the riding mode, and sport modes may allow some rear-wheel lift.",
+      "limits": "",
+      "standard_on": "R 1250 RT from 2019, R 1250 GS and GS Adventure from 2021, S 1000 RR from 2019, R 1300 GS (2024), R 1300 RT, F 900 R and XR from 2025",
+      "optional_on": "R 1250 GS 2019-2020 and F 900 R/XR 2020-2024 through Riding Modes Pro",
+      "source_url": "https://www.press.bmwgroup.com/usa/article/detail/T0285816EN_US/the-new-bmw-r-1250-gs-and-r-1250-rt",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "DTC Dynamic Traction Control",
+      "brand": "BMW",
+      "aid_type": "traction_control",
+      "keywords": [
+        "dtc",
+        "dynamic traction control",
+        "asc",
+        "bmw traction control"
+      ],
+      "what_it_does": "Limits rear-wheel spin when accelerating, taking lean angle into account. Simpler BMWs have ASC, Automatic Stability Control.",
+      "how_to_use": "Level is set by the riding mode. It can usually be switched off with the handlebar button and comes back on at the next ignition.",
+      "limits": "",
+      "standard_on": "R 1250 GS and GS Adventure from 2021, S 1000 RR from 2019, R 1300 GS, F 900 R and XR from 2025",
+      "optional_on": "R 1250 GS 2019-2020 and F 900 2020-2024 through Riding Modes Pro",
+      "source_url": "https://www.press.bmwgroup.com/global/article/detail/T0301997EN/the-new-bmw-f-900-r-and-f-900-xr",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "DTC wheelie function and Slide Control",
+      "brand": "BMW",
+      "aid_type": "wheelie_control",
+      "keywords": [
+        "wheelie control",
+        "slide control",
+        "drift control",
+        "bmw wheelie"
+      ],
+      "what_it_does": "The wheelie function limits front-wheel lift. Slide Control on the S 1000 RR uses a steering-angle sensor to allow and control drifts when accelerating.",
+      "how_to_use": "Adjustable in the Pro or Race Pro modes.",
+      "limits": "",
+      "standard_on": "S 1000 RR: wheelie function from 2019, Slide Control from 2023",
+      "optional_on": "Adjustable settings through Pro Modes",
+      "source_url": "https://www.press.bmwgroup.com/usa/article/detail/T0404178EN_US/the-new-bmw-s-1000-rr",
+      "confidence": "medium",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "MSR engine drag torque control",
+      "brand": "BMW",
+      "aid_type": "engine_brake_control",
+      "keywords": [
+        "msr",
+        "engine drag torque",
+        "engine braking control",
+        "rear wheel hop"
+      ],
+      "what_it_does": "When a downshift or snapping the throttle shut would make the rear wheel hop or lock from engine braking, it briefly opens the throttle to keep the rear tyre gripping.",
+      "how_to_use": "Automatic; its strength follows the riding mode.",
+      "limits": "",
+      "standard_on": "R 1300 GS (2024), R 1300 RT",
+      "optional_on": "F 900 R and XR 2020-2024 through Riding Modes Pro",
+      "source_url": "https://newsroom.bmwgroup.com/global/the-new-bmw-r-1300-gs",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Riding Modes and Riding Modes Pro",
+      "brand": "BMW",
+      "aid_type": "riding_modes",
+      "keywords": [
+        "riding modes",
+        "ride modes",
+        "riding modes pro",
+        "pro modes",
+        "rain mode",
+        "road mode",
+        "dynamic mode",
+        "enduro mode",
+        "eco mode"
+      ],
+      "what_it_does": "Preset combinations of throttle response, traction control, ABS and, where fitted, suspension. Pro adds more modes and adjustment.",
+      "how_to_use": "Press the Mode button on the right handlebar and confirm; on many models you can change modes on the move with the throttle closed.",
+      "limits": "",
+      "standard_on": "R 1250 GS (Rain, Road; Eco from 2021), R 1300 GS (Rain, Road, Eco, Enduro), R 1300 RT (Rain, Road, Eco), S 1000 RR (Rain, Road, Dynamic, Race)",
+      "optional_on": "Riding Modes Pro on R 1250 GS, R 1300 GS and F 900; Race Pro on S 1000 RR",
+      "source_url": "https://newsroom.bmwgroup.com/global/the-new-bmw-r-1300-gs",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Hill Start Control",
+      "brand": "BMW",
+      "aid_type": "hill_hold",
+      "keywords": [
+        "hill start control",
+        "hsc",
+        "hill hold",
+        "hill start",
+        "hsc pro"
+      ],
+      "what_it_does": "Holds the bike on a slope with the rear brake so you can pull away without juggling the brakes.",
+      "how_to_use": "Basic HSC: squeeze the brake firmly when stopped. HSC Pro Auto engages by itself if you hold the brake about a second on a slope. Pulling away releases it. It is not a parking brake.",
+      "limits": "",
+      "standard_on": "R 1250 GS and RT from 2019, R 1300 GS (basic HSC)",
+      "optional_on": "HSC Pro through Riding Modes Pro",
+      "source_url": "https://manuals.bmw-motorrad.com/manuals/BA-Extern/IN/BA-INTERNET-COM/PDF/R_0M01_RM_0321_01.pdf",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Shift Assistant Pro",
+      "brand": "BMW",
+      "aid_type": "quickshifter",
+      "keywords": [
+        "shift assistant",
+        "shift assistant pro",
+        "quickshifter",
+        "clutchless shifting",
+        "bmw quickshifter"
+      ],
+      "what_it_does": "Clutchless up and down shifts with the foot lever, with an automatic throttle blip on downshifts.",
+      "how_to_use": "Shift with your foot without the clutch; use the clutch to pull away and stop.",
+      "limits": "",
+      "standard_on": "S 1000 RR from 2019",
+      "optional_on": "F 900 R and XR; K 1600 depending on market",
+      "source_url": "https://www.press.bmwgroup.com/global/article/detail/T0286297EN/the-new-bmw-s-1000-rr",
+      "confidence": "medium",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "ASA Automated Shift Assistant",
+      "brand": "BMW",
+      "aid_type": "automated_clutch",
+      "keywords": [
+        "asa",
+        "automated shift assistant",
+        "no clutch lever",
+        "automatic bmw",
+        "d mode",
+        "m mode"
+      ],
+      "what_it_does": "Two electric actuators work the clutch and gearshift, so there's no clutch lever. In D the bike chooses the shift points; in M you shift with your foot and it downshifts by itself to avoid stalling.",
+      "how_to_use": "Switch between D and M with the button on the left handlebar.",
+      "limits": "",
+      "standard_on": "",
+      "optional_on": "R 1300 GS and R 1300 GS Adventure from model year 2025",
+      "source_url": "https://newsroom.bmwgroup.com/global/bmw-motorrad-presents-the-automated-shift-assistant-asa",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Dynamic ESA and DSA electronic suspension",
+      "brand": "BMW",
+      "aid_type": "semi_active_suspension",
+      "keywords": [
+        "esa",
+        "dynamic esa",
+        "dsa",
+        "electronic suspension",
+        "semi active",
+        "auto preload",
+        "bmw suspension"
+      ],
+      "what_it_does": "Semi-active suspension that adjusts damping on the move and sets preload automatically for the load.",
+      "how_to_use": "Damping follows the riding mode; preload can stay on Auto or be set to Min or Max.",
+      "limits": "",
+      "standard_on": "K 1600 (Dynamic ESA); R 1300 GS Adventure in some markets",
+      "optional_on": "R 1250 GS, F 900 R and XR, R 1300 GS (DSA)",
+      "source_url": "https://newsroom.bmwgroup.com/global/the-new-bmw-r-1300-gs",
+      "confidence": "medium",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Active Cruise Control",
+      "brand": "BMW",
+      "aid_type": "adaptive_cruise",
+      "keywords": [
+        "active cruise control",
+        "acc",
+        "radar cruise",
+        "adaptive cruise",
+        "distance control",
+        "bmw acc"
+      ],
+      "what_it_does": "Cruise control that uses a front radar to keep a set gap to the vehicle ahead, slowing and speeding up as needed.",
+      "how_to_use": "Set speed and following distance with the cruise switch on the left bar; braking cancels it. Non-radar Dynamic Cruise Control can also brake downhill.",
+      "limits": "",
+      "standard_on": "",
+      "optional_on": "R 1250 RT from 2021; R 1300 GS and GS Adventure in the Riding Assistant package",
+      "source_url": "https://www.press.bmwgroup.com/canada/article/detail/T0319965EN/the-new-bmw-r-1250-rt",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Front Collision Warning",
+      "brand": "BMW",
+      "aid_type": "collision_warning",
+      "keywords": [
+        "front collision warning",
+        "fcw",
+        "collision warning",
+        "forward collision"
+      ],
+      "what_it_does": "Warns when you're closing on the vehicle ahead too fast. On the R 1300 GS BMW says it can also apply some braking to help prevent or soften a crash.",
+      "how_to_use": "Part of the radar Riding Assistant package; it warns, you still brake.",
+      "limits": "",
+      "standard_on": "",
+      "optional_on": "R 1300 GS and GS Adventure (Riding Assistant)",
+      "source_url": "https://newsroom.bmwgroup.com/global/the-new-bmw-r-1300-gs",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Lane Change Warning and Rear End Collision Warning",
+      "brand": "BMW",
+      "aid_type": "blind_spot",
+      "keywords": [
+        "lane change warning",
+        "sww",
+        "blind spot",
+        "rear end collision warning",
+        "recw",
+        "rear collision"
+      ],
+      "what_it_does": "Lane Change Warning watches the lanes beside you and warns in the mirror if a lane change is unsafe. Rear End Collision Warning warns of a vehicle closing fast from behind.",
+      "how_to_use": "Part of the Riding Assistant package.",
+      "limits": "",
+      "standard_on": "",
+      "optional_on": "R 1300 GS (Lane Change Warning; rear warning from 2025), R 1300 GS Adventure",
+      "source_url": "https://www.press.bmwgroup.com/usa/article/detail/T0443557EN_US/the-new-bmw-r-1300-gs-adventure",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Intelligent Emergency Call",
+      "brand": "BMW",
+      "aid_type": "emergency_call",
+      "keywords": [
+        "intelligent emergency call",
+        "ecall",
+        "sos button",
+        "emergency call",
+        "crash call"
+      ],
+      "what_it_does": "After a crash it automatically sends your GPS position to a BMW call centre. There's a countdown to cancel an automatic call, and an SOS button for a manual call.",
+      "how_to_use": "Manual calls work when stopped with the ignition on; it needs mobile coverage.",
+      "limits": "",
+      "standard_on": "",
+      "optional_on": "K 1600 and most touring models including the R 1300 GS (launched 2016)",
+      "source_url": "https://www.press.bmwgroup.com/global/article/detail/T0259550EN/with-the-optional-intelligent-emergency-call-bmw-motorrad-is-offering-a-motorcycle-ecall-system-for",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "RDC tyre pressure control",
+      "brand": "BMW",
+      "aid_type": "tpms",
+      "keywords": [
+        "rdc",
+        "tyre pressure",
+        "tire pressure",
+        "tpms"
+      ],
+      "what_it_does": "Shows tyre pressures on the dash and warns of a pressure loss.",
+      "how_to_use": "Shown on the TFT; check after a cold start.",
+      "limits": "",
+      "standard_on": "R 1300 GS",
+      "optional_on": "Many other BMW models",
+      "source_url": "https://newsroom.bmwgroup.com/global/the-new-bmw-r-1300-gs",
+      "confidence": "medium",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Headlight Pro adaptive cornering light",
+      "brand": "BMW",
+      "aid_type": "cornering_lights",
+      "keywords": [
+        "headlight pro",
+        "cornering light",
+        "adaptive headlight",
+        "cornering lights"
+      ],
+      "what_it_does": "The headlight beam turns into the bend according to lean angle.",
+      "how_to_use": "Automatic.",
+      "limits": "",
+      "standard_on": "",
+      "optional_on": "R 1300 GS, R 1300 R, F 900 R and XR (2025)",
+      "source_url": "https://newsroom.bmwgroup.com/global/the-new-bmw-r-1300-gs",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Keyless Ride",
+      "brand": "BMW",
+      "aid_type": "keyless",
+      "keywords": [
+        "keyless",
+        "keyless ride",
+        "no key"
+      ],
+      "what_it_does": "Ignition, steering lock and fuel cap work with the key fob in your pocket.",
+      "how_to_use": "Keep the fob on you; the bike won't start without it nearby.",
+      "limits": "",
+      "standard_on": "R 1300 GS",
+      "optional_on": "Many other BMW models",
+      "source_url": "https://newsroom.bmwgroup.com/global/the-new-bmw-r-1300-gs",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Ducati Cornering ABS and Race eCBS",
+      "brand": "Ducati",
+      "aid_type": "cornering_abs",
+      "keywords": [
+        "cornering abs",
+        "abs evo",
+        "ecbs",
+        "race ecbs",
+        "ducati abs"
+      ],
+      "what_it_does": "Lean-sensitive ABS. Race eCBS on the 2025 Panigale V4 and Streetfighter V4 also links front and rear braking.",
+      "how_to_use": "Usually three levels chosen by riding mode. Level 1 is front-only for track or off-road and can turn off cornering and rear-lift detection.",
+      "limits": "",
+      "standard_on": "Panigale V4 (2018 on), Streetfighter V4, Multistrada V4, Monster (2021 on), DesertX, Diavel V4, Panigale V2, next-gen Scrambler (2023 on)",
+      "optional_on": "",
+      "source_url": "https://mediahouse.ducati.com/new-ducati-streetfighter-v4-the-most-performant-fight-formula-ever-359238/?lang=eng",
+      "confidence": "medium",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "DTC Ducati Traction Control",
+      "brand": "Ducati",
+      "aid_type": "traction_control",
+      "keywords": [
+        "dtc",
+        "ducati traction control",
+        "traction control evo"
+      ],
+      "what_it_does": "Limits rear-wheel spin, adjusted for lean angle using the IMU.",
+      "how_to_use": "Set by riding mode or individually on the dash; Monster has 8 levels and Scrambler 4, and both can be turned off.",
+      "limits": "",
+      "standard_on": "All current Ducati families",
+      "optional_on": "",
+      "source_url": "https://ducati.com/us/en/bikes/monster/monster-937/electronics",
+      "confidence": "medium",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "DWC Ducati Wheelie Control",
+      "brand": "Ducati",
+      "aid_type": "wheelie_control",
+      "keywords": [
+        "dwc",
+        "wheelie control",
+        "ducati wheelie"
+      ],
+      "what_it_does": "Limits front-wheel lift when accelerating.",
+      "how_to_use": "Adjustable separately from traction control.",
+      "limits": "",
+      "standard_on": "Panigale V4 and V2, Streetfighter V4, Monster, DesertX, Diavel V4, Multistrada V4",
+      "optional_on": "",
+      "source_url": "https://ducati.com/us/en/bikes/monster/monster-937/electronics",
+      "confidence": "medium",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "DSC Ducati Slide Control",
+      "brand": "Ducati",
+      "aid_type": "slide_control",
+      "keywords": [
+        "dsc",
+        "slide control",
+        "ducati slide"
+      ],
+      "what_it_does": "Limits rear slides when you get on the throttle out of a corner.",
+      "how_to_use": "Two levels; level 2 lets you manage slides more easily.",
+      "limits": "",
+      "standard_on": "Panigale V4 (2018 on), Streetfighter V4",
+      "optional_on": "",
+      "source_url": "https://www.ducati.com/us/en/bikes/panigale/panigale-v4-2024/electronics",
+      "confidence": "medium",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "EBC Engine Brake Control and DEB",
+      "brand": "Ducati",
+      "aid_type": "engine_brake_control",
+      "keywords": [
+        "ebc",
+        "deb",
+        "engine brake control",
+        "dynamic engine brake",
+        "ducati engine braking"
+      ],
+      "what_it_does": "Manages engine braking on corner entry to keep the rear stable.",
+      "how_to_use": "EBC has 3 levels; newer V4s use DEB with 5 levels.",
+      "limits": "",
+      "standard_on": "Panigale V4 and V2, Streetfighter V4, DesertX, Multistrada V4",
+      "optional_on": "",
+      "source_url": "https://www.ducati.com/us/en/bikes/panigale/panigale-v4/electronics",
+      "confidence": "medium",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "DQS Ducati Quick Shift",
+      "brand": "Ducati",
+      "aid_type": "quickshifter",
+      "keywords": [
+        "dqs",
+        "quick shift",
+        "quickshifter",
+        "ducati quickshifter"
+      ],
+      "what_it_does": "Clutchless up and down shifts.",
+      "how_to_use": "Shift without the clutch; use it to pull away and stop.",
+      "limits": "",
+      "standard_on": "Monster (2021 on), Panigale V4, Streetfighter V4, DesertX, Multistrada V4 S, Scrambler Full Throttle",
+      "optional_on": "Other Scramblers as an accessory",
+      "source_url": "https://mediahouse.ducati.com/next-gen-freedom-the-new-generation-of-ducati-scrambler-364740/",
+      "confidence": "medium",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "DPL Ducati Power Launch",
+      "brand": "Ducati",
+      "aid_type": "launch_control",
+      "keywords": [
+        "dpl",
+        "power launch",
+        "launch control",
+        "race start"
+      ],
+      "what_it_does": "Maximises acceleration from a standing start.",
+      "how_to_use": "Arm it with the button on the right switchgear; level 1 is most aggressive and level 3 most stable. Starts in a row are limited to protect the clutch.",
+      "limits": "",
+      "standard_on": "Panigale V4, Streetfighter V4",
+      "optional_on": "",
+      "source_url": "https://www.ducati.com/us/en/bikes/panigale/panigale-v4-2024/electronics",
+      "confidence": "medium",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Ducati Riding Modes",
+      "brand": "Ducati",
+      "aid_type": "riding_modes",
+      "keywords": [
+        "riding modes",
+        "ducati modes",
+        "sport mode",
+        "touring mode",
+        "urban mode",
+        "wet mode",
+        "race mode",
+        "rally mode"
+      ],
+      "what_it_does": "Presets for power, traction control, wheelie control, ABS and suspension.",
+      "how_to_use": "Mode button and the dash; most settings can be changed on the move.",
+      "limits": "",
+      "standard_on": "All models (for example Streetfighter V4: Race, Sport, Road, Wet; DesertX: Enduro, Rally, Sport, Touring, Urban, Wet)",
+      "optional_on": "",
+      "source_url": "https://www.ducati.com/ww/en/bikes/diavel/diavel-v4/insights",
+      "confidence": "medium",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Ducati Skyhook Suspension and Minimum Preload",
+      "brand": "Ducati",
+      "aid_type": "semi_active_suspension",
+      "keywords": [
+        "skyhook",
+        "semi active",
+        "ducati suspension",
+        "minimum preload",
+        "lower the bike",
+        "easy lift",
+        "automatic lowering"
+      ],
+      "what_it_does": "Skyhook adjusts damping in real time. Minimum Preload lowers the rear when stopped; the Automatic Lowering Device drops the bike up to 30 mm at walking pace and restores it above about 50 km/h.",
+      "how_to_use": "Damping follows the riding mode; Minimum Preload is a dash menu function.",
+      "limits": "",
+      "standard_on": "Multistrada V4 S, Grand Tour, Rally, Pikes Peak (not the base Multistrada V4)",
+      "optional_on": "",
+      "source_url": "https://www.ducati.com/ca/en/bikes/multistrada/multistrada-v4/electronics",
+      "confidence": "medium",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Ducati Adaptive Cruise Control",
+      "brand": "Ducati",
+      "aid_type": "adaptive_cruise",
+      "keywords": [
+        "adaptive cruise",
+        "acc",
+        "radar cruise",
+        "ducati radar"
+      ],
+      "what_it_does": "Front radar keeps a set distance to the vehicle ahead. Ducati calls the Multistrada V4 the first production motorcycle with front and rear radar.",
+      "how_to_use": "Cruise button and plus/minus keys; 4 distance settings.",
+      "limits": "",
+      "standard_on": "Radar Multistrada V4 S trims (from 2021), Grand Tour, Rally, Pikes Peak",
+      "optional_on": "Packaging varies by market and year",
+      "source_url": "https://www.ducati.com/us/en/news/ducati-announces-the-entry-into-production-of-the-world-s-first-motorcycle-equipped-with-front-and-rear-radar-technology-the-new-multistrada-v4",
+      "confidence": "medium",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Ducati Blind Spot Detection and Forward Collision Warning",
+      "brand": "Ducati",
+      "aid_type": "blind_spot",
+      "keywords": [
+        "blind spot",
+        "bsd",
+        "blind spot detection",
+        "forward collision warning",
+        "ducati blind spot"
+      ],
+      "what_it_does": "The rear radar warns of vehicles in your blind spot; Forward Collision Warning, added for 2025, shows a dash warning for a likely collision ahead.",
+      "how_to_use": "Collision warning has 3 sensitivity levels.",
+      "limits": "",
+      "standard_on": "Radar-equipped Multistrada V4 S, Grand Tour, Rally, Pikes Peak",
+      "optional_on": "",
+      "source_url": "https://www.ducati.com/ca/en/bikes/multistrada/multistrada-v4/electronics",
+      "confidence": "medium",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "VHC Vehicle Hold Control",
+      "brand": "Ducati",
+      "aid_type": "hill_hold",
+      "keywords": [
+        "vhc",
+        "vehicle hold",
+        "hill hold",
+        "ducati hill hold"
+      ],
+      "what_it_does": "Holds the bike on a slope using the rear brake.",
+      "how_to_use": "Squeeze the brake lever firmly to engage; releasing the clutch frees it, and a quick double pump of the lever disables it.",
+      "limits": "",
+      "standard_on": "Multistrada V4 (exact trims vary)",
+      "optional_on": "",
+      "source_url": "https://www.ducati.com/ca/en/bikes/multistrada/multistrada-v4/electronics",
+      "confidence": "medium",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Cornering MTC traction control",
+      "brand": "KTM",
+      "aid_type": "traction_control",
+      "keywords": [
+        "mtc",
+        "motorcycle traction control",
+        "ktm traction control",
+        "slip"
+      ],
+      "what_it_does": "Compares rear-wheel speed with the front and engine and cuts power if the rear spins; the latest version also smooths power cuts when the front lifts.",
+      "how_to_use": "In Track, Performance or Rally mode you can set slip across 9 levels on the dash; it can be turned off.",
+      "limits": "",
+      "standard_on": "390 Duke (2024), 790 and 890 Duke, 890 Adventure, 1290 and 1390 Super Duke and Super Adventure",
+      "optional_on": "",
+      "source_url": "https://www.ktm.com/en-us/tech-guide/cornering-motorcycle-traction-control.html",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "KTM Cornering ABS and Supermoto ABS",
+      "brand": "KTM",
+      "aid_type": "cornering_abs",
+      "keywords": [
+        "cornering abs",
+        "supermoto abs",
+        "offroad abs",
+        "ktm abs",
+        "rear abs off"
+      ],
+      "what_it_does": "Lean-sensitive ABS. Supermoto ABS turns rear ABS off for controlled slides, keeps reduced front ABS, and disables rear-lift protection and the cornering function.",
+      "how_to_use": "Choose it in the ABS menu; on the 2024 small Dukes the Supermoto setting stays on after switching off.",
+      "limits": "",
+      "standard_on": "2024 single-cylinder Dukes (Supermoto ABS), 890 Duke and Adventure, 1290 and 1390 models",
+      "optional_on": "",
+      "source_url": "https://www.ktm.com/en-us/tech-guide/supermoto-abs.html",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "MSR Motor Slip Regulation",
+      "brand": "KTM",
+      "aid_type": "engine_brake_control",
+      "keywords": [
+        "msr",
+        "motor slip regulation",
+        "engine braking",
+        "rear hop",
+        "ktm engine brake"
+      ],
+      "what_it_does": "Opens the throttle slightly when engine braking is too strong after a downshift or a snapped-shut throttle, so the rear doesn't lock. On the 1390 Super Duke R engine braking has 5 levels.",
+      "how_to_use": "Automatic; adjustable on some models.",
+      "limits": "",
+      "standard_on": "890 Adventure R Rally (2026)",
+      "optional_on": "790 and 890 Duke, 890 SMT, 1290 Super Adventure S (Tech Pack), 1390 Super Duke R",
+      "source_url": "https://www.ktm.com/en-us/tech-guide/motor-slip-regulation.html",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Quickshifter+",
+      "brand": "KTM",
+      "aid_type": "quickshifter",
+      "keywords": [
+        "quickshifter",
+        "quickshifter plus",
+        "ktm quickshifter"
+      ],
+      "what_it_does": "Clutchless up and down shifts with rev matching on downshifts.",
+      "how_to_use": "Can be switched off in the menu.",
+      "limits": "",
+      "standard_on": "890 Adventure R Rally (2026)",
+      "optional_on": "390 Duke (2024), 790 and 890 Duke, 890 Adventure, 1290 Super Adventure S (Tech Pack)",
+      "source_url": "https://www.ktm.com/en-us/tech-guide/quickshifter.html",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "KTM Launch Control and Anti-Wheelie",
+      "brand": "KTM",
+      "aid_type": "launch_control",
+      "keywords": [
+        "launch control",
+        "anti wheelie",
+        "anti-wheelie",
+        "wheelie control",
+        "ktm launch"
+      ],
+      "what_it_does": "Launch control holds the revs with the throttle pinned for the best start; anti-wheelie limits front-wheel lift.",
+      "how_to_use": "On the 1390 Super Duke R anti-wheelie has 5 levels and can be turned off in Performance and Track modes.",
+      "limits": "",
+      "standard_on": "390 Duke (2024, Track screen)",
+      "optional_on": "1390 Super Duke R (Performance and Track)",
+      "source_url": "https://www.ktm.com/en-us/1390-super-duke-r-evo-presskit.html",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "KTM Ride Modes",
+      "brand": "KTM",
+      "aid_type": "riding_modes",
+      "keywords": [
+        "ride modes",
+        "riding modes",
+        "rain mode",
+        "street mode",
+        "sport mode",
+        "track mode",
+        "rally mode",
+        "offroad mode"
+      ],
+      "what_it_does": "Presets for power and rider aids: Rain, Street, Sport, plus Offroad, Rally, Performance and Track on some models.",
+      "how_to_use": "Selected on the dash.",
+      "limits": "",
+      "standard_on": "1390 Super Duke R (Rain, Street, Sport)",
+      "optional_on": "Performance and Track modes on 1390 Super Duke R",
+      "source_url": "https://www.ktm.com/en-us/1390-super-duke-r-evo-presskit.html",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "KTM Adaptive Cruise Control",
+      "brand": "KTM",
+      "aid_type": "adaptive_cruise",
+      "keywords": [
+        "adaptive cruise",
+        "acc",
+        "radar cruise",
+        "ktm radar"
+      ],
+      "what_it_does": "Bosch radar keeps a set gap to the vehicle ahead, works in corners, and includes overtake assist.",
+      "how_to_use": "Works from 30 km/h in 2nd gear up to 150 km/h, with 5 distance settings and Comfort or Sport behaviour; cancel with the brake, throttle, or by holding the clutch over 1.5 seconds.",
+      "limits": "",
+      "standard_on": "1290 Super Adventure S from 2021 (KTM calls it the first bike with radar cruise as standard), 1390 Super Adventure S EVO",
+      "optional_on": "",
+      "source_url": "https://www.ktm.com/fr-ca/tech-guide/adaptive-cruise-control.html",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "WP semi-active suspension",
+      "brand": "KTM",
+      "aid_type": "semi_active_suspension",
+      "keywords": [
+        "wp semi active",
+        "apex",
+        "semi active",
+        "suspension pro",
+        "ktm suspension",
+        "anti dive"
+      ],
+      "what_it_does": "Electronic damping that adapts while you ride; the Suspension Pro pack adds auto preload, anti-dive and extra modes.",
+      "how_to_use": "Choose suspension modes on the dash.",
+      "limits": "",
+      "standard_on": "1290 Super Adventure S, 1390 Super Duke R EVO",
+      "optional_on": "Suspension Pro pack",
+      "source_url": "https://www.ktm.com/en-us/1390-super-duke-r-evo-presskit.html",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "KTM Hill Hold Control",
+      "brand": "KTM",
+      "aid_type": "hill_hold",
+      "keywords": [
+        "hill hold",
+        "hhc",
+        "hill hold control",
+        "ktm hill"
+      ],
+      "what_it_does": "Keeps the brakes applied on a slope after you release the lever.",
+      "how_to_use": "Releases when you engage the clutch, open the throttle and move off.",
+      "limits": "",
+      "standard_on": "",
+      "optional_on": "1290 Super Adventure S (Tech Pack)",
+      "source_url": "https://www.ktm.com/en-us/tech-guide/hill-hold-control.html",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "KTM AMT",
+      "brand": "KTM",
+      "aid_type": "automated_clutch",
+      "keywords": [
+        "amt",
+        "automated manual",
+        "ktm automatic",
+        "no clutch",
+        "paddle shift"
+      ],
+      "what_it_does": "A centrifugal clutch with no clutch lever, so the bike can't stall. In A it shifts by itself with Comfort, Street or Sport behaviour; in M you shift with the paddles or foot lever.",
+      "how_to_use": "Select park and neutral with the brake applied; the left paddles override the automatic for 4 seconds.",
+      "limits": "",
+      "standard_on": "1390 Super Adventure S EVO (2025 Europe, 2026 North America)",
+      "optional_on": "",
+      "source_url": "https://www.ktm.com/en-us/tech-guide/AMT.html",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Optimised Cornering ABS and Traction Control",
+      "brand": "Triumph",
+      "aid_type": "cornering_abs",
+      "keywords": [
+        "optimised cornering abs",
+        "cornering abs",
+        "cornering traction control",
+        "triumph abs",
+        "triumph traction control"
+      ],
+      "what_it_does": "Lean-sensitive ABS and traction control using a 6-axis IMU.",
+      "how_to_use": "Set by riding mode; switchable on many models.",
+      "limits": "",
+      "standard_on": "Tiger 900 (2024), Tiger 1200 (2022 on), Speed Triple 1200 RS, Trident 660 (2025), Speed Twin 1200 (2025), Bonneville T100 and T120 (2026)",
+      "optional_on": "",
+      "source_url": "https://triumphmotorcycles.com/motorcycles/adventure/tiger-900/reasons-to-ride/technology",
+      "confidence": "medium",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Triumph Riding Modes",
+      "brand": "Triumph",
+      "aid_type": "riding_modes",
+      "keywords": [
+        "riding modes",
+        "rain mode",
+        "road mode",
+        "sport mode",
+        "track mode",
+        "off-road mode",
+        "off-road pro",
+        "rider mode"
+      ],
+      "what_it_does": "Presets for throttle, ABS and traction control. Off-Road Pro on the Tiger 900 Rally Pro turns ABS and traction control fully off.",
+      "how_to_use": "Mode button.",
+      "limits": "",
+      "standard_on": "Speed Triple 1200 RS (5 modes), Tiger 900 Rally Pro (6 modes), Bonnevilles and Speed Twin 1200 (Road and Rain)",
+      "optional_on": "",
+      "source_url": "https://www.triumphmotorcycles.com/motorcycles/roadsters/speed-triple/speed-triple-1200-rs",
+      "confidence": "medium",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Triumph Shift Assist",
+      "brand": "Triumph",
+      "aid_type": "quickshifter",
+      "keywords": [
+        "shift assist",
+        "quickshifter",
+        "triumph quickshifter"
+      ],
+      "what_it_does": "Clutchless up and down shifts.",
+      "how_to_use": "Shift without the clutch.",
+      "limits": "",
+      "standard_on": "Speed Triple 1200 RS, Trident 660 (2025), Tiger 900 GT Pro and Rally Pro",
+      "optional_on": "Tiger 900 base GT as an accessory",
+      "source_url": "https://triumphmotorcycles.com/motorcycles/adventure/tiger-900/reasons-to-ride/technology",
+      "confidence": "medium",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Triumph Cruise Control",
+      "brand": "Triumph",
+      "aid_type": "cruise_control",
+      "keywords": [
+        "cruise control",
+        "triumph cruise"
+      ],
+      "what_it_does": "Holds a set speed.",
+      "how_to_use": "On the T120, a single cruise button.",
+      "limits": "",
+      "standard_on": "Trident 660 (2025), T120 (2025 on), Tiger 900 and 1200",
+      "optional_on": "T100 as an accessory",
+      "source_url": "https://triumph-mediakits.com/en/bonneville/overview.html",
+      "confidence": "medium",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Triumph Semi-Active Suspension",
+      "brand": "Triumph",
+      "aid_type": "semi_active_suspension",
+      "keywords": [
+        "semi active",
+        "auto level",
+        "active preload reduction",
+        "triumph suspension",
+        "showa semi active"
+      ],
+      "what_it_does": "Showa semi-active damping with automatic preload; Active Preload Reduction lowers the bike at low speed.",
+      "how_to_use": "Damping follows the riding mode.",
+      "limits": "",
+      "standard_on": "Tiger 1200 (all 2022 trims)",
+      "optional_on": "",
+      "source_url": "https://www.triumphmotorcycles.co.uk/motorcycles/adventure/tiger-1200/reasons-to-ride/technology",
+      "confidence": "medium",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Triumph Blind Spot Radar",
+      "brand": "Triumph",
+      "aid_type": "blind_spot",
+      "keywords": [
+        "blind spot",
+        "blind spot radar",
+        "lane change assist",
+        "triumph radar"
+      ],
+      "what_it_does": "A rear radar developed with Continental warns with lights in the mirrors of vehicles you can't see. For 2027 Triumph announced front and rear radar with adaptive cruise on the Tiger 1200.",
+      "how_to_use": "Automatic warnings in the mirrors.",
+      "limits": "",
+      "standard_on": "Tiger 1200 GT Explorer and Rally Explorer (2022)",
+      "optional_on": "",
+      "source_url": "https://www.triumphmotorcycles.co.uk/motorcycles/adventure/tiger-1200/reasons-to-ride/technology",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Emergency Deceleration Warning",
+      "brand": "Triumph",
+      "aid_type": "emergency_stop_signal",
+      "keywords": [
+        "emergency deceleration warning",
+        "hazard flash",
+        "brake light flash",
+        "emergency stop signal"
+      ],
+      "what_it_does": "Flashes the rear light automatically under very hard braking to warn traffic behind.",
+      "how_to_use": "Automatic.",
+      "limits": "",
+      "standard_on": "Speed Triple 1200 RS",
+      "optional_on": "",
+      "source_url": "https://www.triumphmotorcycles.com/motorcycles/roadsters/speed-triple/speed-triple-1200-rs",
+      "confidence": "medium",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "APRC Aprilia Performance Ride Control",
+      "brand": "Aprilia",
+      "aid_type": "traction_control",
+      "keywords": [
+        "aprc",
+        "atc",
+        "awc",
+        "aeb",
+        "aem",
+        "alc",
+        "asc",
+        "aprilia traction control",
+        "aprilia wheelie",
+        "aprilia engine brake",
+        "aprilia launch"
+      ],
+      "what_it_does": "Aprilia's suite: ATC traction control (8 levels on the RSV4), AWC wheelie control, AEB engine brake, AEM engine maps, ALC launch control, ASC slide control and APL pit limiter.",
+      "how_to_use": "Most are set through the riding mode or the dash, and ATC can be changed on the fly. Some newer controls are sold as in-app purchases.",
+      "limits": "",
+      "standard_on": "RSV4 and RSV4 Factory 2025 (ATC, AWC, AEM, AEB, AQS); Tuareg 660 (ATC with 4 levels or off, AEB, AEM, cruise)",
+      "optional_on": "RSV4 Factory Track Pack (ALC, APL, ASC)",
+      "source_url": "https://press.piaggiogroup.com/en_EN/post/show/308733/new-aprilia-rsv4-and-rsv4-fact.html",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "AQS Aprilia Quick Shift",
+      "brand": "Aprilia",
+      "aid_type": "quickshifter",
+      "keywords": [
+        "aqs",
+        "quick shift",
+        "quickshifter",
+        "aprilia quickshifter"
+      ],
+      "what_it_does": "Clutchless up and down shifts without closing the throttle.",
+      "how_to_use": "Shift without the clutch.",
+      "limits": "",
+      "standard_on": "RSV4 and Tuono V4 (2025)",
+      "optional_on": "Tuareg 660 and RS 660 as an accessory",
+      "source_url": "https://press.piaggiogroup.com/en_EN/post/show/308733/new-aprilia-rsv4-and-rsv4-fact.html",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Aprilia Cornering ABS",
+      "brand": "Aprilia",
+      "aid_type": "cornering_abs",
+      "keywords": [
+        "cornering abs",
+        "aprilia abs",
+        "offroad abs"
+      ],
+      "what_it_does": "Lean-sensitive ABS with 3 levels through the riding modes; on the Tuareg 660 Offroad mode switches rear ABS off and front ABS can also be switched off.",
+      "how_to_use": "Choose the level through the riding mode.",
+      "limits": "",
+      "standard_on": "RSV4 and Tuono V4 (2025), RS 660, Tuareg 660",
+      "optional_on": "",
+      "source_url": "https://press.piaggiogroup.com/en_en/post/show/224970/aprilia-tuareg-660.html",
+      "confidence": "medium",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "MGCT traction control and riding modes",
+      "brand": "Moto Guzzi",
+      "aid_type": "traction_control",
+      "keywords": [
+        "mgct",
+        "moto guzzi traction control",
+        "guzzi riding modes",
+        "off-road mode"
+      ],
+      "what_it_does": "Traction control set through riding modes: Road, Sport, Rain, plus Off-Road on the V85 TT, which turns rear ABS off.",
+      "how_to_use": "Choose the riding mode; the V100 Mandello has 4 traction levels and 3 engine-brake levels.",
+      "limits": "",
+      "standard_on": "V85 TT, V100 Mandello, Stelvio",
+      "optional_on": "",
+      "source_url": "https://wide.piaggiogroup.com/en/articles/products/new-moto-guzzi-v85-range/index.html",
+      "confidence": "medium",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "Moto Guzzi Cornering ABS and cruise",
+      "brand": "Moto Guzzi",
+      "aid_type": "cornering_abs",
+      "keywords": [
+        "cornering abs",
+        "guzzi abs",
+        "guzzi cruise",
+        "cruise control"
+      ],
+      "what_it_does": "Lean-sensitive ABS using a 6-axis IMU, plus cruise control.",
+      "how_to_use": "Automatic ABS; cruise from the left switchgear.",
+      "limits": "",
+      "standard_on": "V100 Mandello, V85 TT and TT Travel (2024), Stelvio",
+      "optional_on": "",
+      "source_url": "https://wide.piaggiogroup.com/en/articles/products/new-moto-guzzi-v85-range/index.html",
+      "confidence": "medium",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "PFF Rider Assistance Solution",
+      "brand": "Moto Guzzi",
+      "aid_type": "blind_spot",
+      "keywords": [
+        "pff",
+        "rider assistance",
+        "4d radar",
+        "blind spot",
+        "lane change assist",
+        "forward collision warning",
+        "guzzi radar"
+      ],
+      "what_it_does": "Front and rear 4D imaging radar giving forward collision warning, blind spot detection and lane change assist, with warnings on the dash and in the mirrors.",
+      "how_to_use": "Automatic warnings.",
+      "limits": "",
+      "standard_on": "",
+      "optional_on": "Stelvio (2024 factory option)",
+      "source_url": "https://press.piaggiogroup.com/en_EN/post/show/279382/moto-guzzi-stelvio-neverending.html",
+      "confidence": "high",
+      "verified": "2026-11-24"
+    },
+    {
+      "name": "MV Agusta EAS, traction and launch control",
+      "brand": "MV Agusta",
+      "aid_type": "quickshifter",
+      "keywords": [
+        "eas",
+        "electronically assisted shift",
+        "mv agusta traction control",
+        "front lift control",
+        "mv launch control"
+      ],
+      "what_it_does": "EAS is an up and down quickshifter; the Brutale 1000 RS also has 8-level traction control, wheelie (front lift) control, launch control and cruise.",
+      "how_to_use": "Set through the dash or the MV Ride app.",
+      "limits": "",
+      "standard_on": "Brutale 1000 RS (2023)",
+      "optional_on": "",
+      "source_url": "https://mvagusta.com/media/16b8d86f-d5cf-41cb-87da-1fa6909d0a01/Brutale_1000_RS_my23_en.pdf",
+      "confidence": "medium",
+      "verified": "2026-11-24"
+    }
+  ]
+}

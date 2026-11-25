@@ -1,7 +1,7 @@
 import AVFoundation
 import Speech
 
-/// Recognises the wake phrase ("Hey Surface") on the phone itself, using
+/// Recognises the wake phrase ("Hey Marie") on the phone itself, using
 /// Apple's on-device speech recognizer, so nothing leaves the device while the
 /// assistant is waiting to be woken.
 ///
@@ -108,15 +108,15 @@ final class WakeWordListener: @unchecked Sendable {
 }
 
 /// The same wake-phrase rule the server uses, so on-device and server-side
-/// detection agree: a greeting word immediately followed by "surface".
+/// detection agree: a greeting word immediately followed by "Marie" (or a common mishearing).
 enum WakePhrase {
     private static let greetings: Set<String> = ["hey", "hay", "hi", "okay", "ok", "yo"]
-    private static let names: Set<String> = ["surface", "surfaces", "serface", "surfice", "surfus", "surfis"]
+    private static let names: Set<String> = ["marie", "mary", "maria", "mari", "maree", "marie's"]
 
     static func contains(_ text: String) -> Bool {
         let cleaned = String(text.lowercased().map { $0.isLetter || $0.isNumber ? $0 : " " })
         let words = cleaned.split(separator: " ").map(String.init)
-        if words.contains("heysurface") { return true }
+        if words.contains("heymarie") { return true }
         guard words.count >= 2 else { return false }
         for index in 0..<(words.count - 1) where greetings.contains(words[index]) && names.contains(words[index + 1]) {
             return true
@@ -128,7 +128,7 @@ enum WakePhrase {
 /// Decides whether microphone audio goes to the server or stays on the phone.
 /// While the assistant is waiting for the wake phrase, audio is only kept in a
 /// short on-device lead-in buffer; when the phrase is heard, that lead-in is
-/// released first so the start of "Hey Surface, open my garage" isn't lost.
+/// released first so the start of "Hey Marie, open my garage" isn't lost.
 final class UplinkRouter: @unchecked Sendable {
     private let lock = NSLock()
     private var streaming = true

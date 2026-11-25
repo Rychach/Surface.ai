@@ -1,0 +1,41 @@
+# Fly.io deployment for the Surface server (Marie's tools, accounts, memory,
+# owner's manuals, and the Marie web app at /marie/).
+#
+# Secrets (Vapi keys, the tool-call secret) are set with `fly secrets`, never here.
+# Data lives on the `surface_data` volume mounted at /data.
+
+app = "surface-marie"
+primary_region = "sjc"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  # Two-factor sign-in is enforced. Riders whose authenticator was never set
+  # up are walked through setup at their next sign-in; sign-ins are
+  # remembered for 30 days per device, so codes are needed only occasionally.
+  HUD_MFA_REQUIRED = "true"
+
+[http_service]
+  internal_port = 8787
+  force_https = true
+  # Stay online: Vapi calls the tools at any time and the app icon on the phone
+  # must always answer, so the machine never sleeps.
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    grace_period = "15s"
+    interval = "30s"
+    method = "GET"
+    path = "/health"
+    timeout = "5s"
+
+[[mounts]]
+  source = "surface_data"
+  destination = "/data"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

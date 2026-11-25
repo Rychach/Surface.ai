@@ -223,7 +223,7 @@ fun SimpleVoiceScreen(
             text = when (voice.state) {
                 VoiceAssistantState.IDLE -> "Tap to talk"
                 VoiceAssistantState.CONNECTING -> "Connecting\u2026"
-                VoiceAssistantState.LISTENING -> if (waitingForWake) "Say \u201CHey Surface\u201D" else "Listening"
+                VoiceAssistantState.LISTENING -> if (waitingForWake) "Say \u201CHey Marie\u201D" else "Listening"
                 VoiceAssistantState.SPEAKING -> "Speaking"
                 VoiceAssistantState.ERROR -> "Couldn't connect"
             },
@@ -235,7 +235,7 @@ fun SimpleVoiceScreen(
             text = when {
                 voice.state == VoiceAssistantState.ERROR -> voice.statusMessage
                 isIdle && serverStatus == ServerStatus.UNREACHABLE -> "Can't reach your server. Tap the status at the top to set its address."
-                isIdle -> "Or turn on hands-free below and just say \u201CHey Surface\u201D."
+                isIdle -> "Or turn on hands-free below and just say \u201CHey Marie\u201D."
                 waitingForWake -> "Hands-free is on. Nothing is recorded until you say it."
                 voice.state == VoiceAssistantState.LISTENING -> "Ask a question or give a command."
                 else -> ""
@@ -309,9 +309,9 @@ fun SimpleVoiceScreen(
                 Text("Hands-free", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                 Text(
                     if (voice.handsFree) {
-                        if (voice.wakeOnDevice) "\u201CHey Surface\u201D is detected on this phone." else "\u201CHey Surface\u201D is detected in the cloud."
+                        if (voice.wakeOnDevice) "\u201CHey Marie\u201D is detected on this phone." else "\u201CHey Marie\u201D is detected in the cloud."
                     } else {
-                        "Say \u201CHey Surface\u201D instead of tapping."
+                        "Say \u201CHey Marie\u201D instead of tapping."
                     },
                     color = SurfaceTheme.muted,
                     fontSize = 12.sp

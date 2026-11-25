@@ -8,10 +8,10 @@
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
 	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
-	<key>CFBundlePackageType</key>
-	<string>APPL</string>
 	<key>CFBundleName</key>
 	<string>Surface</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
 	<string>0.1.0</string>
 	<key>CFBundleVersion</key>
@@ -19,18 +19,19 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Surface AI connects to the local Rust HUD server.</string>
+	<string>Surface connects to the local Rust HUD server.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>Surface AI uses your location during rides to keep the HUD telemetry current.</string>
+	<string>Surface uses your location during rides to keep the HUD telemetry current.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Surface uses your location to display speed and navigation safety information.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Surface uses your microphone so you can talk to your voice assistant through your Bluetooth headset.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Surface listens on your phone for “Hey Surface” so the assistant can stay quiet until you call it. Nothing is sent while it waits.</string>
+	<string>Surface listens on your phone for “Hey Marie” so the assistant can stay quiet until you call it. Nothing is sent while it waits.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
+		<string>voip</string>
 	</array>
 	<key>UILaunchScreen</key>
 	<dict/>

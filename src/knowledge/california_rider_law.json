@@ -1,0 +1,1110 @@
+{
+  "jurisdiction": "California",
+  "notes": "Verified 2026-11-23 against official sources. Vehicle Code text comes from the Legislature's bulk law database (pubinfo, section rows updated 2026-09-26), which feeds leginfo.legislature.ca.gov. Fines are 2026 Uniform Bail and Penalty Schedule base totals; counties add their own amounts. General information, not legal advice.",
+  "entries": [
+    {
+      "topic": "Lane splitting is legal",
+      "keywords": [
+        "lane splitting",
+        "split lanes",
+        "splitting lanes",
+        "between cars",
+        "lane sharing",
+        "white-lining",
+        "white lining",
+        "is splitting legal"
+      ],
+      "rule": "Lane splitting is legal in California. The law defines it as riding a two-wheeled motorcycle between rows of stopped or moving vehicles in the same lane. No speed limit for splitting is written into the law.",
+      "citation": "CVC 21658.1",
+      "quote": "'lane splitting' means driving a motorcycle, as defined in Section 400, that has two wheels in contact with the ground, between rows of stopped or moving vehicles in the same lane",
+      "source_url": "https://leginfo.legislature.ca.gov/faces/codes_displaySection.xhtml?lawCode=VEH&sectionNum=21658.1",
+      "rider_tip": "The old 'no more than 10 mph faster, not above 30 mph' numbers were CHP guidelines withdrawn years ago; they are not law.",
+      "confidence": "high",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "CHP lane splitting safety tips",
+      "keywords": [
+        "lane splitting tips",
+        "safe splitting",
+        "how fast to split",
+        "split safely",
+        "big rigs",
+        "far left lane",
+        "ride the shoulder",
+        "shoulder riding"
+      ],
+      "rule": "CHP says splitting gets more dangerous as overall speed and the speed difference go up, and new riders shouldn't do it. Splitting between the far-left lanes is typically safer. Avoid splitting next to big rigs, buses and motorhomes. Riding on the shoulder is illegal and is not lane splitting.",
+      "citation": "CHP California Motorcyclist Safety Program guidance (CVC 21658.1(b) lets CHP publish safety guidelines)",
+      "quote": "Riding on the shoulder is illegal; it is not considered lane splitting.",
+      "source_url": "https://www.chp.ca.gov/programs-services/programs/california-motorcyclist-safety/",
+      "rider_tip": "CHP suggests bright or reflective gear and your high beam in daylight so drivers notice you while splitting.",
+      "confidence": "high",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "Lane filtering at a red light",
+      "keywords": [
+        "filtering",
+        "lane filtering",
+        "filter to the front",
+        "front of the light",
+        "red light filtering",
+        "between stopped cars"
+      ],
+      "rule": "The lane splitting definition covers riding between stopped vehicles, and the DMV motorcycle handbook treats filtering to the front at a light as lane splitting. No separate statute addresses filtering.",
+      "citation": "CVC 21658.1; DMV California Motorcycle Handbook (DL 665)",
+      "quote": "'lane splitting', also known as lane sharing, filtering, or white-lining refers to ... moving between lanes to the front of traffic stopped at a traffic light.",
+      "source_url": "https://www.dmv.ca.gov/portal/file/motorcycle-driver-handbook-pdf/",
+      "rider_tip": "",
+      "confidence": "medium",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "Helmet required for rider and passenger",
+      "keywords": [
+        "helmet law",
+        "need a helmet",
+        "wear a helmet",
+        "passenger helmet",
+        "helmet required",
+        "no helmet",
+        "ride without a helmet"
+      ],
+      "rule": "Every rider and passenger must wear a compliant safety helmet, fastened and fitting snugly. It applies to all ages; there is no adult opt-out.",
+      "citation": "CVC 27803",
+      "quote": "A driver and any passenger shall wear a safety helmet meeting requirements established pursuant to Section 27802 when riding on a motorcycle, motor-driven cycle, or motorized bicycle.",
+      "source_url": "https://leginfo.legislature.ca.gov/faces/codes_displaySection.xhtml?lawCode=VEH&sectionNum=27803",
+      "rider_tip": "A no-helmet ticket is about $186 in the 2026 bail schedule, or $25 with proof of correction, and carries one point if not corrected.",
+      "confidence": "high",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "Helmet standard and DOT label",
+      "keywords": [
+        "dot helmet",
+        "dot sticker",
+        "fmvss 218",
+        "novelty helmet",
+        "beanie helmet",
+        "half helmet",
+        "helmet certification",
+        "helmet label"
+      ],
+      "rule": "Helmets must meet federal standard FMVSS 218 and carry the manufacturer's certification label. Novelty helmets don't comply. DMV says the DOT lettering should be applied by the manufacturer, not a removable sticker.",
+      "citation": "CVC 27802",
+      "quote": "shall be conspicuously labeled in accordance with the federal standard which shall constitute the manufacturer's certification that the helmet conforms to the applicable federal motor vehicle safety standards.",
+      "source_url": "https://leginfo.legislature.ca.gov/faces/codes_displaySection.xhtml?lawCode=VEH&sectionNum=27802",
+      "rider_tip": "Look for DOT lettering on the back of the helmet that isn't a stick-on label.",
+      "confidence": "high",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "Handlebar and seat height",
+      "keywords": [
+        "ape hangers",
+        "handlebar height",
+        "tall bars",
+        "bar height",
+        "handlebars",
+        "feet touch the ground",
+        "seat height"
+      ],
+      "rule": "With your hands on the grips, they can't be more than six inches above your shoulders while seated. You also must be able to reach the ground with your feet while sitting on the seat.",
+      "citation": "CVC 27801",
+      "quote": "Handlebars so positioned that the hands of the driver, when upon the grips, are more than six inches above his or her shoulder height when sitting astride the seat.",
+      "source_url": "https://leginfo.legislature.ca.gov/faces/codes_displaySection.xhtml?lawCode=VEH&sectionNum=27801",
+      "rider_tip": "",
+      "confidence": "high",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "Carrying a passenger",
+      "keywords": [
+        "passenger",
+        "two-up",
+        "two up",
+        "pillion",
+        "carry a passenger",
+        "footpegs",
+        "passenger seat",
+        "sidecar"
+      ],
+      "rule": "You may carry a passenger only on a seat securely attached behind you with footrests, or in a sidecar made for a passenger. The passenger must keep their feet on the footrests while moving.",
+      "citation": "CVC 27800",
+      "quote": "except on a seat securely fastened to the machine at the rear of the driver and provided with footrests, or in a sidecar attached to a motorcycle and designed for the purpose of carrying a passenger.",
+      "source_url": "https://leginfo.legislature.ca.gov/faces/codes_displaySection.xhtml?lawCode=VEH&sectionNum=27800",
+      "rider_tip": "",
+      "confidence": "high",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "Child passengers and minimum age",
+      "keywords": [
+        "child passenger",
+        "kid on motorcycle",
+        "how old to ride on back",
+        "minimum passenger age",
+        "take my kid",
+        "children on motorcycle"
+      ],
+      "rule": "The Vehicle Code sets no minimum age for motorcycle passengers, but the passenger must wear a compliant helmet and keep their feet on the footrests, so a child who can't reach them can't legally ride.",
+      "citation": "CVC 27800 and 27803; DMV Motorcycle Handbook, Child Passengers",
+      "quote": "The motorcycle should be equipped with passenger footrests and the child's feet must be able to reach them.",
+      "source_url": "https://www.dmv.ca.gov/portal/file/motorcycle-driver-handbook-pdf/",
+      "rider_tip": "",
+      "confidence": "medium",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "Headlight always on",
+      "keywords": [
+        "headlight on",
+        "daytime headlight",
+        "lights on",
+        "turn off headlight",
+        "headlamp"
+      ],
+      "rule": "Motorcycles made and first registered from 1978 on must have a headlamp that turns on automatically with the engine and stays on while it runs.",
+      "citation": "CVC 25650.5",
+      "quote": "shall be equipped with at least one and not more than two headlamps which automatically turn on when the engine of the motorcycle is started and which remain lighted as long as the engine is running.",
+      "source_url": "https://leginfo.legislature.ca.gov/faces/codes_displaySection.xhtml?lawCode=VEH&sectionNum=25650.5",
+      "rider_tip": "",
+      "confidence": "high",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "Headlight modulator",
+      "keywords": [
+        "headlight modulator",
+        "flashing headlight",
+        "pulsing headlight",
+        "modulating headlight",
+        "wig-wag"
+      ],
+      "rule": "A motorcycle may pulse its high beam between high and lower brightness at 200 to 280 flashes a minute, but not during darkness.",
+      "citation": "CVC 25251.2",
+      "quote": "Any motorcycle may be equipped with a means of modulating the upper beam of the headlamp between a high and a lower brightness at a rate of 200 to 280 flashes per minute.",
+      "source_url": "https://leginfo.legislature.ca.gov/faces/codes_displaySection.xhtml?lawCode=VEH&sectionNum=25251.2",
+      "rider_tip": "",
+      "confidence": "high",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "Mirror required",
+      "keywords": [
+        "mirror",
+        "mirrors",
+        "rear view mirror",
+        "one mirror",
+        "mirror required"
+      ],
+      "rule": "A registered motorcycle needs at least one mirror showing the road at least 200 feet behind you.",
+      "citation": "CVC 26709",
+      "quote": "every motorcycle subject to registration in this state shall be equipped with a mirror so located as to reflect to the driver a view of the highway for a distance of at least 200 feet to the rear",
+      "source_url": "https://leginfo.legislature.ca.gov/faces/codes_displaySection.xhtml?lawCode=VEH&sectionNum=26709",
+      "rider_tip": "",
+      "confidence": "high",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "Muffler and loud exhaust",
+      "keywords": [
+        "loud pipes",
+        "straight pipes",
+        "exhaust",
+        "muffler",
+        "aftermarket exhaust",
+        "baffles",
+        "exhaust ticket"
+      ],
+      "rule": "Every motorcycle needs an adequate muffler in constant use, with no cutout or bypass. You can't modify an exhaust to make it louder than allowed. The 95-decibel safe harbor for other vehicles does not apply to motorcycles, and a motorcycle exhaust ticket under 27151 is not a correctable fix-it ticket.",
+      "citation": "CVC 27150, 27151",
+      "quote": "shall at all times be equipped with an adequate muffler in constant operation and properly maintained to prevent any excessive or unusual noise",
+      "source_url": "https://leginfo.legislature.ca.gov/faces/codes_displaySection.xhtml?lawCode=VEH&sectionNum=27151",
+      "rider_tip": "",
+      "confidence": "high",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "EPA exhaust label on 2013 and newer bikes",
+      "keywords": [
+        "epa sticker",
+        "epa label",
+        "exhaust label",
+        "exhaust stamp",
+        "2013 motorcycle",
+        "aftermarket pipe stamp"
+      ],
+      "rule": "Motorcycles and aftermarket exhausts made from 2013 on must carry the federal EPA exhaust label. It's a secondary violation, so you can't be stopped for it alone. Fines are 50 to 100 dollars for a first offense, and it is correctable.",
+      "citation": "CVC 27202.1",
+      "quote": "a peace officer shall not stop a motorcycle solely on a suspicion of a violation of this section. A peace officer shall cite a violation of this section as a secondary infraction.",
+      "source_url": "https://leginfo.legislature.ca.gov/faces/codes_displaySection.xhtml?lawCode=VEH&sectionNum=27202.1",
+      "rider_tip": "",
+      "confidence": "high",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "Motorcycle noise limits",
+      "keywords": [
+        "decibels",
+        "db limit",
+        "how loud",
+        "noise limit",
+        "sound level"
+      ],
+      "rule": "Motorcycles from 1986 on are limited to 80 decibels measured at 50 feet under CHP test procedures; older model years have higher limits. It isn't a roadside decibel-meter test.",
+      "citation": "CVC 27202, 27200",
+      "quote": "(4) After 1985 80 dbA",
+      "source_url": "https://leginfo.legislature.ca.gov/faces/codes_displaySection.xhtml?lawCode=VEH&sectionNum=27202",
+      "rider_tip": "",
+      "confidence": "medium",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "License classes M1 and M2",
+      "keywords": [
+        "motorcycle license",
+        "m1",
+        "m2",
+        "endorsement",
+        "moped license",
+        "what license do i need",
+        "class m"
+      ],
+      "rule": "Class M1 covers two-wheel motorcycles and can be added as an endorsement to a car license. Class M2 covers mopeds and motorized bicycles. A Class C car license alone does not cover a two-wheel motorcycle.",
+      "citation": "CVC 12804.9",
+      "quote": "Class M1. A two-wheel motorcycle or a motor-driven cycle. Authority to operate a vehicle included in a class M1 license may be granted by endorsement on a class A, B, or C license",
+      "source_url": "https://leginfo.legislature.ca.gov/faces/codes_displaySection.xhtml?lawCode=VEH&sectionNum=12804.9",
+      "rider_tip": "",
+      "confidence": "high",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "Riders under 21 must take a training course",
+      "keywords": [
+        "under 21",
+        "motorcycle course",
+        "training course",
+        "cmsp",
+        "msf class",
+        "learn to ride",
+        "skills test waiver",
+        "rider training"
+      ],
+      "rule": "Riders under 21 must finish the CHP-approved California Motorcyclist Safety Program course before getting an M1 or M2, and hold the permit at least six months. The course certificate waives the DMV riding skills test. Riders 21 and over are encouraged but not required to take it.",
+      "citation": "CVC 12804.9(i); CHP California Motorcyclist Safety Program",
+      "quote": "A person under 21 years of age shall not be issued a class M1 or M2 license or endorsement unless the person provides evidence satisfactory to the department of completion of a novice motorcycle safety training program",
+      "source_url": "https://www.chp.ca.gov/programs-services/programs/california-motorcyclist-safety/",
+      "rider_tip": "Find a course by zip code at motorcyclesafetyca.com.",
+      "confidence": "high",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "Motorcycle permit restrictions",
+      "keywords": [
+        "motorcycle permit",
+        "learner permit",
+        "permit rules",
+        "ride at night on permit",
+        "freeway on permit",
+        "passenger on permit"
+      ],
+      "rule": "On a motorcycle instruction permit you can't carry passengers, ride on freeways, or ride at night. These are DMV restrictions, not a specific Vehicle Code line.",
+      "citation": "DMV Motorcycle Handbook; CVC 12509(g) lets DMV restrict permits",
+      "quote": "The Class M1/M2 instruction permit includes the following restrictions: No carrying passengers. No freeway driving. No nighttime driving.",
+      "source_url": "https://www.dmv.ca.gov/portal/file/motorcycle-driver-handbook-pdf/",
+      "rider_tip": "",
+      "confidence": "high",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "Motorcycles in carpool lanes",
+      "keywords": [
+        "carpool lane",
+        "hov lane",
+        "diamond lane",
+        "motorcycles in carpool",
+        "solo rider carpool"
+      ],
+      "rule": "Motorcycles may use HOV carpool lanes even with one rider, unless a sign prohibits it. Don't cross the double lines; use the marked entry and exit points.",
+      "citation": "CVC 21655.5",
+      "quote": "A motorcycle ... may be operated upon those exclusive or preferential use lanes unless specifically prohibited by a traffic control device.",
+      "source_url": "https://leginfo.legislature.ca.gov/faces/codes_displaySection.xhtml?lawCode=VEH&sectionNum=21655.5",
+      "rider_tip": "",
+      "confidence": "high",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "Express lanes and FasTrak on a motorcycle",
+      "keywords": [
+        "express lane",
+        "fastrak",
+        "toll lane",
+        "hot lane",
+        "transponder on motorcycle"
+      ],
+      "rule": "DMV allows a motorcycle toll transponder in your pocket, a tank net, a toll-agency plate device, a storage compartment or on the windshield, as long as the reader detects it. Whether motorcycles ride an express lane free depends on that lane's operator.",
+      "citation": "DMV Motorcycle Handbook",
+      "quote": "motorcyclists are allowed to place the payment device in five locations (on the motorcycle or carried by the rider), as long as the toll reader can detect the device.",
+      "source_url": "https://www.dmv.ca.gov/portal/file/motorcycle-driver-handbook-pdf/",
+      "rider_tip": "",
+      "confidence": "medium",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "Insurance minimums",
+      "keywords": [
+        "motorcycle insurance",
+        "minimum insurance",
+        "liability limits",
+        "insurance required",
+        "30/60/15"
+      ],
+      "rule": "Motorcycles follow the same insurance law as cars. Policies issued or renewed from January 1, 2025 must cover at least 30,000 dollars per injured person, 60,000 per accident, and 15,000 for property damage.",
+      "citation": "CVC 16056",
+      "quote": "for any policy or bond issued or renewed on or after January 1, 2025, ... not less than thirty thousand dollars ($30,000) because of bodily injury to or death of one person",
+      "source_url": "https://leginfo.legislature.ca.gov/faces/codes_displaySection.xhtml?lawCode=VEH&sectionNum=16056",
+      "rider_tip": "",
+      "confidence": "high",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "Who enforces where: CHP, city police or sheriff",
+      "keywords": [
+        "chp jurisdiction",
+        "who pulled me over",
+        "city police or chp",
+        "sheriff traffic stop",
+        "county road",
+        "highway patrol territory"
+      ],
+      "rule": "CHP is the main traffic enforcer on all freeways and toll roads statewide, including inside cities, and on roads in unincorporated county areas. On city streets, city police are the main enforcer, and local agencies can still enforce on freeways.",
+      "citation": "CVC 2400; CHP Highway Patrol Manual 100.67",
+      "quote": "the Department's primary jurisdiction on all freeways, toll roads, and adjacent transit facilities within the state, as well as on surface streets in unincorporated areas.",
+      "source_url": "https://www.chp.ca.gov/siteassets/policy/hpm/hpm-100.67/hpm-100.67-ch-3.pdf",
+      "rider_tip": "",
+      "confidence": "high",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "Radar and lidar speed enforcement",
+      "keywords": [
+        "radar",
+        "radar gun",
+        "laser",
+        "lidar",
+        "clocked me",
+        "speed trap",
+        "photo radar",
+        "how did they get my speed"
+      ],
+      "rule": "CHP may use radar and lidar on every freeway in the state after officer training. On most other roads, a posted limit needs a recent engineering and traffic survey before radar or lidar can enforce it, with exceptions such as school zones. CHP doesn't use photo radar.",
+      "citation": "CVC 40802; CHP Highway Patrol Manual 100.4",
+      "quote": "Radar/lidar are approved for use in speed enforcement on all freeways statewide.",
+      "source_url": "https://www.chp.ca.gov/siteassets/policy/hpm/hpm-100.4/hpm-100.4-ch-1.pdf",
+      "rider_tip": "",
+      "confidence": "high",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "Speed enforced by aircraft",
+      "keywords": [
+        "speed enforced by aircraft",
+        "plane clocked me",
+        "airplane ticket",
+        "helicopter speeding",
+        "aerial enforcement"
+      ],
+      "rule": "CHP aircraft time vehicles from the air and radio a ground officer, who makes the stop. The 'speed enforced by aircraft' signs are on roads that aircraft patrol regularly.",
+      "citation": "CHP Highway Patrol Manual 100.7",
+      "quote": "Ground unit officers may take enforcement action based on information provided by the flight crew member(s).",
+      "source_url": "https://www.chp.ca.gov/siteassets/policy/hpm/hpm-100.7/hpm-100.7-ch-2-new.pdf",
+      "rider_tip": "",
+      "confidence": "high",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "Holiday maximum enforcement periods",
+      "keywords": [
+        "holiday enforcement",
+        "maximum enforcement period",
+        "extra chp",
+        "thanksgiving patrol",
+        "dui crackdown",
+        "holiday weekend"
+      ],
+      "rule": "Around major holidays CHP puts every available officer on patrol statewide, focused especially on impaired driving. These are called Maximum or Holiday Enforcement Periods.",
+      "citation": "CHP news releases",
+      "quote": "The CHP will begin its Thanksgiving Holiday Enforcement Period (HEP) at 6:01 p.m. on Wednesday, November 26",
+      "source_url": "https://www.chp.ca.gov/news-alerts/news-list/click-it.-dont-risk-it.-chp-thanksgiving-safety-reminder",
+      "rider_tip": "Expect heavier patrols on holiday weekends.",
+      "confidence": "medium",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "CHP motorcycle safety enforcement",
+      "keywords": [
+        "motorcycle crackdown",
+        "chp targeting bikers",
+        "motorcycle enforcement",
+        "gears",
+        "motorcycle safety operation"
+      ],
+      "rule": "CHP runs a state-funded program called Get Educated and Ride Safe that adds enforcement where motorcycle crashes are common, focusing on speed, improper turns and impaired riding, and promotes helmets and safe riding.",
+      "citation": "CHP news releases on the GEARS grant",
+      "quote": "the CHP will increase enforcement in areas with motorcycle-involved crashes caused by speed",
+      "source_url": "https://www.chp.ca.gov/news-alerts/news-list/new-pagechp-secures-grant-to-boost-motorcycle-safety-and-awareness-across-california/",
+      "rider_tip": "",
+      "confidence": "medium",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "What to do when pulled over",
+      "keywords": [
+        "pulled over",
+        "cop stopped me",
+        "chp stopped me",
+        "lights behind me",
+        "traffic stop",
+        "getting pulled over",
+        "police stop"
+      ],
+      "rule": "Signal right, move completely onto the right shoulder, even from the carpool lane, and stop somewhere well lit if you can. Stay with your bike unless told otherwise and keep your hands in clear view before the officer reaches you. The officer must tell you why you were stopped.",
+      "citation": "DMV California Driver Handbook, Law Enforcement Stops",
+      "quote": "Move completely onto the right shoulder, even if in the carpool/HOV lane... The driver and all passengers should place their hands in clear view before the officer makes contact with them.",
+      "source_url": "https://www.dmv.ca.gov/portal/handbook/california-driver-handbook/introduction-to-driving/",
+      "rider_tip": "On a bike, keep your hands on the bars where the officer can see them.",
+      "confidence": "high",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "Your rights during a traffic stop",
+      "keywords": [
+        "refuse search",
+        "consent to search",
+        "record the cop",
+        "film the police",
+        "immigration status",
+        "my rights",
+        "rights at traffic stop",
+        "consent to a search",
+        "search my bike",
+        "search my bag",
+        "can they search",
+        "do i have to consent",
+        "refuse a search"
+      ],
+      "rule": "You may say no if an officer asks permission to search, but you must not resist if they search anyway. You may record the stop if you say so and don't interfere. You must follow orders to get off or stay put. State and local officers may not ask about immigration status.",
+      "citation": "DMV California Driver Handbook, Your Rights During the Enforcement Stop",
+      "quote": "If you do not want the officer to search your vehicle, you should clearly say that you do not give your permission, but you do not have a right to resist or obstruct the officer",
+      "source_url": "https://www.dmv.ca.gov/portal/handbook/california-driver-handbook/introduction-to-driving/",
+      "rider_tip": "",
+      "confidence": "high",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "License, registration and proof of insurance",
+      "keywords": [
+        "license and registration",
+        "proof of insurance",
+        "no insurance card",
+        "forgot insurance",
+        "insurance ticket",
+        "16028"
+      ],
+      "rule": "When stopped you must show your license, registration and proof of insurance. A no-proof-of-insurance ticket totals about 855 dollars, but it can be dismissed if you later show you were insured at the time.",
+      "citation": "CVC 16028; DMV California Driver Handbook",
+      "quote": "The driver of a stopped vehicle must produce a driver's license, proof of insurance, and vehicle registration when stopped by law enforcement.",
+      "source_url": "https://www.dmv.ca.gov/portal/handbook/california-driver-handbook/introduction-to-driving/",
+      "rider_tip": "Keep current insurance proof on the bike or your phone at all times.",
+      "confidence": "high",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "Signing a ticket",
+      "keywords": [
+        "sign the ticket",
+        "do i have to sign",
+        "signing admits guilt",
+        "refuse to sign",
+        "promise to appear"
+      ],
+      "rule": "Signing a ticket is a promise to appear in court, not an admission of guilt. If you don't appear, DMV can suspend your license.",
+      "citation": "CVC 40504; DMV California Driver Handbook",
+      "quote": "If you are stopped by a law enforcement officer and cited (ticketed) for a traffic violation, you sign the ticket as a promise to appear in traffic court.",
+      "source_url": "https://www.dmv.ca.gov/portal/handbook/california-driver-handbook/laws-and-rules-of-the-road-cont2/",
+      "rider_tip": "",
+      "confidence": "medium",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "Infractions versus misdemeanors",
+      "keywords": [
+        "infraction",
+        "misdemeanor",
+        "criminal record",
+        "jail for a ticket",
+        "is it a crime",
+        "just a ticket"
+      ],
+      "rule": "Most moving violations are infractions, punished by a fine only. Misdemeanors such as reckless driving and street racing can bring jail time and higher fines.",
+      "citation": "CVC 42001; 2026 Uniform Bail and Penalty Schedule",
+      "quote": "an infraction: a violation of a law not punishable by imprisonment but by a fine generally not exceeding $100 for violations of the Vehicle Code",
+      "source_url": "https://sanbernardino.courts.ca.gov/system/files/traffic/jcbailschedule.pdf",
+      "rider_tip": "",
+      "confidence": "high",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "How much tickets cost",
+      "keywords": [
+        "how much is a ticket",
+        "ticket cost",
+        "speeding ticket cost",
+        "fine amount",
+        "penalty assessments",
+        "why is the fine so high",
+        "base fine"
+      ],
+      "rule": "Base fines are small, but state and county penalties and court fees multiply them. 2026 statewide totals are about 225 dollars for 1 to 15 mph over, about 348 for 16 to 25 over, about 465 for 26 or more over, about 855 for over 100 mph, about 465 for a red light, and about 225 for an unsafe lane change. Counties vary.",
+      "citation": "2026 Uniform Bail and Penalty Schedule",
+      "quote": "An 'additional penalty' of between $22 and $27... shall be levied upon every $10, or part of $10, of every fine",
+      "source_url": "https://sanbernardino.courts.ca.gov/system/files/traffic/jcbailschedule.pdf",
+      "rider_tip": "Paying late adds a 50 percent late charge.",
+      "confidence": "high",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "Fix-it tickets",
+      "keywords": [
+        "fix-it ticket",
+        "fix it ticket",
+        "correctable violation",
+        "equipment ticket",
+        "proof of correction",
+        "sign off ticket"
+      ],
+      "rule": "Some equipment, license and registration tickets can be dismissed if you fix the problem, get it signed off by an officer or DMV, and pay 25 dollars. A motorcycle exhaust ticket under 27151 is never correctable, and riding with no helmet can be cited as not correctable.",
+      "citation": "CVC 40522, 40610; 2026 Uniform Bail and Penalty Schedule",
+      "quote": "riding a motorcycle without wearing any helmet presents an 'immediate safety hazard'",
+      "source_url": "https://selfhelp.courts.ca.gov/fix-it-ticket",
+      "rider_tip": "",
+      "confidence": "high",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "Can't afford a ticket",
+      "keywords": [
+        "can't afford",
+        "cannot afford ticket",
+        "payment plan",
+        "lower my fine",
+        "community service",
+        "ability to pay",
+        "mycitations"
+      ],
+      "rule": "If you can't afford the fine, you can ask the court to look at your finances. It may lower the fine, give you more time, set up a payment plan or allow community service. You can ask online through MyCitations.",
+      "citation": "California Courts self-help; form TR-320",
+      "quote": "Once the court decides that you owe a fine, you can ask them to look at your financial situation.",
+      "source_url": "https://selfhelp.courts.ca.gov/traffic/ask-lower-fine",
+      "rider_tip": "",
+      "confidence": "high",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "Contesting a ticket by mail",
+      "keywords": [
+        "fight a ticket",
+        "contest a ticket",
+        "trial by written declaration",
+        "fight ticket by mail",
+        "tr-205",
+        "dispute ticket"
+      ],
+      "rule": "You can contest an infraction without going to court through a trial by written declaration. You usually pay the bail first and get it back if you win, and if you lose you can usually ask for a new trial in court.",
+      "citation": "CVC 40902; California Courts self-help",
+      "quote": "You can fight a traffic ticket without going to court. This is called a trial by written declaration.",
+      "source_url": "https://selfhelp.courts.ca.gov/traffic/trial-declaration",
+      "rider_tip": "",
+      "confidence": "high",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "DMV points",
+      "keywords": [
+        "points",
+        "dmv points",
+        "how many points",
+        "point on my license",
+        "speeding points",
+        "driving record"
+      ],
+      "rule": "Most moving violations add one point. Going over 100 mph, exhibition of speed, DUI and hit-and-run add two. Convictions stay on your record for at least 36 months.",
+      "citation": "CVC 12810; DMV Driver Negligence page",
+      "quote": "VC §12810 requires DMV to assign one point to any conviction 'involving the safe operation of a motor vehicle upon the highway.'",
+      "source_url": "https://www.dmv.ca.gov/portal/driver-education-and-safety/dmv-safety-guidelines-actions/negligence/",
+      "rider_tip": "",
+      "confidence": "high",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "Too many points and license suspension",
+      "keywords": [
+        "too many points",
+        "license suspended",
+        "negligent operator",
+        "4 points",
+        "points suspension",
+        "warning letter"
+      ],
+      "rule": "With a regular car or motorcycle license, 4 points in 12 months, 6 in 24 or 8 in 36 makes you a negligent operator, which means a year of probation including a six-month suspension. DMV sends warning letters first, and you have a right to a hearing.",
+      "citation": "CVC 12810.5; DMV Negligent Operator Actions",
+      "quote": "The action is a one-year probation that includes a six-month suspension.",
+      "source_url": "https://www.dmv.ca.gov/portal/driver-education-and-safety/dmv-safety-guidelines-actions/negligence/negligent-operator-actions/",
+      "rider_tip": "",
+      "confidence": "high",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "Traffic school",
+      "keywords": [
+        "traffic school",
+        "hide a point",
+        "mask a point",
+        "insurance won't see",
+        "traffic violator school"
+      ],
+      "rule": "For an eligible one-point violation, a judge may let you take traffic school once every 18 months. The point stays on your record but is hidden from insurers. It isn't allowed for DUI, reckless driving, or equipment tickets.",
+      "citation": "CVC 42005",
+      "quote": "a court may order or permit a person who holds a noncommercial class C, class M1, or class M2 driver's license who pleads guilty or who pleads no contest or who is convicted of a traffic offense to attend a traffic violator school",
+      "source_url": "https://leginfo.legislature.ca.gov/faces/codes_displaySection.xhtml?lawCode=VEH&sectionNum=42005",
+      "rider_tip": "",
+      "confidence": "high",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "Riding over 100 mph",
+      "keywords": [
+        "over 100",
+        "100 mph",
+        "triple digits",
+        "going 110",
+        "over a hundred"
+      ],
+      "rule": "Going over 100 mph is its own infraction. A first offense is a fine of up to 500 dollars, about 855 with assessments, plus two points, and the court may suspend your license for up to 30 days. A second offense within three years is up to 750 dollars with a DMV suspension.",
+      "citation": "CVC 22348(b)",
+      "quote": "A person who drives a vehicle upon a highway at a speed greater than 100 miles per hour is guilty of an infraction",
+      "source_url": "https://leginfo.legislature.ca.gov/faces/codes_displaySection.xhtml?lawCode=VEH&sectionNum=22348",
+      "rider_tip": "",
+      "confidence": "high",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "Reckless riding, racing, stunts and sideshows",
+      "keywords": [
+        "reckless driving",
+        "street racing",
+        "speed contest",
+        "exhibition of speed",
+        "sideshow",
+        "takeover",
+        "burnout",
+        "wheelie",
+        "impound"
+      ],
+      "rule": "Reckless driving is a misdemeanor. A speed contest can mean 24 hours to 90 days in jail or a fine of at least 355 dollars. Exhibition of speed, which can include stunts like wheelies, can be an infraction or a misdemeanor. Since 2025 a vehicle can be impounded for up to 30 days for these, including in parking lots.",
+      "citation": "CVC 23103, 23109",
+      "quote": "A person shall not engage in a motor vehicle exhibition of speed on a highway or in an offstreet parking facility",
+      "source_url": "https://leginfo.legislature.ca.gov/faces/codes_displaySection.xhtml?lawCode=VEH&sectionNum=23109",
+      "rider_tip": "",
+      "confidence": "high",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "Motorcycle-only checkpoints and DUI checkpoints",
+      "keywords": [
+        "motorcycle checkpoint",
+        "biker checkpoint",
+        "dui checkpoint",
+        "sobriety checkpoint",
+        "checkpoint legal",
+        "stop all motorcycles"
+      ],
+      "rule": "California police may not run checkpoints that stop only motorcycles. General DUI checkpoints that stop vehicles on a nondiscriminatory basis are legal, and riders go through them like everyone else.",
+      "citation": "CVC 2814.1(d), 2814.2",
+      "quote": "State and local law enforcement agencies shall not conduct motorcycle only checkpoints.",
+      "source_url": "https://leginfo.legislature.ca.gov/faces/codes_displaySection.xhtml?lawCode=VEH&sectionNum=2814.1",
+      "rider_tip": "",
+      "confidence": "high",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "Speed cameras",
+      "keywords": [
+        "speed camera",
+        "camera ticket",
+        "photo ticket",
+        "work zone camera",
+        "malibu camera",
+        "points for camera ticket"
+      ],
+      "rule": "Speed camera pilots run in Los Angeles, San Jose, Oakland, Glendale, Long Beach and San Francisco, on PCH in Malibu, and in state highway work zones when workers are present. They photograph the rear plate, so motorcycles can be ticketed. Fines are civil: 50 dollars for 11 to 15 over, 100 for 16 to 25, 200 for 26 or more, and 500 for over 100 mph, with no DMV points. Which cities are live yet varies.",
+      "citation": "CVC 22425-22431 (AB 645); CVC 22435 (SB 1297); CVC 22445 (AB 289)",
+      "quote": "shall be subject only to a civil penalty... and shall not result in the department suspending or revoking the privilege... or in a violation point being assessed",
+      "source_url": "https://leginfo.legislature.ca.gov/faces/codes_displaySection.xhtml?lawCode=VEH&sectionNum=22426",
+      "rider_tip": "",
+      "confidence": "medium",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "Off-highway electric motorcycles (eMoto)",
+      "keywords": [
+        "emoto",
+        "electric dirt bike",
+        "off-highway electric motorcycle",
+        "surron",
+        "e-moto"
+      ],
+      "rule": "Since January 2026, off-highway electric motorcycles, often called eMotos, are off-highway vehicles that need OHV identification and follow off-highway rules, including helmets. This doesn't change rules for street-legal bikes.",
+      "citation": "CVC 436.1 (SB 586, 2025)",
+      "quote": "An 'off-highway electric motorcycle,' commonly referred to as an eMoto, is an off-highway motorcycle subject to identification under this code",
+      "source_url": "https://leginfo.legislature.ca.gov/faces/codes_displaySection.xhtml?lawCode=VEH&sectionNum=436.1",
+      "rider_tip": "",
+      "confidence": "high",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "Basic speed law",
+      "keywords": [
+        "basic speed law",
+        "too fast for conditions",
+        "safe speed",
+        "speeding in rain",
+        "under the limit but ticketed",
+        "how fast can i go"
+      ],
+      "rule": "You may never ride faster than is safe for the weather, visibility, traffic and road surface, even if you're under the posted limit.",
+      "citation": "CVC 22350",
+      "quote": "No person shall drive a vehicle upon a highway at a speed greater than is reasonable or prudent having due regard for weather, visibility, the traffic on, and the surface and width of, the highway",
+      "source_url": "https://leginfo.legislature.ca.gov/faces/codes_displaySection.xhtml?lawCode=VEH&sectionNum=22350",
+      "rider_tip": "",
+      "confidence": "high",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "Maximum speed limits",
+      "keywords": [
+        "speed limit",
+        "freeway speed limit",
+        "max speed",
+        "70 mph",
+        "65 mph",
+        "55 mph",
+        "two-lane highway limit"
+      ],
+      "rule": "The statewide maximum is 65 mph. Two-lane undivided highways are 55 unless posted higher, and Caltrans may post 70 on some highways.",
+      "citation": "CVC 22349, 22356",
+      "quote": "no person may drive a vehicle upon a highway at a speed greater than 65 miles per hour",
+      "source_url": "https://leginfo.legislature.ca.gov/faces/codes_displaySection.xhtml?lawCode=VEH&sectionNum=22349",
+      "rider_tip": "",
+      "confidence": "high",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "School zone speed",
+      "keywords": [
+        "school zone",
+        "school speed limit",
+        "near a school",
+        "children present",
+        "20 mph school",
+        "25 mph school"
+      ],
+      "rule": "Near a posted school the limit is 25 mph while children are coming or going. Since January 2026 cities may set 20 mph school zones by ordinance, and 20 becomes the statewide default in 2031.",
+      "citation": "CVC 22352; CVC 22352.5 (AB 382)",
+      "quote": "a local authority may, by ordinance or resolution, determine and declare a prima facie speed limit of 20 miles per hour in a school zone.",
+      "source_url": "https://leginfo.legislature.ca.gov/faces/codes_displaySection.xhtml?lawCode=VEH&sectionNum=22352.5",
+      "rider_tip": "School signs can be up to 500 feet from the school grounds.",
+      "confidence": "high",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "New lower speed limits: warning period",
+      "keywords": [
+        "new speed limit",
+        "speed limit just changed",
+        "lowered speed limit",
+        "warning period"
+      ],
+      "rule": "When a non-freeway limit is lowered by up to 5 mph, officers may only give warnings for going 10 mph or less over it during the first 30 days.",
+      "citation": "CVC 22358.8 (AB 1014)",
+      "quote": "A peace officer shall issue only warning citations for violations of exceeding the speed limit by 10 miles per hour or less for the first 30 days that a lower speed limit is in effect",
+      "source_url": "https://leginfo.legislature.ca.gov/faces/codes_displaySection.xhtml?lawCode=VEH&sectionNum=22358.8",
+      "rider_tip": "",
+      "confidence": "high",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "Headphones, earbuds and helmet speakers",
+      "keywords": [
+        "helmet speakers",
+        "earbuds",
+        "headphones",
+        "headset",
+        "bluetooth helmet",
+        "cardo",
+        "sena",
+        "intercom",
+        "earplugs",
+        "both ears",
+        "one ear",
+        "communicator"
+      ],
+      "rule": "You may not wear earbuds, earphones, or anything covering both ears while riding. Hearing-protection earplugs are allowed if you can still hear sirens and horns. The law doesn't mention helmet speakers or intercoms at all, so whether they count isn't settled; it doesn't call them legal or illegal.",
+      "citation": "CVC 27400",
+      "quote": "A person operating a motor vehicle or bicycle may not wear a headset covering, earplugs in, or earphones covering, resting on, or inserted in, both ears.",
+      "source_url": "https://leginfo.legislature.ca.gov/faces/codes_displaySection.xhtml?lawCode=VEH&sectionNum=27400",
+      "rider_tip": "Keep the volume low enough to hear sirens and horns. Using a speaker on one side only stays clearly within the rule.",
+      "confidence": "high",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "Using a phone while riding",
+      "keywords": [
+        "phone while riding",
+        "texting",
+        "tap my phone",
+        "gps on handlebars",
+        "phone mount",
+        "hands-free",
+        "voice commands",
+        "siri while riding",
+        "navigation app"
+      ],
+      "rule": "You can't hold and use a phone while riding. Voice-operated, hands-free use is allowed, and a mounted phone may be touched with a single tap or swipe. The law names windshield, dashboard and center console mounts and doesn't mention handlebar mounts, so that's a gray area for motorcycles.",
+      "citation": "CVC 23123.5",
+      "quote": "unless the wireless telephone or electronic wireless communications device is specifically designed and configured to allow voice-operated and hands-free operation, and it is used in that manner while driving.",
+      "source_url": "https://leginfo.legislature.ca.gov/faces/codes_displaySection.xhtml?lawCode=VEH&sectionNum=23123.5",
+      "rider_tip": "Talking to Marie by voice is the hands-free use the law allows.",
+      "confidence": "high",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "Riders under 18 and phones",
+      "keywords": [
+        "under 18",
+        "teen rider",
+        "young rider phone",
+        "minor phone",
+        "16 year old"
+      ],
+      "rule": "Riders under 18 may not use a phone or wireless device at all while riding, even hands-free, except to call for help in an emergency.",
+      "citation": "CVC 23124",
+      "quote": "shall not drive a motor vehicle while using a wireless telephone or an electronic wireless communications device, even if equipped with a hands-free device.",
+      "source_url": "https://leginfo.legislature.ca.gov/faces/codes_displaySection.xhtml?lawCode=VEH&sectionNum=23124",
+      "rider_tip": "",
+      "confidence": "high",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "DUI and the 0.08 limit",
+      "keywords": [
+        "dui",
+        "drunk",
+        "legal limit",
+        "0.08",
+        "how many drinks",
+        "bac",
+        "high riding",
+        "weed and riding",
+        "drugs and riding"
+      ],
+      "rule": "It's illegal to ride under the influence of alcohol or drugs, or with a blood alcohol of 0.08 percent or more. Being under 0.08 isn't a safe harbor if you're impaired. The limit is 0.04 with a paying passenger or commercial vehicle.",
+      "citation": "CVC 23152, 23153",
+      "quote": "It is unlawful for a person who has 0.08 percent or more, by weight, of alcohol in his or her blood to drive a vehicle.",
+      "source_url": "https://leginfo.legislature.ca.gov/faces/codes_displaySection.xhtml?lawCode=VEH&sectionNum=23152",
+      "rider_tip": "",
+      "confidence": "high",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "Under 21 and alcohol",
+      "keywords": [
+        "under 21",
+        "zero tolerance",
+        "one beer",
+        "young rider alcohol",
+        "0.01"
+      ],
+      "rule": "A rider under 21 may not ride with a blood alcohol of 0.01 percent or more, which is effectively zero tolerance. 0.05 or more is a separate offense.",
+      "citation": "CVC 23136, 23140",
+      "quote": "it is unlawful for a person under the age of 21 years who has a blood-alcohol concentration of 0.01 percent or greater... to drive a vehicle.",
+      "source_url": "https://leginfo.legislature.ca.gov/faces/codes_displaySection.xhtml?lawCode=VEH&sectionNum=23136",
+      "rider_tip": "",
+      "confidence": "high",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "Breath and blood tests: implied consent",
+      "keywords": [
+        "breathalyzer",
+        "refuse breathalyzer",
+        "blood test",
+        "implied consent",
+        "do i have to blow",
+        "refusal"
+      ],
+      "rule": "By riding you consent to a breath or blood test if you're lawfully arrested for DUI. Refusing means a one-year license suspension, longer with prior offenses.",
+      "citation": "CVC 23612",
+      "quote": "A person who drives a motor vehicle is deemed to have given his or her consent to chemical testing of his or her blood or breath",
+      "source_url": "https://leginfo.legislature.ca.gov/faces/codes_displaySection.xhtml?lawCode=VEH&sectionNum=23612",
+      "rider_tip": "",
+      "confidence": "high",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "Move over or slow down",
+      "keywords": [
+        "move over",
+        "slow down move over",
+        "cop on the shoulder",
+        "hazard lights",
+        "tow truck",
+        "broken down car",
+        "cones on freeway"
+      ],
+      "rule": "When you approach any stopped vehicle with emergency lights, amber lights, flashing hazards, or cones or flares, move out of the next lane if it's safe, or slow to a safe speed. Since 2026 this covers any stopped vehicle with hazards on.",
+      "citation": "CVC 21809 (AB 390)",
+      "quote": "or any other stationary vehicle displaying flashing hazard lights or another warning device, including, but not limited to, cones, flares, or retroreflective devices, shall approach with due caution",
+      "source_url": "https://leginfo.legislature.ca.gov/faces/codes_displaySection.xhtml?lawCode=VEH&sectionNum=21809",
+      "rider_tip": "",
+      "confidence": "high",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "Staying in your lane and lane changes",
+      "keywords": [
+        "lane change",
+        "unsafe lane change",
+        "signal",
+        "weaving",
+        "cutting in",
+        "stay in lane"
+      ],
+      "rule": "Stay within a single lane as nearly as practical and leave it only when it's safe. Signal before moving if anyone could be affected.",
+      "citation": "CVC 21658, 22107",
+      "quote": "A vehicle shall be driven as nearly as practical entirely within a single lane and shall not be moved from the lane until such movement can be made with reasonable safety.",
+      "source_url": "https://leginfo.legislature.ca.gov/faces/codes_displaySection.xhtml?lawCode=VEH&sectionNum=21658",
+      "rider_tip": "",
+      "confidence": "high",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "Following distance",
+      "keywords": [
+        "tailgating",
+        "following distance",
+        "too close",
+        "following too closely"
+      ],
+      "rule": "Don't follow closer than is reasonable for your speed, traffic and the road. The law sets no fixed number of seconds.",
+      "citation": "CVC 21703",
+      "quote": "The driver of a motor vehicle shall not follow another vehicle more closely than is reasonable and prudent",
+      "source_url": "https://leginfo.legislature.ca.gov/faces/codes_displaySection.xhtml?lawCode=VEH&sectionNum=21703",
+      "rider_tip": "",
+      "confidence": "high",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "Passing on the right and double lines",
+      "keywords": [
+        "pass on the right",
+        "passing on the shoulder",
+        "double yellow",
+        "double white lines",
+        "pass in bike lane"
+      ],
+      "rule": "You may pass on the right only when safe, and never by leaving the paved roadway. Don't cross double solid yellow or double solid white lines.",
+      "citation": "CVC 21755, 21460",
+      "quote": "In no event shall that movement be made by driving off the paved or main-traveled portion of the roadway.",
+      "source_url": "https://leginfo.legislature.ca.gov/faces/codes_displaySection.xhtml?lawCode=VEH&sectionNum=21755",
+      "rider_tip": "",
+      "confidence": "high",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "Right of way and left turns",
+      "keywords": [
+        "right of way",
+        "who goes first",
+        "four-way stop",
+        "left turn",
+        "car turned in front of me",
+        "signal out",
+        "right turn on red"
+      ],
+      "rule": "Yield to vehicles already in an intersection, and to the one on your right if you arrive together. A dark signal works like a stop. Drivers turning left must yield to oncoming traffic close enough to be a hazard. Right on red is allowed after a full stop unless a sign says no.",
+      "citation": "CVC 21800, 21801, 21453",
+      "quote": "shall yield the right-of-way to all vehicles approaching from the opposite direction which are close enough to constitute a hazard at any time during the turning movement",
+      "source_url": "https://leginfo.legislature.ca.gov/faces/codes_displaySection.xhtml?lawCode=VEH&sectionNum=21801",
+      "rider_tip": "",
+      "confidence": "high",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "Red light cameras",
+      "keywords": [
+        "red light camera",
+        "ran a red",
+        "red light ticket",
+        "camera at intersection"
+      ],
+      "rule": "Traditional red-light camera tickets still exist. Since 2026 cities may instead run civil red-light camera programs with fines of 100 dollars rising for repeats and no DMV points. Which kind a city uses varies.",
+      "citation": "CVC 21455.5, 21455.9 (SB 720)",
+      "quote": "shall be subject only to a civil penalty... and shall not result in the department suspending or revoking the privilege of a violator to drive a motor vehicle",
+      "source_url": "https://leginfo.legislature.ca.gov/faces/codes_displaySection.xhtml?lawCode=VEH&sectionNum=21455.9",
+      "rider_tip": "",
+      "confidence": "medium",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "After a crash",
+      "keywords": [
+        "crash",
+        "accident",
+        "hit a car",
+        "laid the bike down",
+        "someone hurt",
+        "exchange information",
+        "hit and run",
+        "sr-1",
+        "report to dmv"
+      ],
+      "rule": "Stop. If anyone is hurt, give aid and your information; leaving is a crime. For damage only, exchange name, address, license and registration, or leave a note and tell police. File an SR-1 with DMV within 10 days if anyone was hurt or damage is over 1,000 dollars.",
+      "citation": "CVC 20001, 20002, 16000",
+      "quote": "shall report the accident, within 10 days after the accident",
+      "source_url": "https://leginfo.legislature.ca.gov/faces/codes_displaySection.xhtml?lawCode=VEH&sectionNum=16000",
+      "rider_tip": "The SR-1 is required in addition to any police or insurance report.",
+      "confidence": "high",
+      "verified": "2026-11-23"
+    },
+    {
+      "topic": "Law changes coming January 1, 2027",
+      "keywords": [
+        "new laws 2027",
+        "upcoming laws",
+        "law changes",
+        "new law",
+        "what changed"
+      ],
+      "rule": "Signed in 2026 and starting January 1, 2027: tougher hit-and-run penalties with a prior DUI or reckless driving, tougher repeat-DUI penalties, sideshow law that expressly covers motorcycles used to block traffic, and two more speed cameras on PCH in Long Beach.",
+      "citation": "SB 907, AB 1546, AB 1588, SB 1279 (2026)",
+      "quote": "Sideshow Accountability",
+      "source_url": "https://leginfo.legislature.ca.gov/faces/codes_displaySection.xhtml?lawCode=VEH&sectionNum=23109",
+      "rider_tip": "",
+      "confidence": "medium",
+      "verified": "2026-11-23"
+    }
+  ]
+}

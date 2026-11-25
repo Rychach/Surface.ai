@@ -7,3 +7,11 @@ mobile
 Dockerfile
 k8s
 demo_hazards.sh
+# Never send secrets or private data to the image builder.
+.env
+.env.*
+data
+secrets
+*.pem
+*.key
+.cargo-home

@@ -30,7 +30,7 @@ class VoiceForegroundService : Service() {
         )
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("Surface voice assistant")
-            .setContentText("Listening for \u201CHey Surface\u201D")
+            .setContentText("Listening for \u201CHey Marie\u201D")
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentIntent(openApp)
             .setOngoing(true)

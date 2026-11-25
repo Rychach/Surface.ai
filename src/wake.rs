@@ -1,7 +1,7 @@
-//! "Hey Surface" hands-free mode.
+//! "Hey Marie" hands-free mode.
 //!
 //! When a rider turns hands-free on, the assistant stays asleep and silent
-//! until it hears the wake phrase ("Hey Surface"), then stays awake for a
+//! until it hears the wake phrase ("Hey Marie"), then stays awake for a
 //! short conversation window and drops back to sleep when things go quiet.
 //!
 //! Two pieces, both pure logic so they are easy to test:
@@ -11,7 +11,7 @@
 //!   for the wake phrase, and times out after [`IDLE_TIMEOUT`] of silence.
 //! - [`AudioGate`] limits what is forwarded to Gemini while asleep: only
 //!   stretches that contain speech, plus a short lead-in so the first word of
-//!   "Hey Surface" is not clipped. Silence and steady quiet are not sent.
+//!   "Hey Marie" is not clipped. Silence and steady quiet are not sent.
 //!
 //! Privacy note: while asleep, speech near the microphone is still sent to
 //! Gemini so the wake phrase can be recognised. An on-device wake word
@@ -24,9 +24,9 @@ use std::time::{Duration, Instant};
 pub const IDLE_TIMEOUT: Duration = Duration::from_secs(15);
 
 const GREETINGS: [&str; 6] = ["hey", "hay", "hi", "okay", "ok", "yo"];
-const NAMES: [&str; 6] = ["surface", "surfaces", "serface", "surfice", "surfus", "surfis"];
+const NAMES: [&str; 6] = ["marie", "mary", "maria", "mari", "maree", "marie's"];
 
-/// True when `text` contains the wake phrase, e.g. "Hey, Surface!".
+/// True when `text` contains the wake phrase, e.g. "Hey, Marie!".
 pub fn contains_wake_phrase(text: &str) -> bool {
     let normalized: String = text
         .to_lowercase()
@@ -34,7 +34,7 @@ pub fn contains_wake_phrase(text: &str) -> bool {
         .map(|c| if c.is_alphanumeric() { c } else { ' ' })
         .collect();
     let words: Vec<&str> = normalized.split_whitespace().collect();
-    if words.contains(&"heysurface") {
+    if words.contains(&"heymarie") {
         return true;
     }
     words
@@ -226,14 +226,14 @@ mod tests {
 
     #[test]
     fn recognises_the_wake_phrase_in_common_spellings() {
-        for text in ["Hey Surface", "hey, surface!", "Okay Surface open my garage", "hi surface", "heysurface", "Hey Surface."] {
+        for text in ["Hey Marie", "hey, marie!", "Okay Marie open my garage", "hi marie", "heymarie", "Hey Marie.", "hey mary", "Hey Maria, where am I"] {
             assert!(contains_wake_phrase(text), "should wake on {text:?}");
         }
     }
 
     #[test]
-    fn ignores_ordinary_talk_about_surfaces() {
-        for text in ["the road surface is wet", "hey service station ahead", "surface", "hey there", "what is on the surface"] {
+    fn ignores_ordinary_talk_mentioning_the_name() {
+        for text in ["the road surface is wet", "hey service station ahead", "marie", "hey there", "mary had a little lamb", "I met Marie at the cafe", "hey surface"] {
             assert!(!contains_wake_phrase(text), "should not wake on {text:?}");
         }
     }
@@ -251,7 +251,7 @@ mod tests {
         assert!(!gate.is_awake(now));
         assert!(!gate.hear("what bikes are in my garage", now));
         assert!(!gate.is_awake(now));
-        assert!(gate.hear("hey surface", now));
+        assert!(gate.hear("hey marie", now));
         assert!(gate.is_awake(now));
     }
 
@@ -260,14 +260,14 @@ mod tests {
         let mut gate = WakeGate::new(true);
         let now = Instant::now();
         assert!(!gate.hear("hey", now));
-        assert!(gate.hear("surface", now));
+        assert!(gate.hear("marie", now));
     }
 
     #[test]
     fn stays_awake_while_active_then_times_out() {
         let mut gate = WakeGate::new(true);
         let start = Instant::now();
-        gate.hear("hey surface", start);
+        gate.hear("hey marie", start);
         let later = start + Duration::from_secs(10);
         assert!(gate.is_awake(later));
         gate.note_activity(later);
@@ -279,7 +279,7 @@ mod tests {
     fn speech_while_awake_keeps_the_conversation_open() {
         let mut gate = WakeGate::new(true);
         let start = Instant::now();
-        gate.hear("hey surface", start);
+        gate.hear("hey marie", start);
         let mid = start + Duration::from_secs(12);
         gate.hear("and what about my speed", mid);
         assert!(gate.is_awake(mid + Duration::from_secs(10)));
@@ -291,7 +291,7 @@ mod tests {
         let start = Instant::now();
         assert_eq!(gate.take_change(start), Some(false), "initial state is reported");
         assert_eq!(gate.take_change(start), None);
-        gate.hear("hey surface", start);
+        gate.hear("hey marie", start);
         assert_eq!(gate.take_change(start), Some(true));
         assert_eq!(gate.take_change(start), None);
         assert_eq!(gate.take_change(start + IDLE_TIMEOUT + Duration::from_secs(1)), Some(false));

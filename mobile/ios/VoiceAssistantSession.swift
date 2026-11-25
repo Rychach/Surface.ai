@@ -1,6 +1,10 @@
 import AVFoundation
+import AudioToolbox
+import Combine
+import CoreLocation
 import Foundation
 import UserNotifications
+import Vapi
 #if canImport(UIKit)
 import UIKit
 #endif
@@ -21,14 +25,20 @@ public struct VoiceDeviceCommand {
     public let params: [String: Any]
 }
 
-/// A live, two-way voice conversation with Surface's safety assistant,
-/// streamed to the rider's Bluetooth-linked helmet speakers.
+/// A live, two-way voice conversation with Surface, run by Vapi.
 ///
-/// Captures the phone's microphone (letting iOS route from a connected
-/// Bluetooth headset's mic when available), streams 16 kHz mono PCM16
-/// audio to the Rust backend's voice bridge over a WebSocket, and plays
-/// back Gemini's spoken response (24 kHz mono PCM16) through the same
-/// Bluetooth-aware audio session.
+/// Vapi handles the call audio (Krisp noise suppression, speech-to-text, the
+/// Claude model, text-to-speech) over WebRTC. The Surface server keeps the
+/// rider-specific parts: before a call the phone opens a voice session there
+/// (`POST /api/voice/vapi/session`), which returns the Vapi assistant id and
+/// public key plus a `surface_session` id that the call carries, so Vapi's
+/// tool calls run for this rider. During the call the phone keeps the
+/// rider's context and location current on the server and collects actions
+/// the assistant asked it to carry out (open maps, switch screens, ...).
+///
+/// Hands-free: "Hey Marie" is recognised on the phone, with nothing sent
+/// anywhere while it waits; a Vapi call starts only once the phrase is heard,
+/// and the phone goes back to waiting when the call ends.
 @MainActor
 public final class VoiceAssistantSession: NSObject, ObservableObject {
     public enum State: Equatable {
@@ -43,16 +53,15 @@ public final class VoiceAssistantSession: NSObject, ObservableObject {
     /// Conversation and actions, newest last. Drives the voice demo screen.
     @Published public private(set) var activity: [VoiceActivity] = []
     @Published public private(set) var signedInAs: String = ""
-    /// "Hey Surface" hands-free mode: the assistant stays quiet until it hears the phrase.
+    /// "Hey Marie" hands-free mode: no call runs until the rider says the phrase.
     @Published public var handsFree: Bool = UserDefaults.standard.bool(forKey: "voice_hands_free") {
         didSet {
             guard handsFree != oldValue else { return }
             UserDefaults.standard.set(handsFree, forKey: "voice_hands_free")
-            sendJSON(["type": "hands_free", "enabled": handsFree])
-            prepareWakeMode()
+            handsFreeChanged()
         }
     }
-    /// True when "Hey Surface" is recognised on this phone, so nothing is sent while waiting.
+    /// True when "Hey Marie" is recognised on this phone, so nothing is sent while waiting.
     @Published public private(set) var wakeOnDevice: Bool = false
     /// Play a short chime when the assistant wakes up.
     @Published public var wakeChimeEnabled: Bool = (UserDefaults.standard.object(forKey: "voice_wake_chime") as? Bool) ?? true {
@@ -66,93 +75,77 @@ public final class VoiceAssistantSession: NSObject, ObservableObject {
     /// Supplies the profile / garage / settings snapshot the assistant reads.
     public var contextProvider: (() -> [String: Any])?
 
+    private enum VoiceError: LocalizedError {
+        case signedOut
+        case server(String)
+        case notConfigured
+
+        var errorDescription: String? {
+            switch self {
+            case .signedOut: return "Sign in to use the voice assistant."
+            case .server(let message): return message
+            case .notConfigured: return "The Surface server isn't set up for voice yet (missing Vapi assistant or public key)."
+            }
+        }
+    }
+
+    private var serverURL = ""
+    private var sessionToken = ""
+    /// The rider turned the assistant on: a call is running or hands-free is waiting.
+    private var isActive = false
+    /// A Vapi call is connected.
     private var isReady = false
-    private let wakeListener = WakeWordListener()
-    private let uplink = UplinkRouter()
+    private var vapi: Vapi?
+    private var events: AnyCancellable?
+    private var surfaceSession: String?
+    private var commandPolling: Task<Void, Never>?
     private var pendingPhrase: String?
-    private var settleTask: Task<Void, Never>?
 
-    private let engine = AVAudioEngine()
-    private let playerNode = AVAudioPlayerNode()
-    private var webSocketTask: URLSessionWebSocketTask?
-    private var session: URLSession?
-    private var isTapInstalled = false
+    private let wakeListener = WakeWordListener()
+    private let wakeEngine = AVAudioEngine()
+    private var wakeTapInstalled = false
 
-    /// 16 kHz mono PCM16, the format Gemini Live expects for microphone input.
-    private let uplinkFormat = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16_000, channels: 1, interleaved: true)!
-    /// 24 kHz mono PCM16, the format Gemini Live streams back.
-    private let downlinkFormat = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 24_000, channels: 1, interleaved: true)!
+    private let locationManager = CLLocationManager()
+    private var lastLocation: CLLocation?
+    private let http = URLSession(configuration: .ephemeral)
 
     public override init() {
         super.init()
-        engine.attach(playerNode)
         wakeListener.onWake = { [weak self] in
             Task { @MainActor in self?.handleLocalWake() }
         }
+        locationManager.delegate = self
+        locationManager.desiredAccuracy = kCLLocationAccuracyHundredMeters
+        locationManager.distanceFilter = 25
         NavigationLinkOpener.shared.install()
     }
 
-    /// Start talking to Surface. `serverURL` is the same HUD server address
+    /// Start talking to Surface. `serverURL` is the same Surface server address
     /// configured in Settings, e.g. `http://192.168.4.20:8787`.
     public func start(serverURL: String, sessionToken: String?) {
         guard state == .idle || isError else { return }
-        state = .connecting
-        isReady = false
-
-        do {
-            try configureBluetoothAudioSession()
-        } catch {
-            state = .error("Could not configure audio: \(error.localizedDescription)")
+        guard let sessionToken, !sessionToken.isEmpty else {
+            state = .error("Sign in to use the voice assistant.")
             return
         }
-
-        guard let wsURL = Self.voiceWebSocketURL(from: serverURL, handsFree: handsFree) else {
-            state = .error("The HUD server URL is invalid.")
-            return
+        self.serverURL = serverURL.trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
+        self.sessionToken = sessionToken
+        isActive = true
+        startLocationUpdates()
+        if handsFree {
+            prepareHandsFree()
+        } else {
+            beginCall(firstMessage: nil)
         }
-
-        let session = URLSession(configuration: .default)
-        self.session = session
-        var request = URLRequest(url: wsURL)
-        if let sessionToken, !sessionToken.isEmpty {
-            request.setValue("Bearer \(sessionToken)", forHTTPHeaderField: "Authorization")
-        }
-        let task = session.webSocketTask(with: request)
-        webSocketTask = task
-        task.resume()
-
-        engine.connect(playerNode, to: engine.mainMixerNode, format: downlinkFormat)
-
-        do {
-            try engine.start()
-        } catch {
-            state = .error("Could not start audio engine: \(error.localizedDescription)")
-            return
-        }
-
-        playerNode.play()
-        installMicrophoneTap()
-        receiveNextMessage()
-        state = .listening
     }
 
     public func stop() {
-        settleTask?.cancel()
-        isReady = false
-        isAwake = true
-        wakeOnDevice = false
-        wakeListener.stop()
-        _ = uplink.setStreaming(true)
+        isActive = false
+        stopWakeListening()
+        endCall()
+        stopLocationUpdates()
         pendingPhrase = nil
-        webSocketTask?.cancel(with: .goingAway, reason: nil)
-        webSocketTask = nil
-        session = nil
-        removeMicrophoneTap()
-        playerNode.stop()
-        engine.stop()
-        #if os(iOS)
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-        #endif
+        isAwake = true
         state = .idle
     }
 
@@ -161,156 +154,163 @@ public final class VoiceAssistantSession: NSObject, ObservableObject {
         return false
     }
 
-    #if os(iOS)
-    private func configureBluetoothAudioSession() throws {
-        let audioSession = AVAudioSession.sharedInstance()
-        try audioSession.setCategory(
-            .playAndRecord,
-            mode: .voiceChat,
-            options: [.allowBluetoothHFP, .allowBluetoothA2DP, .defaultToSpeaker]
-        )
-        try audioSession.setActive(true)
-    }
-    #else
-    private func configureBluetoothAudioSession() throws {}
-    #endif
-
-    private func installMicrophoneTap() {
-        guard !isTapInstalled else { return }
-        let input = engine.inputNode
-        let inputFormat = input.outputFormat(forBus: 0)
-        guard let converter = AVAudioConverter(from: inputFormat, to: uplinkFormat) else { return }
-
-        input.installTap(onBus: 0, bufferSize: 2_048, format: inputFormat) { [weak self] buffer, _ in
-            guard let self else { return }
-            self.wakeListener.feed(buffer)
-            let ratio = self.uplinkFormat.sampleRate / inputFormat.sampleRate
-            let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 16
-            guard let converted = AVAudioPCMBuffer(pcmFormat: self.uplinkFormat, frameCapacity: capacity) else { return }
-
-            var error: NSError?
-            converter.convert(to: converted, error: &error) { _, outStatus in
-                outStatus.pointee = .haveData
-                return buffer
-            }
-            if error != nil { return }
-
-            guard let channelData = converted.int16ChannelData?.pointee else { return }
-            let data = Data(bytes: channelData, count: Int(converted.frameLength) * 2)
-            // While waiting for "Hey Surface" on-device, audio stays on the phone.
-            for chunk in self.uplink.route(data) { self.send(chunk) }
-        }
-        isTapInstalled = true
+    private func fail(_ message: String) {
+        activity.append(VoiceActivity(kind: .problem, title: "Voice session problem", detail: message, icon: "exclamationmark.triangle.fill"))
+        trimActivity()
+        isActive = false
+        stopWakeListening()
+        endCall()
+        stopLocationUpdates()
+        state = .error(message)
     }
 
-    private func removeMicrophoneTap() {
-        guard isTapInstalled else { return }
-        engine.inputNode.removeTap(onBus: 0)
-        isTapInstalled = false
-    }
+    // MARK: - Vapi call
 
-    private func send(_ data: Data) {
-        webSocketTask?.send(.data(data)) { [weak self] error in
-            if let error {
-                Task { @MainActor in self?.state = .error(error.localizedDescription) }
-            }
-        }
-    }
-
-    private func receiveNextMessage() {
-        webSocketTask?.receive { [weak self] result in
-            guard let self else { return }
-            Task { @MainActor in
-                switch result {
-                case .success(.data(let data)):
-                    self.playDownlinkPCM(data)
-                    self.noteSpeaking()
-                    self.receiveNextMessage()
-                case .success(.string(let text)):
-                    self.handleServerEvent(text)
-                    self.receiveNextMessage()
-                case .success:
-                    self.receiveNextMessage()
-                case .failure(let error):
-                    if self.webSocketTask?.closeCode == .policyViolation {
-                        self.state = .error("Sign in to use the voice assistant.")
-                    } else if self.state != .idle && !self.isError {
-                        self.state = .error(error.localizedDescription)
-                    }
+    private func beginCall(firstMessage: String?) {
+        guard isActive, vapi == nil else { return }
+        state = .connecting
+        isAwake = true
+        Task {
+            do {
+                let opened = try await post("/api/voice/vapi/session", ["context": contextSnapshot()])
+                guard let id = opened["surface_session"] as? String,
+                      let assistantId = opened["assistant_id"] as? String, !assistantId.isEmpty,
+                      let publicKey = opened["public_key"] as? String, !publicKey.isEmpty else {
+                    throw VoiceError.notConfigured
                 }
+                guard isActive else { return }
+                surfaceSession = id
+                signedInAs = opened["signed_in_as"] as? String ?? ""
+
+                let vapi = Vapi(publicKey: publicKey)
+                self.vapi = vapi
+                events = vapi.eventPublisher
+                    .receive(on: DispatchQueue.main)
+                    .sink { [weak self] event in self?.handle(event) }
+
+                // `rider_memory` fills the end of Marie's instructions with what she
+                // has learned about this rider; Vapi needs a value for every variable.
+                let memory = (opened["rider_memory"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Nothing yet."
+                // `rider_name` fills Marie's greeting: "Hello Ry! What can I do for you?"
+                let firstName = (opened["first_name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "there"
+                var overrides: [String: Any] = ["variableValues": ["surface_session": id, "rider_memory": memory, "rider_name": firstName]]
+                if let firstMessage { overrides["firstMessage"] = firstMessage }
+                _ = try await vapi.start(assistantId: assistantId, metadata: ["surface_session": id], assistantOverrides: overrides)
+            } catch {
+                fail(error.localizedDescription)
             }
         }
     }
 
-    /// Shows "Speaking" while audio arrives and drops back to "Listening"
-    /// once the reply has gone quiet.
-    private func noteSpeaking() {
-        state = .speaking
-        settleTask?.cancel()
-        settleTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 800_000_000)
-            guard !Task.isCancelled, let self, self.state == .speaking else { return }
-            self.state = .listening
+    /// Ends the Vapi call (if any) and releases the server-side voice session.
+    private func endCall() {
+        commandPolling?.cancel()
+        commandPolling = nil
+        events = nil
+        vapi?.stop()
+        vapi = nil
+        isReady = false
+        if let id = surfaceSession {
+            surfaceSession = nil
+            Task { _ = try? await post("/api/voice/vapi/end", ["surface_session": id]) }
         }
     }
 
-    // MARK: - Server events
-
-    private func handleServerEvent(_ text: String) {
-        guard let data = text.data(using: .utf8),
-              let event = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-              let type = event["type"] as? String else { return }
-        switch type {
-        case "ready":
+    private func handle(_ event: Vapi.Event) {
+        switch event {
+        case .callDidStart:
             isReady = true
-            signedInAs = event["signed_in_as"] as? String ?? ""
+            state = .listening
+            startCommandPolling()
             refreshContext()
-            prepareWakeMode()
             if let phrase = pendingPhrase {
                 pendingPhrase = nil
-                sendSay(phrase)
+                say(phrase)
             }
-        case "transcript":
-            let role = event["role"] as? String
-            appendTranscript(kind: role == "user" ? .user : .assistant, fragment: event["text"] as? String ?? "")
-        case "tool_event":
-            recordToolEvent(name: event["name"] as? String ?? "", args: event["args"] as? [String: Any] ?? [:], result: event["result"] as? [String: Any] ?? [:])
-        case "device_command":
-            var params = event
-            params.removeValue(forKey: "type")
-            let action = (params.removeValue(forKey: "action") as? String) ?? ""
-            onDeviceCommand?(VoiceDeviceCommand(action: action, params: params))
-            refreshContext()
-        case "wake":
-            let awake = (event["awake"] as? Bool) ?? true
-            let wasAwake = isAwake
-            isAwake = awake
-            if handsFree, (event["hands_free"] as? Bool) == true {
-                if awake {
-                    wakeListener.stop()
-                    flush(uplink.setStreaming(true))
-                    if !wasAwake { playWakeChime() }
-                } else if wakeOnDevice {
-                    _ = uplink.setStreaming(false)
-                    wakeListener.start()
-                }
+        case .callDidEnd:
+            endCall()
+            if isActive && handsFree {
+                // Back to waiting for "Hey Marie".
+                prepareHandsFree()
+            } else if !isError {
+                isActive = false
+                stopLocationUpdates()
+                state = .idle
             }
-        case "interrupted":
-            // The rider talked over the assistant: drop any speech still queued.
-            playerNode.stop()
-            playerNode.play()
+        case .transcript(let transcript):
+            guard transcript.transcriptType == .final else { return }
+            appendTranscript(kind: transcript.role == .user ? .user : .assistant, fragment: transcript.transcript)
+        case .speechUpdate(let update):
+            guard isReady else { return }
+            if update.role == .assistant {
+                state = update.status == .started ? .speaking : .listening
+            }
+        case .userInterrupted:
             if state == .speaking { state = .listening }
-        case "error":
-            let message = event["message"] as? String ?? "The voice session ended unexpectedly."
-            activity.append(VoiceActivity(kind: .problem, title: "Voice session problem", detail: message, icon: "exclamationmark.triangle.fill"))
-            state = .error(message)
+        case .toolCalls(let calls):
+            for call in calls.toolCallList {
+                guard case .object(let fields) = call,
+                      case .object(let function)? = fields["function"],
+                      case .string(let name)? = function["name"] else { continue }
+                let args = Self.arguments(from: function["arguments"])
+                recordToolEvent(name: name, args: args, result: [:])
+            }
+        case .error(let error):
+            fail(error.localizedDescription)
         default:
             break
         }
     }
 
-    /// Transcripts arrive in small fragments; keep growing the latest
-    /// message from the same speaker instead of adding one row per fragment.
+    /// Tool arguments arrive as an object or as a JSON-encoded string.
+    private static func arguments(from value: JSONValue?) -> [String: Any] {
+        switch value {
+        case .object?:
+            return (value.map(Self.plain) as? [String: Any]) ?? [:]
+        case .string(let text)?:
+            guard let data = text.data(using: .utf8) else { return [:] }
+            return ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any]) ?? [:]
+        default:
+            return [:]
+        }
+    }
+
+    private static func plain(_ value: JSONValue) -> Any {
+        switch value {
+        case .string(let text): return text
+        case .number(let number): return number
+        case .bool(let flag): return flag
+        case .object(let fields): return fields.mapValues(plain)
+        case .array(let items): return items.map(plain)
+        @unknown default: return NSNull()
+        }
+    }
+
+    /// Collects actions the assistant queued for the phone (Vapi can't push them).
+    private func startCommandPolling() {
+        commandPolling?.cancel()
+        commandPolling = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self, let id = self.surfaceSession else { return }
+                if let reply = try? await self.post("/api/voice/vapi/commands", ["surface_session": id]),
+                   let commands = reply["commands"] as? [[String: Any]], !commands.isEmpty {
+                    for command in commands {
+                        var params = command
+                        params.removeValue(forKey: "type")
+                        let action = (params.removeValue(forKey: "action") as? String) ?? ""
+                        self.onDeviceCommand?(VoiceDeviceCommand(action: action, params: params))
+                    }
+                    self.refreshContext()
+                }
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+            }
+        }
+    }
+
+    // MARK: - Activity feed
+
+    /// Keeps growing the latest message from the same speaker instead of
+    /// adding one row per sentence.
     private func appendTranscript(kind: VoiceActivity.Kind, fragment: String) {
         guard !fragment.isEmpty else { return }
         if let last = activity.last, last.kind == kind {
@@ -359,6 +359,10 @@ public final class VoiceAssistantSession: NSObject, ObservableObject {
         case "get_current_route": return "Checked your route"
         case "web_search": return "Searched the web"
         case "read_webpage": return "Read a web page"
+        case "lookup_traffic_law": return "Checked California law"
+        case "lookup_rider_aid": return "Checked your bike's rider aids"
+        case "lookup_owner_manual": return "Checked your owner's manual"
+        case "riding_coach": return "Riding coach"
         case "get_weather": return "Checked the weather"
         case "report_road_hazard": return "Reported a road hazard"
         case "mute_safety_alerts": return "Muted spoken alerts"
@@ -371,11 +375,14 @@ public final class VoiceAssistantSession: NSObject, ObservableObject {
         switch name {
         case "start_navigation", "change_route":
             if let note = result["provider_note"] as? String { return note }
-            return "\((result["opened_in"] as? String) ?? "Maps") · \((result["destination"] as? String) ?? "")"
+            if let destination = (result["destination"] as? String) ?? (args["destination"] as? String) {
+                return "\((result["opened_in"] as? String) ?? "Maps") · \(destination)"
+            }
+            return ""
         case "search_in_maps":
-            return "\((result["opened_in"] as? String) ?? "Maps") · \((result["search"] as? String) ?? "")"
+            return "\((result["opened_in"] as? String) ?? "Maps") · \((result["search"] as? String) ?? (args["query"] as? String) ?? "")"
         case "save_place":
-            return "\((result["saved"] as? String) ?? ""): \((result["address"] as? String) ?? "")"
+            return "\((result["saved"] as? String) ?? (args["name"] as? String) ?? ""): \((result["address"] as? String) ?? (args["address"] as? String) ?? "")"
         case "get_my_location":
             return (result["near"] as? String) ?? ""
         case "web_search":
@@ -417,6 +424,10 @@ public final class VoiceAssistantSession: NSObject, ObservableObject {
         case "get_current_route": return "arrow.triangle.branch"
         case "web_search": return "magnifyingglass"
         case "read_webpage": return "doc.text.fill"
+        case "lookup_traffic_law": return "building.columns.fill"
+        case "lookup_rider_aid": return "gauge.with.dots.needle.bottom.50percent"
+        case "lookup_owner_manual": return "book.closed.fill"
+        case "riding_coach": return "figure.outdoor.cycle"
         case "get_weather": return "cloud.sun.fill"
         case "report_road_hazard": return "exclamationmark.triangle.fill"
         case "mute_safety_alerts": return "speaker.slash.fill"
@@ -425,134 +436,181 @@ public final class VoiceAssistantSession: NSObject, ObservableObject {
         }
     }
 
-    // MARK: - Messages to the server
+    // MARK: - Messages to the assistant and server
 
-    /// Re-sends the profile / garage / settings snapshot after anything changes.
+    /// Sends the profile / garage / settings snapshot, with the phone's
+    /// location, so "near me" answers use where the rider is.
     public func refreshContext() {
-        guard isReady, let snapshot = contextProvider?() else { return }
-        var payload = snapshot
-        payload["type"] = "context"
-        sendJSON(payload)
+        guard let id = surfaceSession else { return }
+        let snapshot = contextSnapshot()
+        Task { _ = try? await post("/api/voice/vapi/context", ["surface_session": id, "context": snapshot]) }
+    }
+
+    private func contextSnapshot() -> [String: Any] {
+        var snapshot = contextProvider?() ?? [:]
+        if let location = lastLocation {
+            snapshot["location"] = [
+                "latitude": location.coordinate.latitude,
+                "longitude": location.coordinate.longitude,
+                "accuracy_m": location.horizontalAccuracy,
+                "speed_kmh": max(location.speed, 0) * 3.6,
+                "timestamp_unix": Int(location.timestamp.timeIntervalSince1970),
+            ]
+        }
+        return snapshot
     }
 
     /// Speaks a phrase to the assistant as if the rider had said it. Used by
-    /// the demo's tap-to-try examples; queued until the session is ready.
+    /// the demo's tap-to-try examples; queued until the call is connected.
     public func say(_ phrase: String) {
-        if isReady { sendSay(phrase) } else { pendingPhrase = phrase }
-    }
-
-    private func sendSay(_ phrase: String) {
-        sendJSON(["type": "say", "text": phrase])
+        guard isReady, let vapi else {
+            pendingPhrase = phrase
+            return
+        }
+        Task {
+            do {
+                try await vapi.send(message: VapiMessage(type: "add-message", role: "user", content: phrase))
+            } catch {
+                activity.append(VoiceActivity(kind: .problem, title: "Couldn't send that", detail: error.localizedDescription, icon: "exclamationmark.triangle.fill"))
+            }
+        }
     }
 
     public func clearActivity() { activity.removeAll() }
 
-    // MARK: - Wake phrase
+    private func post(_ path: String, _ body: [String: Any]) async throws -> [String: Any] {
+        guard let url = URL(string: serverURL + path) else { throw VoiceError.server("The Surface server URL is invalid.") }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer \(sessionToken)", forHTTPHeaderField: "Authorization")
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        request.timeoutInterval = 15
+        let (data, response) = try await http.data(for: request)
+        let reply = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any]) ?? [:]
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if status == 401 { throw VoiceError.signedOut }
+        guard (200..<300).contains(status) else {
+            throw VoiceError.server((reply["error"] as? String) ?? "The Surface server returned \(status).")
+        }
+        return reply
+    }
 
-    /// Ask for speech-recognition permission if hands-free is on, then pick
-    /// on-device or server-side wake detection.
-    private func prepareWakeMode() {
+    // MARK: - Hands-free ("Hey Marie")
+
+    private func handsFreeChanged() {
+        guard isActive, !isReady, vapi == nil else { return }
         if handsFree {
-            // Hands-free runs with the app in the background; a notification is how
-            // iOS lets the assistant offer to open the maps app from there.
-            NavigationLinkOpener.shared.requestPermission()
-            WakeWordListener.requestAuthorization { [weak self] _ in
-                Task { @MainActor in self?.applyWakeMode() }
-            }
+            prepareHandsFree()
         } else {
-            applyWakeMode()
+            stopWakeListening()
+            beginCall(firstMessage: nil)
         }
     }
 
-    private func applyWakeMode() {
-        guard isReady else { return }
-        if handsFree, WakeWordListener.canRunOnDevice {
-            wakeOnDevice = true
-            if !isAwake {
-                _ = uplink.setStreaming(false)
-                wakeListener.start()
-            }
-        } else {
+    private func prepareHandsFree() {
+        // Hands-free runs with the app in the background; a notification is how
+        // iOS lets the assistant offer to open the maps app from there.
+        NavigationLinkOpener.shared.requestPermission()
+        WakeWordListener.requestAuthorization { [weak self] _ in
+            Task { @MainActor in self?.waitForWakePhrase() }
+        }
+    }
+
+    /// Listens on the phone for "Hey Marie". Nothing leaves the phone meanwhile.
+    private func waitForWakePhrase() {
+        guard isActive, vapi == nil else { return }
+        guard WakeWordListener.canRunOnDevice else {
+            // Without on-device recognition, run an ordinary call instead.
             wakeOnDevice = false
-            wakeListener.stop()
-            flush(uplink.setStreaming(true))
+            beginCall(firstMessage: nil)
+            return
+        }
+        do {
+            #if os(iOS)
+            let audioSession = AVAudioSession.sharedInstance()
+            try audioSession.setCategory(.playAndRecord, mode: .measurement, options: [.allowBluetoothHFP, .defaultToSpeaker])
+            try audioSession.setActive(true)
+            #endif
+            let input = wakeEngine.inputNode
+            let format = input.outputFormat(forBus: 0)
+            // A 0 Hz / 0 channel format (simulator, a Bluetooth route switching)
+            // would make installTap raise an exception.
+            guard format.sampleRate > 0, format.channelCount > 0 else {
+                fail("No microphone input is available. Check microphone access and the audio route, then try again.")
+                return
+            }
+            if !wakeTapInstalled {
+                input.installTap(onBus: 0, bufferSize: 2_048, format: format) { [wakeListener] buffer, _ in
+                    wakeListener.feed(buffer)
+                }
+                wakeTapInstalled = true
+            }
+            try wakeEngine.start()
+            wakeListener.start()
+            wakeOnDevice = true
+            isAwake = false
+            state = .listening
+        } catch {
+            fail("Couldn't start listening for “Hey Marie”: \(error.localizedDescription)")
         }
     }
 
-    /// "Hey Surface" was heard on this phone. Wake the server and release the
-    /// short lead-in audio so the start of the request isn't lost.
-    private func handleLocalWake() {
-        guard handsFree, wakeOnDevice else { return }
+    private func stopWakeListening() {
         wakeListener.stop()
-        sendJSON(["type": "wake"])
-        flush(uplink.setStreaming(true))
-        if !isAwake {
-            isAwake = true
-            playWakeChime()
+        if wakeTapInstalled {
+            wakeEngine.inputNode.removeTap(onBus: 0)
+            wakeTapInstalled = false
+        }
+        wakeEngine.stop()
+        wakeOnDevice = false
+    }
+
+    /// "Hey Marie" was heard: hand the microphone to a Vapi call.
+    private func handleLocalWake() {
+        guard isActive, handsFree, wakeOnDevice, vapi == nil else { return }
+        stopWakeListening()
+        isAwake = true
+        if wakeChimeEnabled { AudioServicesPlaySystemSound(1113) }
+        beginCall(firstMessage: "Yes?")
+    }
+
+    // MARK: - Location
+
+    private func startLocationUpdates() {
+        switch locationManager.authorizationStatus {
+        case .notDetermined:
+            locationManager.requestWhenInUseAuthorization()
+        case .authorizedWhenInUse, .authorizedAlways:
+            locationManager.startUpdatingLocation()
+        default:
+            break
         }
     }
 
-    private func flush(_ chunks: [Data]) {
-        for chunk in chunks { send(chunk) }
+    private func stopLocationUpdates() {
+        locationManager.stopUpdatingLocation()
     }
+}
 
-    /// A short rising two-note chime so the rider knows the assistant is listening.
-    private func playWakeChime() {
-        guard wakeChimeEnabled else { return }
-        let rate = downlinkFormat.sampleRate
-        let frames = Int(rate * 0.24)
-        guard let buffer = AVAudioPCMBuffer(pcmFormat: downlinkFormat, frameCapacity: AVAudioFrameCount(frames)),
-              let samples = buffer.int16ChannelData?.pointee else { return }
-        buffer.frameLength = AVAudioFrameCount(frames)
-        for index in 0..<frames {
-            let time = Double(index) / rate
-            let first = time < 0.1
-            let frequency = first ? 880.0 : 1318.5
-            let local = first ? time : time - 0.1
-            let envelope = min(1, local / 0.01) * max(0, 1 - local / 0.13)
-            samples[index] = Int16(sin(2 * .pi * frequency * time) * envelope * 0.35 * 32767)
+extension VoiceAssistantSession: CLLocationManagerDelegate {
+    nonisolated public func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        Task { @MainActor in
+            if self.isActive, [.authorizedWhenInUse, .authorizedAlways].contains(manager.authorizationStatus) {
+                manager.startUpdatingLocation()
+            }
         }
-        playerNode.scheduleBuffer(buffer)
     }
 
-    private func sendJSON(_ object: [String: Any]) {
-        guard let data = try? JSONSerialization.data(withJSONObject: object),
-              let text = String(data: data, encoding: .utf8) else { return }
-        webSocketTask?.send(.string(text)) { _ in }
-    }
-
-    private func playDownlinkPCM(_ data: Data) {
-        let frameCount = AVAudioFrameCount(data.count / 2)
-        guard frameCount > 0, let buffer = AVAudioPCMBuffer(pcmFormat: downlinkFormat, frameCapacity: frameCount) else { return }
-        buffer.frameLength = frameCount
-        data.withUnsafeBytes { raw in
-            guard let source = raw.bindMemory(to: Int16.self).baseAddress,
-                  let destination = buffer.int16ChannelData?.pointee else { return }
-            destination.update(from: source, count: Int(frameCount))
+    nonisolated public func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard let location = locations.last else { return }
+        Task { @MainActor in
+            self.lastLocation = location
+            self.refreshContext()
         }
-        playerNode.scheduleBuffer(buffer)
     }
 
-    /// Converts the HUD server's HTTP base URL into the voice bridge's
-    /// WebSocket URL on the adjacent port (HTTP port + 1 by default).
-    static func voiceWebSocketURL(from serverURL: String, handsFree: Bool = false) -> URL? {
-        guard let components = URLComponents(string: serverURL), let host = components.host else { return nil }
-        let secure = components.scheme == "https"
-        var voiceComponents = URLComponents()
-        voiceComponents.scheme = secure ? "wss" : "ws"
-        voiceComponents.host = host
-        // A local server listens for voice on the next port (8787 -> 8788). A public
-        // server behind a reverse proxy sends /voice to the voice port instead.
-        if let port = components.port {
-            voiceComponents.port = port + 1
-        } else if secure {
-            voiceComponents.path = "/voice"
-        } else {
-            voiceComponents.port = 8788
-        }
-        if handsFree { voiceComponents.queryItems = [URLQueryItem(name: "hands_free", value: "1")] }
-        return voiceComponents.url
-    }
+    nonisolated public func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {}
 }
 
 // MARK: - Opening the maps app
