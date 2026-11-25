@@ -1,0 +1,47 @@
+# CodeRabbit review settings for Surface / Marie
+# https://docs.coderabbit.ai/reference/configuration
+language: en-US
+reviews:
+  profile: assertive
+  request_changes_workflow: false
+  high_level_summary: true
+  poem: false
+  auto_review:
+    enabled: true
+    drafts: false
+    base_branches:
+      - main
+  path_filters:
+    - "!target/**"
+    - "!src/web/vendor/**"
+    - "!**/Package.resolved"
+  path_instructions:
+    - path: "src/vapi.rs"
+      instructions: >-
+        Marie's Vapi integration. Check that every /vapi/tools request is
+        authenticated with the X-Vapi-Secret header (constant-time compare),
+        that the Vapi private key never reaches a client or a log, and that
+        tool errors return a result Vapi can speak instead of a 5xx.
+    - path: "src/{memory,auth,web_app}.rs"
+      instructions: >-
+        Per-rider data and sign-in. Look for cross-rider data leaks, missing
+        auth checks, unsafe concurrent writes to the JSON stores, and PII in logs.
+    - path: "src/{knowledge,rider_law,rider_aids,riding_coach,owner_manual}.rs"
+      instructions: >-
+        Marie's verified knowledge. Answers must come only from the bundled
+        sources; flag anything that could let Marie invent law or bike specs.
+        Owner's manual text is copyrighted and must stay server-side only.
+    - path: "src/knowledge/**/*.json"
+      instructions: "Check entries are well-formed and each has a source."
+    - path: "mobile/ios/**/*.swift"
+      instructions: >-
+        Native iOS app using the Vapi Swift SDK. No secrets or private keys in
+        the app; check microphone/background-audio handling and main-thread UI.
+    - path: "mobile/android/**/*.kt"
+      instructions: >-
+        Android app. No secrets in the app; check the wake-word listener and
+        foreground service lifecycle, permissions, and battery use.
+    - path: "src/web/**"
+      instructions: "Marie PWA. Check for XSS and that only the Vapi public key is used."
+chat:
+  auto_reply: true
