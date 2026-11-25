@@ -1,5 +1,5 @@
 # Make sure RUST_VERSION matches the Rust version available to you.
-ARG RUST_VERSION=1.92
+ARG RUST_VERSION=1.98
 ARG APP_NAME=cloud_surf
 
 ################################################################################
@@ -25,7 +25,9 @@ RUN --mount=type=bind,source=src,target=src \
 ################################################################################
 FROM docker.io/library/alpine:3.20 AS final
 
-RUN apk add --no-cache ca-certificates
+# su-exec lets the start script fix the data volume's ownership as root and
+# then run the server as the unprivileged appuser.
+RUN apk add --no-cache ca-certificates su-exec
 
 ARG UID=10001
 RUN adduser \
@@ -36,11 +38,16 @@ RUN adduser \
     --no-create-home \
     --uid "${UID}" \
     appuser
-USER appuser
-
 COPY --from=build /bin/server /bin/server
+COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
-ENV HUD_BIND_HOST=0.0.0.0
+# Accounts, Marie's memory and owner's manuals live on a persistent volume at
+# /data (git-ignored locally; never baked into the image).
+ENV HUD_BIND_HOST=0.0.0.0 \
+    HUD_ACCOUNTS_PATH=/data/accounts.json \
+    HUD_MEMORY_PATH=/data/rider_memory.json \
+    HUD_MANUALS_DIR=/data/manuals
 EXPOSE 8787
 
+ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
 CMD ["/bin/server", "hud-server", "8787"]

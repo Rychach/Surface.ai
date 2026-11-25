@@ -173,7 +173,7 @@ fun VoiceDemoScreen(voice: VoiceAssistantClient, onStart: () -> Unit) {
                                 when (voice.state) {
                                     VoiceAssistantState.IDLE -> "Tap the mic to start"
                                     VoiceAssistantState.CONNECTING -> "Connecting\u2026"
-                                    VoiceAssistantState.LISTENING -> if (waitingForWake) "Waiting for \u201CHey Surface\u201D" else "Listening"
+                                    VoiceAssistantState.LISTENING -> if (waitingForWake) "Waiting for \u201CHey Marie\u201D" else "Listening"
                                     VoiceAssistantState.SPEAKING -> "Speaking"
                                     VoiceAssistantState.ERROR -> "Couldn't connect"
                                 },
@@ -185,7 +185,7 @@ fun VoiceDemoScreen(voice: VoiceAssistantClient, onStart: () -> Unit) {
                                 when (voice.state) {
                                     VoiceAssistantState.IDLE -> "Then just talk, or tap any example below."
                                     VoiceAssistantState.CONNECTING -> "Opening a secure voice session."
-                                    VoiceAssistantState.LISTENING -> if (waitingForWake) "Say \u201CHey Surface\u201D, then ask or give a command." else "Ask a question or give a command."
+                                    VoiceAssistantState.LISTENING -> if (waitingForWake) "Say \u201CHey Marie\u201D, then ask or give a command." else "Ask a question or give a command."
                                     VoiceAssistantState.SPEAKING -> "Your assistant is answering."
                                     VoiceAssistantState.ERROR -> voice.statusMessage
                                 },
@@ -198,12 +198,12 @@ fun VoiceDemoScreen(voice: VoiceAssistantClient, onStart: () -> Unit) {
                                     onCheckedChange = { voice.updateHandsFree(it) },
                                     colors = SwitchDefaults.colors(checkedTrackColor = SurfaceTheme.accent)
                                 )
-                                Text("Hands-free: say \u201CHey Surface\u201D", color = SurfaceTheme.muted, fontSize = 12.sp)
+                                Text("Hands-free: say \u201CHey Marie\u201D", color = SurfaceTheme.muted, fontSize = 12.sp)
                             }
                             if (voice.handsFree) {
                                 Text(
-                                    if (voice.wakeOnDevice) "\u201CHey Surface\u201D is detected on your phone. Nothing is sent while it waits."
-                                    else "\u201CHey Surface\u201D is detected in the cloud because on-device recognition isn't available here.",
+                                    if (voice.wakeOnDevice) "\u201CHey Marie\u201D is detected on your phone. Nothing is sent while it waits."
+                                    else "\u201CHey Marie\u201D is detected in the cloud because on-device recognition isn't available here.",
                                     color = if (voice.wakeOnDevice) Color(0xFF40D17A) else Color(0xFFFFA626),
                                     fontSize = 11.sp
                                 )
@@ -388,7 +388,7 @@ fun VoiceFloatingButton(voice: VoiceAssistantClient, onStart: () -> Unit) {
         VoiceAssistantState.CONNECTING -> "Connecting\u2026"
         VoiceAssistantState.SPEAKING -> "Speaking\u2026"
         VoiceAssistantState.ERROR -> "Tap to retry"
-        VoiceAssistantState.LISTENING -> if (voice.handsFree && !voice.isAwake) "Say \u201CHey Surface\u201D" else "Listening"
+        VoiceAssistantState.LISTENING -> if (voice.handsFree && !voice.isAwake) "Say \u201CHey Marie\u201D" else "Listening"
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (caption != null) {

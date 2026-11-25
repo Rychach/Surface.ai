@@ -37,7 +37,7 @@ final class CommunityModel: ObservableObject {
     // (Settings / CloudSurfHomeView), so Community search actually follows
     // whatever HUD server the user has configured instead of being stuck
     // on a hardcoded address.
-    @AppStorage("server_url") var serverURL = "http://localhost:8787"
+    @AppStorage("server_url") var serverURL = "http://127.0.0.1:8787"
 
     func search() {
         guard let url = URL(string: serverURL + "/api/community/search") else {

@@ -78,6 +78,7 @@ fun ProfileScreen(store: RiderProfileStore) {
                     fontSize = 12.sp
                 )
             },
+            { MarieMemoryCard() },
             {
                 Button(
                     onClick = { store.save() },

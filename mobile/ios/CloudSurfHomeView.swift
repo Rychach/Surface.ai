@@ -37,7 +37,7 @@ private enum AccountMode: String, CaseIterable {
 struct CloudSurfHomeView: View {
     let onAuthenticated: () -> Void
 
-    @AppStorage("server_url") private var serverURL = "http://localhost:8787"
+    @AppStorage("server_url") private var serverURL = "http://127.0.0.1:8787"
     @State private var mode: AccountMode = .create
     @State private var name = ""
     @State private var email = ""

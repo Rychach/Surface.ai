@@ -33,7 +33,7 @@ struct CloudSurfApp: App {
 
 final class CloudSurfAppModel: ObservableObject {
     @Published var locationStatus = "Ready to ride"
-    @Published var serverURL = "http://localhost:8787"
+    @Published var serverURL = "http://127.0.0.1:8787"
     @Published var navigationProvider: NavigationProvider
     @Published var speedUnit = "km/h"
     @Published var cameraAlertsEnabled = true
@@ -44,7 +44,7 @@ final class CloudSurfAppModel: ObservableObject {
     private let audio = HelmetAudioPlayer()
     private var locationService: CloudSurfLocationService?
 
-    init() { serverURL = UserDefaults.standard.string(forKey: "server_url") ?? "http://localhost:8787"; navigationProvider = NavigationProvider(rawValue: UserDefaults.standard.string(forKey: "navigation_provider") ?? "apple_maps") ?? .appleMaps; speedUnit = UserDefaults.standard.string(forKey: "speed_unit") ?? "km/h"; cameraAlertsEnabled = UserDefaults.standard.object(forKey: "camera_alerts") as? Bool ?? true; overspeedAlertsEnabled = UserDefaults.standard.object(forKey: "overspeed_alerts") as? Bool ?? true }
+    init() { serverURL = UserDefaults.standard.string(forKey: "server_url") ?? "http://127.0.0.1:8787"; navigationProvider = NavigationProvider(rawValue: UserDefaults.standard.string(forKey: "navigation_provider") ?? "apple_maps") ?? .appleMaps; speedUnit = UserDefaults.standard.string(forKey: "speed_unit") ?? "km/h"; cameraAlertsEnabled = UserDefaults.standard.object(forKey: "camera_alerts") as? Bool ?? true; overspeedAlertsEnabled = UserDefaults.standard.object(forKey: "overspeed_alerts") as? Bool ?? true }
     func saveSettings() { UserDefaults.standard.set(serverURL, forKey: "server_url"); UserDefaults.standard.set(navigationProvider.rawValue, forKey: "navigation_provider"); UserDefaults.standard.set(speedUnit, forKey: "speed_unit"); UserDefaults.standard.set(cameraAlertsEnabled, forKey: "camera_alerts"); UserDefaults.standard.set(overspeedAlertsEnabled, forKey: "overspeed_alerts") }
     func start() { guard let url = URL(string: serverURL), url.scheme != nil else { locationStatus = "Enter a valid server URL"; return }; saveSettings(); locationService = CloudSurfLocationService(serverURL: url, coyote: coyote, onTelemetry: { telemetry in Task { @MainActor in CloudSurfAssistantState.shared.updateLiveTelemetry(speedKmh: telemetry.gps.speedKmh, speedLimitKmh: telemetry.road.speedLimitKmh, surface: telemetry.surfaceObservation?.material, camera: telemetry.coyote?.kind); self.isServerReachable = true } }); locationService?.updateNavigationProvider(navigationProvider); locationService?.start(); isRunning = true; locationStatus = "Connected · \(navigationProvider.label)" }
     func stop() { locationService?.stop(); audio.stop(); isRunning = false; locationStatus = "Ready to ride" }
@@ -93,7 +93,7 @@ struct ContentView: View {
             Image(systemName: voiceAssistantIcon)
                 .foregroundStyle(voiceAssistantColor)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Talk to Surface").font(.subheadline.weight(.semibold))
+                Text("Talk to Marie").font(.subheadline.weight(.semibold))
                 Text(voiceAssistantStatusText).font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
@@ -201,7 +201,7 @@ struct ContentView: View {
         case .idle: return "Tap to start a live conversation through your Bluetooth headset."
         case .connecting: return "Connecting…"
         case .listening: return "Listening—speak into your helmet mic."
-        case .speaking: return "Surface is speaking."
+        case .speaking: return "Marie is speaking."
         case .error(let message): return message
         }
     }
@@ -226,7 +226,7 @@ struct ContentView: View {
     private var lastRide: some View { VStack(alignment: .leading, spacing: 14) { Text("Last Ride").font(.title3); HStack { Text("Distance").foregroundStyle(.secondary); Spacer(); Text("37.2 miles").font(.title3.bold()); Text("01:15h").font(.caption).foregroundStyle(.secondary) } }.padding(18).frame(maxWidth: .infinity, alignment: .leading).background(surface).clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous)) }
     private var metricGrid: some View { HStack(spacing: 10) { MetricCard(title: "Lean Angle", value: "13° right", icon: "triangle.fill", color: red); MetricCard(title: "Power", value: "143 hp", icon: "engine.combustion", color: .white); MetricCard(title: "Acceleration", value: "0.33 g", icon: "gauge.with.dots.needle.67percent", color: .white) } }
     private var safetyCard: some View { HStack { Image(systemName: "shield.checkered").foregroundStyle(.green); VStack(alignment: .leading) { Text("Safety rating"); Text("\(history.currentRating) / 10").font(.headline) }; Spacer(); Button { model.playAlertAudio() } label: { Image(systemName: "play.fill").padding(10).background(red).clipShape(Circle()) } }.padding(16).background(surface).clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous)) }
-    private var profileView: some View { NavigationStack { List { Section("Profile") { NavigationLink { RiderProfileView() } label: { Label("Rider profile", systemImage: "person.crop.circle") }; NavigationLink { GarageView() } label: { Label("Enter my garage", systemImage: "shippingbox.fill") }; NavigationLink { MaintenanceView() } label: { Label("Maintenance", systemImage: "wrench.and.screwdriver.fill") }; Text("Navigation: \(model.navigationProvider.label)"); Text("Safety rating: \(history.currentRating) / 10") }; Section("Garage") { NavigationLink("My Garage") { GarageView() } }; Section("Safety") { NavigationLink { RiderSafetyDemoView() } label: { Label("Rider safety demo", systemImage: "shield.lefthalf.filled") } }; Section("Activity") { NavigationLink("Ride history") { RideHistoryView(history: history) }; NavigationLink("Safety details") { SafetyView(history: history) } }; Section { Button("Settings") { showingSettings = true } } }.navigationTitle("Profile") } }
+    private var profileView: some View { NavigationStack { List { Section("Profile") { NavigationLink { RiderProfileView() } label: { Label("Rider profile", systemImage: "person.crop.circle") }; NavigationLink { MarieMemoryView() } label: { Label("What Marie knows", systemImage: "brain.head.profile") }; NavigationLink { GarageView() } label: { Label("Enter my garage", systemImage: "shippingbox.fill") }; NavigationLink { MaintenanceView() } label: { Label("Maintenance", systemImage: "wrench.and.screwdriver.fill") }; Text("Navigation: \(model.navigationProvider.label)"); Text("Safety rating: \(history.currentRating) / 10") }; Section("Garage") { NavigationLink("My Garage") { GarageView() } }; Section("Safety") { NavigationLink { RiderSafetyDemoView() } label: { Label("Rider safety demo", systemImage: "shield.lefthalf.filled") } }; Section("Activity") { NavigationLink("Ride history") { RideHistoryView(history: history) }; NavigationLink("Safety details") { SafetyView(history: history) } }; Section { Button("Settings") { showingSettings = true } } }.navigationTitle("Profile") } }
     private func topBar(_ title: String, action: @escaping () -> Void) -> some View { HStack { Text(title).font(.system(size: 34, weight: .bold, design: .rounded)); Spacer(); Button(action: action) { Image(systemName: "slider.horizontal.3").font(.headline) }.surfaceIconButton() } }
     private var bottomBar: some View { HStack { BottomItem(title: "Home", icon: "house.fill", selected: false, color: red) { signOut() }; Spacer(); BottomItem(title: "Discover", icon: "binoculars.fill", selected: tab == 0, color: red) { tab = 0 }; Spacer(); BottomItem(title: "Ride", icon: "motorcycle.fill", selected: tab == 1, color: red) { tab = 1 }; Spacer(); BottomItem(title: "Garage", icon: "shippingbox.fill", selected: tab == 3, color: red) { tab = 3 }; Spacer(); BottomItem(title: "Voice", icon: "waveform", selected: tab == 4, color: red) { tab = 4 }; Spacer(); BottomItem(title: "Profile", icon: "person.fill", selected: tab == 2, color: red) { tab = 2 } }.padding(.horizontal, 18).padding(.top, 10).padding(.bottom, 12).background(SurfaceTheme.panel.opacity(0.98)) }
     private func signOut() {

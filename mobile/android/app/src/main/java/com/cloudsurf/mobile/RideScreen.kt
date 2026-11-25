@@ -134,7 +134,7 @@ fun RideScreen(
                 SurfaceCard {
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Talk to Surface", color = Color.White, fontWeight = FontWeight.SemiBold)
+                            Text("Talk to Marie", color = Color.White, fontWeight = FontWeight.SemiBold)
                             Text(voiceAssistant.statusMessage, color = SurfaceTheme.muted, fontSize = 12.sp)
                         }
                         Button(

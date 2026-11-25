@@ -282,8 +282,103 @@ fn strip_tags(fragment: &str) -> String {
 // Tools
 // ---------------------------------------------------------------------------
 
-/// Open a public web page and return its readable text.
+// ---------------------------------------------------------------------------
+// Short-lived result cache.
+//
+// The lookups below go to outside services and take hundreds of milliseconds
+// to seconds each, while a rider often asks the same thing twice in a ride
+// ("what's the weather", "where am I"). Successful results are kept for a few
+// minutes so a repeat answer is immediate. Errors are never cached.
+
+struct CachedValue {
+    stored: std::time::Instant,
+    ttl: Duration,
+    value: Value,
+}
+
+const CACHE_CAPACITY: usize = 500;
+static RESULT_CACHE: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, CachedValue>>> =
+    std::sync::LazyLock::new(Default::default);
+
+fn cache_get(key: &str) -> Option<Value> {
+    let cache = RESULT_CACHE.lock().ok()?;
+    let entry = cache.get(key)?;
+    (entry.stored.elapsed() < entry.ttl).then(|| entry.value.clone())
+}
+
+fn cache_put(key: String, ttl: Duration, value: &Value) {
+    if value.get("error").is_some() || value.is_null() {
+        return;
+    }
+    let Ok(mut cache) = RESULT_CACHE.lock() else { return };
+    if cache.len() >= CACHE_CAPACITY {
+        cache.retain(|_, entry| entry.stored.elapsed() < entry.ttl);
+        if cache.len() >= CACHE_CAPACITY {
+            // Still full of live entries: drop the oldest one.
+            if let Some(oldest) = cache.iter().min_by_key(|(_, entry)| entry.stored).map(|(key, _)| key.clone()) {
+                cache.remove(&oldest);
+            }
+        }
+    }
+    cache.insert(key, CachedValue { stored: std::time::Instant::now(), ttl, value: value.clone() });
+}
+
+/// Search the web (cached for 5 minutes per query).
+pub async fn web_search(query: &str) -> Value {
+    let key = format!("search:{}", query.trim().to_lowercase());
+    if let Some(hit) = cache_get(&key) {
+        return hit;
+    }
+    let value = web_search_uncached(query).await;
+    if value.get("status").and_then(Value::as_str) != Some("no_results") {
+        cache_put(key, Duration::from_secs(5 * 60), &value);
+    }
+    value
+}
+
+/// Open a public web page and return its readable text (cached for 10 minutes per URL).
 pub async fn read_webpage(raw_url: &str) -> Value {
+    let key = format!("page:{}", raw_url.trim());
+    if let Some(hit) = cache_get(&key) {
+        return hit;
+    }
+    let value = read_webpage_uncached(raw_url).await;
+    cache_put(key, Duration::from_secs(10 * 60), &value);
+    value
+}
+
+/// Weather for a place or the rider's location (cached for 10 minutes; the
+/// rider's position is rounded to about 1 km so nearby asks share a result).
+pub async fn get_weather(place: Option<&str>, here: Option<(f64, f64)>) -> Value {
+    let key = match place.map(str::trim).filter(|p| !p.is_empty()) {
+        Some(place) => format!("weather:place:{}", place.to_lowercase()),
+        None => match here {
+            Some((lat, lon)) => format!("weather:here:{lat:.2},{lon:.2}"),
+            None => return get_weather_uncached(place, here).await,
+        },
+    };
+    if let Some(hit) = cache_get(&key) {
+        return hit;
+    }
+    let value = get_weather_uncached(place, here).await;
+    cache_put(key, Duration::from_secs(10 * 60), &value);
+    value
+}
+
+/// Name the street or neighbourhood for a GPS point (cached for 30 minutes,
+/// keyed to about 10 m).
+pub async fn reverse_geocode(latitude: f64, longitude: f64) -> Option<String> {
+    let key = format!("reverse:{latitude:.4},{longitude:.4}");
+    if let Some(Value::String(hit)) = cache_get(&key) {
+        return Some(hit);
+    }
+    let name = reverse_geocode_uncached(latitude, longitude).await?;
+    cache_put(key, Duration::from_secs(30 * 60), &Value::String(name.clone()));
+    Some(name)
+}
+
+/// Open a public web page and return its readable text.
+async fn read_webpage_uncached(raw_url: &str) -> Value {
     match fetch(raw_url, "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.1").await {
         Err(error) => json!({"error": error}),
         Ok(page) => {
@@ -394,7 +489,7 @@ async fn wikipedia(query: &str) -> Result<Vec<SearchHit>, String> {
 }
 
 /// Search the web. Falls back to Wikipedia if the main search is unavailable.
-pub async fn web_search(query: &str) -> Value {
+async fn web_search_uncached(query: &str) -> Value {
     let query = query.trim();
     if query.is_empty() || query.chars().count() > 300 {
         return json!({"error": "Give a search of up to 300 characters."});
@@ -411,7 +506,7 @@ pub async fn web_search(query: &str) -> Value {
 
 /// Weather for a named place anywhere in the world, or for the rider's own
 /// location when no place is given.
-pub async fn get_weather(place: Option<&str>, here: Option<(f64, f64)>) -> Value {
+async fn get_weather_uncached(place: Option<&str>, here: Option<(f64, f64)>) -> Value {
     let (name, latitude, longitude) = match place.map(str::trim).filter(|p| !p.is_empty()) {
         Some(place) => match geocode(place).await {
             Ok(found) => found,
@@ -433,7 +528,7 @@ pub async fn get_weather(place: Option<&str>, here: Option<(f64, f64)>) -> Value
 }
 
 /// Name the street or neighbourhood for a GPS point (OpenStreetMap Nominatim).
-pub async fn reverse_geocode(latitude: f64, longitude: f64) -> Option<String> {
+async fn reverse_geocode_uncached(latitude: f64, longitude: f64) -> Option<String> {
     let url = format!("https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat={latitude:.5}&lon={longitude:.5}&zoom=17");
     let page = fetch(&url, "application/json").await.ok()?;
     let value: Value = serde_json::from_slice(&page.body).ok()?;
@@ -544,6 +639,16 @@ pub fn summarize_forecast(place: &str, forecast: &Value) -> Value {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn result_cache_returns_fresh_hits_and_skips_errors() {
+        cache_put("test:ok".into(), Duration::from_secs(60), &json!({"status": "ok"}));
+        assert_eq!(cache_get("test:ok"), Some(json!({"status": "ok"})));
+        cache_put("test:err".into(), Duration::from_secs(60), &json!({"error": "down"}));
+        assert_eq!(cache_get("test:err"), None);
+        cache_put("test:old".into(), Duration::from_millis(0), &json!({"status": "ok"}));
+        assert_eq!(cache_get("test:old"), None);
+    }
+
     use super::*;
 
     #[test]

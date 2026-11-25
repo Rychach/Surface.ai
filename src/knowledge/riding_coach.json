@@ -1,0 +1,1082 @@
+{
+  "notes": "Riding technique coaching for California riders: lane splitting (UC Berkeley SafeTREC 2015, CHP, DMV), machine control (MSF Motorcycle Operator Manual, Cycle World, owner's manuals) and traffic strategy (NHTSA 2023 data, FHWA Motorcycle Crash Causation Study, DMV handbook). CHP's 2013 lane-splitting guidelines were withdrawn in 2014 and are marked medium confidence.",
+  "entries": [
+    {
+      "category": "lane_splitting",
+      "topic": "Is lane splitting safe: what the study found",
+      "keywords": [
+        "is lane splitting safe",
+        "is splitting safe",
+        "what does the study say",
+        "berkeley study"
+      ],
+      "coaching": "In Berkeley's study of nearly 6,000 California crashes, riders who were splitting when they crashed were hurt less often than those who weren't. That's about injury severity, not whether splitting makes a crash more likely, so keep the conditions tight.",
+      "caution": "The study can't say whether splitting raises the chance of a crash.",
+      "quote": "Lane-splitting riders were less likely to suffer head injury (9% vs 17%), torso injury (19% vs 29%), extremity injury (60% vs 66%), and fatal injury (1.2% vs 3.0%).",
+      "source_url": "https://www.ots.ca.gov/wp-content/uploads/sites/67/2019/06/Motorcycle-Lane-Splitting-and-Safety-2015.pdf",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "lane_splitting",
+      "topic": "Split no more than 15 mph faster than traffic",
+      "keywords": [
+        "how fast should i split",
+        "speed difference",
+        "speed differential",
+        "how much faster",
+        "split speed"
+      ],
+      "coaching": "Keep within about 10 to 15 miles an hour of the cars you're passing. Your speed gap was the strongest predictor of injury in the study, and risk climbed above 15. If you want to go faster than that, it isn't a splitting situation.",
+      "caution": "Never go above the posted speed limit, whatever traffic is doing.",
+      "quote": "Speed differentials of up to 15 MPH were not associated with changes in injury occurrence; above that point, increases in speed differential were associated with increases in the likelihood of injury of each type.",
+      "source_url": "https://www.ots.ca.gov/wp-content/uploads/sites/67/2019/06/Motorcycle-Lane-Splitting-and-Safety-2015.pdf",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "lane_splitting",
+      "topic": "Stop splitting when traffic tops 50 mph",
+      "keywords": [
+        "traffic moving fast",
+        "split at 55",
+        "when to stop splitting",
+        "traffic is flowing",
+        "fast traffic"
+      ],
+      "coaching": "Once traffic is moving above about 50, stop splitting and take a lane. Head injuries went up sharply above 50 mph traffic in the study, and splitting saves the least time when traffic is already moving.",
+      "caution": "Higher overall speed raises the danger even with a small speed gap.",
+      "quote": "Lane-splitting appears to be a relatively safe motorcycle riding strategy if done in traffic moving at 50 MPH or less and if motorcyclists do not exceed the speed of other vehicles by more than 15 MPH.",
+      "source_url": "https://www.ots.ca.gov/wp-content/uploads/sites/67/2019/06/Motorcycle-Lane-Splitting-and-Safety-2015.pdf",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "lane_splitting",
+      "topic": "A conservative rule of thumb: 10 over, slow traffic",
+      "keywords": [
+        "rule of thumb",
+        "safe splitting speed",
+        "beginner splitting",
+        "10 mph over",
+        "30 mph"
+      ],
+      "coaching": "For extra margin, use the CHP's old rule: no more than 10 faster than traffic, mostly when traffic is under 30. At 20 mph you cover 30 to 60 feet before you even start to react.",
+      "caution": "These numbers come from CHP guidelines that were withdrawn in 2014; the evidence-based limits are 15 over and 50 mph traffic.",
+      "quote": "At just 20 mph, in the 1 or 2 seconds it takes a rider to identify a hazard, that rider will travel approximately 30 to 60 feet before even starting to take evasive action.",
+      "source_url": "https://americanmotorcyclist.com/wp-content/uploads/2024/05/CHP-lane-splitting-guidelines-California.pdf",
+      "confidence": "medium",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "lane_splitting",
+      "topic": "Split between the far-left lanes",
+      "keywords": [
+        "which lanes",
+        "which lane to split",
+        "number one and two",
+        "far left lane",
+        "right lanes"
+      ],
+      "coaching": "Stick to the gap between the two far-left lanes. Drivers there expect motorcycles, and you stay away from on-ramp and exit traffic on the right.",
+      "caution": "",
+      "quote": "It is typically safer to split between the far left lanes than between the other lanes of traffic.",
+      "source_url": "https://www.chp.ca.gov/Programs-Services/Programs/California-Motorcyclist-Safety",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "lane_splitting",
+      "topic": "Don't split next to trucks, buses or RVs",
+      "keywords": [
+        "semi",
+        "big rig",
+        "truck",
+        "bus",
+        "rv",
+        "motorhome",
+        "large vehicle"
+      ],
+      "coaching": "Don't split next to trucks, buses or motorhomes; hold back or pass them another way. They're wide, have big blind spots, and leave less room to get out.",
+      "caution": "",
+      "quote": "Avoid lane splitting next to large vehicles (big rigs, buses, motorhomes, etc.).",
+      "source_url": "https://www.chp.ca.gov/Programs-Services/Programs/California-Motorcyclist-Safety",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "lane_splitting",
+      "topic": "Keep moving, don't linger between cars",
+      "keywords": [
+        "stuck between cars",
+        "sitting next to a car",
+        "blind spot while splitting",
+        "lingering"
+      ],
+      "coaching": "Keep moving through the gap rather than sitting beside a car. If you have to stop, stop where the driver can see you in their mirror, not level with their rear door.",
+      "caution": "",
+      "quote": "Avoid remaining in the blind spots of other vehicles or lingering between vehicles.",
+      "source_url": "https://www.chp.ca.gov/Programs-Services/Programs/California-Motorcyclist-Safety",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "lane_splitting",
+      "topic": "Be seen: bright gear and high beam",
+      "keywords": [
+        "high beam",
+        "can they see me",
+        "hi-viz",
+        "bright gear",
+        "be visible splitting"
+      ],
+      "coaching": "Wear bright or reflective gear and run your high beam in daylight while splitting, so drivers ahead notice you in their mirrors. Use low beam in fog.",
+      "caution": "",
+      "quote": "Help drivers see you by wearing brightly colored/reflective protective gear and using high beams during daylight.",
+      "source_url": "https://www.chp.ca.gov/Programs-Services/Programs/California-Motorcyclist-Safety",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "lane_splitting",
+      "topic": "If you can't fit, don't split",
+      "keywords": [
+        "tight gap",
+        "narrow gap",
+        "wide bags",
+        "panniers",
+        "mirrors clearance",
+        "narrow lanes"
+      ],
+      "coaching": "Know how wide your bars, mirrors and bags are. If the gap won't take them with room to spare, wait in line.",
+      "caution": "",
+      "quote": "Know the limitations of your motorcycle --- wide bars, fairing and bags require more space between vehicles. If you can't fit, don't split.",
+      "source_url": "https://americanmotorcyclist.com/wp-content/uploads/2024/05/CHP-lane-splitting-guidelines-California.pdf",
+      "confidence": "medium",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "lane_splitting",
+      "topic": "Road surface, rain and darkness",
+      "keywords": [
+        "raining",
+        "rain splitting",
+        "night splitting",
+        "botts dots",
+        "seams",
+        "paint lines"
+      ],
+      "coaching": "Don't split in rain, on grit, over slick paint or raised lane markers, or when you can't see well. Your grip drops, and so does the drivers' chance of seeing you.",
+      "caution": "",
+      "quote": "Poor visibility, due to darkness or weather conditions, makes it difficult for riders to see road hazards and makes it more difficult for drivers to see you.",
+      "source_url": "https://americanmotorcyclist.com/wp-content/uploads/2024/05/CHP-lane-splitting-guidelines-California.pdf",
+      "confidence": "medium",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "lane_splitting",
+      "topic": "Watch for lane changes and gaps opening",
+      "keywords": [
+        "car changing lanes",
+        "gap opening",
+        "car moving over",
+        "car cut into me",
+        "lane change while splitting"
+      ],
+      "coaching": "A gap opening beside a car is a warning: that driver may jump into it without signalling. Ease off and be ready. Drivers changing lanes into you is the main known risk while splitting.",
+      "caution": "",
+      "quote": "Anecdotal evidence suggests that the primary risk while lane-splitting is the lane-changing of other vehicles. Other drivers often initiate lane changes without first checking for lane-splitting motorcycles.",
+      "source_url": "https://www.ots.ca.gov/wp-content/uploads/sites/67/2019/06/Motorcycle-Lane-Splitting-and-Safety-2015.pdf",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "lane_splitting",
+      "topic": "Doors, hands and sudden turns",
+      "keywords": [
+        "car door",
+        "door opening",
+        "someone getting out",
+        "hand out the window"
+      ],
+      "coaching": "In stopped traffic, watch for doors, hands out of windows and cars turning suddenly. Slow down beside cars with people moving inside.",
+      "caution": "",
+      "quote": "A vehicle could turn suddenly or change lanes, a door could open, or a hand could come out a window.",
+      "source_url": "https://dmv.ca.gov/portal/uploads/2021/03/DL-665-R4-2021.pdf",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "lane_splitting",
+      "topic": "Gaps closing ahead: don't rear-end the car in front",
+      "keywords": [
+        "car stopped in front",
+        "braking while splitting",
+        "gap closing",
+        "rear end"
+      ],
+      "coaching": "Splitting riders were more than twice as likely to rear-end a vehicle. Keep a small speed gap and look far enough ahead to stop if the gap closes.",
+      "caution": "",
+      "quote": "LSM were, on the other hand, more likely to rear-end another vehicle than other riders (38% vs 16%).",
+      "source_url": "https://www.ots.ca.gov/wp-content/uploads/sites/67/2019/06/Motorcycle-Lane-Splitting-and-Safety-2015.pdf",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "lane_splitting",
+      "topic": "Exits, on-ramps and merges",
+      "keywords": [
+        "exit coming up",
+        "on-ramp",
+        "merge",
+        "off ramp"
+      ],
+      "coaching": "Stop splitting before exits and on-ramps, where drivers dart across lanes. Take a lane until you're past.",
+      "caution": "",
+      "quote": "Avoid splitting in lanes near freeway on-ramps and exits.",
+      "source_url": "https://americanmotorcyclist.com/wp-content/uploads/2024/05/CHP-lane-splitting-guidelines-California.pdf",
+      "confidence": "medium",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "lane_splitting",
+      "topic": "Carpool lane instead of splitting",
+      "keywords": [
+        "carpool lane",
+        "hov",
+        "diamond lane",
+        "another bike splitting"
+      ],
+      "coaching": "If the carpool lane is moving freely, using it can be smarter than splitting; watch its entry and exit points and don't cross the double lines. Don't split right beside another rider who's splitting nearby.",
+      "caution": "",
+      "quote": "Use the carpool lane (if present) instead of splitting lanes, if the traffic in the carpool lane is flowing freely",
+      "source_url": "https://www.mic.org/downloads/Lane-Splitting-5-16-24.pdf",
+      "confidence": "medium",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "lane_splitting",
+      "topic": "When not to split",
+      "keywords": [
+        "should i split here",
+        "split in a curve",
+        "toll booth",
+        "can't see ahead",
+        "tired"
+      ],
+      "coaching": "Splitting pays off in stopped or slow traffic, not flowing traffic. Skip it in curves, at toll booths, between wide vehicles, when you can't see a way out, or when you're tired.",
+      "caution": "",
+      "quote": "You should NOT lane split: … If you cannot clearly see a way out of the space you're going into … Around or through curves … If you are not fully alert.",
+      "source_url": "https://americanmotorcyclist.com/wp-content/uploads/2024/05/CHP-lane-splitting-guidelines-California.pdf",
+      "confidence": "medium",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "lane_splitting",
+      "topic": "Smooth, steady pace: no weaving",
+      "keywords": [
+        "split smoothly",
+        "weaving",
+        "flow",
+        "efficient splitting",
+        "fast through traffic",
+        "get through traffic quicker"
+      ],
+      "coaching": "Efficient splitting is steady, not darting: hold a line in the middle of the gap at a modest constant speed, and keep fingers over the front brake and the horn handy. Being predictable keeps drivers calm and your speed gap small.",
+      "caution": "Darting in and out costs more risk than the seconds it saves.",
+      "quote": "Riders should not weave back and forth between lanes or ride on top of the line.",
+      "source_url": "https://americanmotorcyclist.com/wp-content/uploads/2024/05/CHP-lane-splitting-guidelines-California.pdf",
+      "confidence": "medium",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "lane_splitting",
+      "topic": "Lane splitting and the law",
+      "keywords": [
+        "is splitting legal",
+        "speed limit for splitting",
+        "ticket for splitting",
+        "shoulder riding"
+      ],
+      "coaching": "Splitting is legal and defined in the Vehicle Code, but there's no special speed allowance: the basic speed law, reckless driving law and posted limits still apply. Riding the shoulder is illegal and isn't splitting.",
+      "caution": "",
+      "quote": "Riding on the shoulder is illegal; it is not considered lane splitting.",
+      "source_url": "https://www.chp.ca.gov/Programs-Services/Programs/California-Motorcyclist-Safety",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "lane_splitting",
+      "topic": "Splitting is for experienced riders",
+      "keywords": [
+        "new rider",
+        "should i start splitting",
+        "learning to split"
+      ],
+      "coaching": "Splitting isn't for new riders. Build your skills in normal traffic first, then start in stopped or crawling traffic only.",
+      "caution": "",
+      "quote": "It should not be performed by inexperienced riders.",
+      "source_url": "https://www.chp.ca.gov/Programs-Services/Programs/California-Motorcyclist-Safety",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "lane_splitting",
+      "topic": "Filtering to the front at a red light",
+      "keywords": [
+        "red light",
+        "filter to the front",
+        "filtering",
+        "where do i stop at a light"
+      ],
+      "coaching": "At a red light, move up slowly between stopped cars and stop behind the stop line, never in the crosswalk. Watch for pedestrians crossing between cars, and move off steadily when it turns green.",
+      "caution": "",
+      "quote": "'lane splitting', also known as lane sharing, filtering, or white-lining refers to ... moving between lanes to the front of traffic stopped at a traffic light.",
+      "source_url": "https://www.dmv.ca.gov/portal/file/motorcycle-driver-handbook-pdf/",
+      "confidence": "medium",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "lane_splitting",
+      "topic": "What drivers are told about splitting",
+      "keywords": [
+        "car blocked me",
+        "driver moved over",
+        "angry driver",
+        "driver won't let me through"
+      ],
+      "coaching": "California drivers are told splitting is legal, that blocking a rider on purpose is illegal, and that the far-left lane should move over to make room. Many don't know it, so never argue; make space and carry on.",
+      "caution": "",
+      "quote": "Intentionally blocking or impeding a motorcyclist in a way that could cause harm to the rider is illegal.",
+      "source_url": "https://www.chp.ca.gov/Programs-Services/Programs/California-Motorcyclist-Safety",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "lane_splitting",
+      "topic": "How fast other riders split: the line to hold",
+      "keywords": [
+        "everyone splits fast",
+        "split at 70",
+        "how fast do others split"
+      ],
+      "coaching": "Plenty of riders split too fast; one in seven in the study was 25 or more over traffic. The evidence-based line is traffic at 50 or below, no more than 15 over, and never above the speed limit.",
+      "caution": "",
+      "quote": "14% had a speed differential of 25 MPH or greater, and 3% … 40 MPH or greater.",
+      "source_url": "https://www.ots.ca.gov/wp-content/uploads/sites/67/2019/06/Motorcycle-Lane-Splitting-and-Safety-2015.pdf",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "machine_control",
+      "topic": "Rev matching: what and why",
+      "keywords": [
+        "rev match",
+        "rev matching",
+        "blip",
+        "blipping",
+        "throttle blip",
+        "smooth downshift",
+        "jerky downshift"
+      ],
+      "coaching": "When you downshift, the engine must spin faster for the lower gear. A quick blip of throttle brings the revs up to match road speed, so the clutch takes up smoothly instead of yanking the rear tire, which keeps the bike settled as you set up for a turn or stop.",
+      "caution": "An unmatched downshift with a fast clutch release can skid the rear tire.",
+      "quote": "Throttle blipping helps you to match the engine RPM with the road speed during the downshift.",
+      "source_url": "https://www.ridinginthezone.com/get-your-shift-together/",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "machine_control",
+      "topic": "The basic downshift",
+      "keywords": [
+        "how do i downshift",
+        "shift down",
+        "downshifting",
+        "clutch downshift"
+      ],
+      "coaching": "Roll off and squeeze the clutch, press the lever down, then ease the clutch out while rolling on a touch of throttle. That small roll-on brings the engine up to speed and smooths the downshift.",
+      "caution": "Popping the clutch out lurches the bike and can skid the rear.",
+      "quote": "Rolling on the throttle slightly while smoothly easing out the clutch lever can help the engine come up to speed more quickly and make the downshift smoother.",
+      "source_url": "https://media.ark.org/dps/mom_v16_color_hi_res.pdf",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "machine_control",
+      "topic": "Downshifting while braking",
+      "keywords": [
+        "blip while braking",
+        "brake and downshift",
+        "downshift into a corner",
+        "heel and toe"
+      ],
+      "coaching": "Keep steady brake pressure throughout: clutch in, click down, a short measured blip, clutch out, and keep braking to your entry speed. Brake with two fingers and blip with the rest of your hand so your braking doesn't change. Practise the sequence engine-off first.",
+      "caution": "Clicking down before the bike has slowed enough can skid the rear.",
+      "quote": "5) Blip the throttle (open then closed) with a short but measured twist of the throttle.",
+      "source_url": "https://www.cycleworld.com/2013/10/18/motorcycle-riding-skills-how-to-downshift-like-a-pro",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "machine_control",
+      "topic": "Why the rear wheel hops on downshifts",
+      "keywords": [
+        "rear hop",
+        "rear wheel chatter",
+        "wheel hop",
+        "back end stepping out",
+        "rear sliding on downshift"
+      ],
+      "coaching": "Under hard braking the rear tire goes light, and each downshift adds a spike of engine braking to it; that's what makes it hop or slide. A smooth clutch release or a blip removes the spike.",
+      "caution": "Hard braking plus quick downshifts is the riskiest combination.",
+      "quote": "without adequate load on the rear wheel, engine braking causes it to hop or slide.",
+      "source_url": "https://magazine.cycleworld.com/article/2003/10/1/clutch-players",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "machine_control",
+      "topic": "Slipper clutch",
+      "keywords": [
+        "slipper clutch",
+        "slip assist",
+        "do i need to blip"
+      ],
+      "coaching": "A slipper clutch slips a little when the rear wheel tries to drive the engine, taking the edge off a rushed downshift. Treat it as a safety net; smooth clutch and throttle work is still the goal.",
+      "caution": "It doesn't make downshifting at too high a speed safe.",
+      "quote": "A slipper clutch can help solve the problems caused by sloppy or rapid downshifts.",
+      "source_url": "https://motorcyclistonline.com/motorcycle-shifting-tips",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "machine_control",
+      "topic": "Quickshifter and auto-blipper downshifts",
+      "keywords": [
+        "quickshifter downshift",
+        "auto blipper",
+        "clutchless downshift",
+        "shift assist"
+      ],
+      "coaching": "With an auto-blipper, close the throttle and press the lever; the bike blips for you, so don't add your own. You still choose when to shift, and each bike has minimum speed and rpm conditions, so use the clutch outside them and for neutral.",
+      "caution": "Check your bike's owner's manual for its exact conditions.",
+      "quote": "The quick shifter allows for clutch lever-less, electronically-assisted shifting.",
+      "source_url": "https://www.manualslib.com/manual/2904464/Yamaha-Xsr900.html?page=23",
+      "confidence": "medium",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "machine_control",
+      "topic": "Don't downshift too fast or too many gears",
+      "keywords": [
+        "over rev",
+        "money shift",
+        "downshift too early",
+        "skipping gears",
+        "drop two gears"
+      ],
+      "coaching": "Slow down first, then go down one gear at a time. If the bike is still too fast for the lower gear, use the brakes before you click down.",
+      "caution": "Dropping gears at speed can over-rev the engine and lock the rear.",
+      "quote": "Downshifting to a lower gear at high speed causes engine rpm to increase excessively, potentially damaging the engine and it may also cause the rear wheel to skid",
+      "source_url": "https://www.cyclechaos.com/images/3/3d/2014_Kawasaki_Ninja_ZX-6R_ABS_owners_manual.pdf",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "machine_control",
+      "topic": "Engine braking",
+      "keywords": [
+        "engine braking",
+        "engine brake",
+        "roll off to slow",
+        "slow without brakes",
+        "slowing in traffic"
+      ],
+      "coaching": "Closing the throttle in gear lets the engine slow you, and downshifting strengthens it. Go down one gear at a time and ease the clutch out through the friction zone so the slowing stays gradual and the bike stays settled.",
+      "caution": "An abrupt clutch release causes the lurch and rear skid engine braking is meant to avoid.",
+      "quote": "To use engine braking, shift down one gear at a time and ease out the clutch lever through the friction zone between each downshift.",
+      "source_url": "https://media.ark.org/dps/mom_v16_color_hi_res.pdf",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "machine_control",
+      "topic": "Engine braking on descents",
+      "keywords": [
+        "downhill",
+        "long descent",
+        "brakes fading",
+        "mountain road",
+        "save my brakes"
+      ],
+      "coaching": "On long downhills, a lower gear lets the engine hold your speed so the brakes stay cool. Keep the brakes for real slowing.",
+      "caution": "Engine braking is an auxiliary brake; don't rely on it alone.",
+      "quote": "help control vehicle speed by closing the throttle so that the engine can act as an auxiliary brake. Use the front and rear brakes for primary braking.",
+      "source_url": "https://www.cyclechaos.com/images/3/3d/2014_Kawasaki_Ninja_ZX-6R_ABS_owners_manual.pdf",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "machine_control",
+      "topic": "Engine braking doesn't light your brake light",
+      "keywords": [
+        "brake light",
+        "tailgater behind",
+        "car behind me",
+        "slowing on engine braking"
+      ],
+      "coaching": "Slowing on engine braking gives the driver behind no brake light. Tap a brake lever to flash it before you slow, especially with someone close behind.",
+      "caution": "Slowing silently in front of a tailgater invites a rear-end crash.",
+      "quote": "when slowing under engine braking, the motorcycle brake light will not be illuminated… A light touch on either brake control will flash your brake lights",
+      "source_url": "https://www.harley-davidson.com/us/en/content/expert-advice/what-is-engine-braking-faqs.html",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "machine_control",
+      "topic": "Engine-brake control settings",
+      "keywords": [
+        "engine brake setting",
+        "eb level",
+        "ebm",
+        "too much engine braking",
+        "engine brake mode"
+      ],
+      "coaching": "Some bikes let you choose engine-braking strength. A stronger setting slows you more off the throttle; a weaker one freewheels more, so you'll brake more and should roll off earlier. Level numbering differs by maker, so check your manual.",
+      "caution": "On Honda, level 1 is the strongest.",
+      "quote": "Level 1 has the strongest engine braking effect. Level 3 has the weakest engine braking effect.",
+      "source_url": "https://www.bike-parts.fr/thumbs/pdf_url/img/owner_manuals/owner_CRF1000DJ_AJ_EN/2500_2500/0067.pdf",
+      "confidence": "medium",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "machine_control",
+      "topic": "Smooth inputs in the wet",
+      "keywords": [
+        "rain riding",
+        "wet road",
+        "slippery",
+        "downshift in the wet"
+      ],
+      "coaching": "In the wet, make every change gentle: roll-ons, roll-offs, shifts and braking. Slow down earlier and downshift with a soft clutch.",
+      "caution": "An abrupt downshift or throttle chop on a wet road can break the rear tire loose.",
+      "quote": "Any sudden change in speed or direction can cause a skid.",
+      "source_url": "https://media.ark.org/dps/mom_v16_color_hi_res.pdf",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "machine_control",
+      "topic": "Gear choice in traffic: ready to go",
+      "keywords": [
+        "what gear",
+        "wrong gear",
+        "lugging",
+        "bogging",
+        "power band",
+        "need to pass",
+        "ready to accelerate"
+      ],
+      "coaching": "In traffic, ride in a gear where the engine answers the throttle right away, not one where it's chugging. If you may need to get out of a car's way, drop a gear first so the power is there.",
+      "caution": "Lugging in too high a gear means a slow response just when you need it.",
+      "quote": "You can also shift down when you need more power to accelerate.",
+      "source_url": "https://media.ark.org/dps/mom_v16_color_hi_res.pdf",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "machine_control",
+      "topic": "Stay in first gear at stops",
+      "keywords": [
+        "stopped at a light",
+        "neutral at a red light",
+        "waiting to turn",
+        "at a stop"
+      ],
+      "coaching": "When stopped in traffic, stay in first with the clutch in and keep checking your mirrors, so you can move out immediately if a car behind isn't stopping.",
+      "caution": "Sitting in neutral adds a delay just when you need an escape.",
+      "quote": "Remain in first gear while you are stopped so that you can move out quickly if you need to.",
+      "source_url": "https://media.ark.org/dps/mom_v16_color_hi_res.pdf",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "machine_control",
+      "topic": "Shift before the turn, not in it",
+      "keywords": [
+        "shift in a corner",
+        "downshift mid corner",
+        "what gear for this turn",
+        "shifting while leaned"
+      ],
+      "coaching": "Pick your gear and finish downshifting while the bike is upright, before the corner or intersection. If you must shift while leaned, do it very smoothly.",
+      "caution": "A sudden change in drive to the rear while leaned can cause a skid.",
+      "quote": "It is best to change gears before entering a turn. However, sometimes shifting while in the turn is necessary. If so, remember to do so smoothly.",
+      "source_url": "https://media.ark.org/dps/mom_v16_color_hi_res.pdf",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "machine_control",
+      "topic": "Throttle through a turn",
+      "keywords": [
+        "cornering",
+        "throttle in a curve",
+        "roll on in a turn",
+        "maintenance throttle",
+        "slow look press roll"
+      ],
+      "coaching": "Get your speed down before the turn, look through it, press to lean, then roll on gently. A steady or slightly opening throttle settles the suspension and keeps the bike stable.",
+      "caution": "Coasting or chopping the throttle mid-turn unsettles the bike.",
+      "quote": "Roll on the throttle through the turn to stabilize suspension. Maintain steady speed or accelerate gradually through the turn.",
+      "source_url": "https://www.dmv.ca.gov/portal/file/motorcycle-driver-handbook-pdf/",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "machine_control",
+      "topic": "Smooth, one input at a time",
+      "keywords": [
+        "smooth riding",
+        "jerky",
+        "brake then swerve",
+        "too much at once"
+      ],
+      "coaching": "Do one control input at a time and blend smoothly between them: brake, then turn, rather than braking hard while swerving. Smooth inputs keep grip available and make you predictable to drivers.",
+      "caution": "Crash-involved riders often didn't separate braking from swerving.",
+      "quote": "Studies show that most crash-involved riders: Underbrake the front tire and overbrake the rear. Did not separate braking from swerving",
+      "source_url": "https://media.ark.org/dps/mom_v16_color_hi_res.pdf",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "machine_control",
+      "topic": "Use both brakes, squeeze progressively",
+      "keywords": [
+        "front brake",
+        "rear brake",
+        "how to brake",
+        "grabbing the brake",
+        "which brake"
+      ],
+      "coaching": "Use both brakes every time you slow so the habit is there in an emergency. Squeeze the front firmly and progressively, since it does most of the stopping, and use lighter pressure on the rear.",
+      "caution": "Grabbing the front or stomping the rear can lock a wheel.",
+      "quote": "Always use both brakes every time you slow or stop. The front brake is more powerful and can provide 70% or more of your total stopping power.",
+      "source_url": "https://media.ark.org/dps/mom_v16_color_hi_res.pdf",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "machine_control",
+      "topic": "Emergency stop",
+      "keywords": [
+        "panic stop",
+        "emergency braking",
+        "stop fast",
+        "car pulled out",
+        "stop quickly"
+      ],
+      "coaching": "Keep the bike straight, eyes up, and squeeze both brakes hard without locking. If you're leaned over, straighten up first, then brake hard.",
+      "caution": "If the front locks, release and reapply immediately.",
+      "quote": "If you must stop quickly while in a curve, first straighten and square the handlebars, then stop.",
+      "source_url": "https://media.ark.org/dps/mom_v16_color_hi_res.pdf",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "machine_control",
+      "topic": "Brake before the turn; trail braking is advanced",
+      "keywords": [
+        "trail braking",
+        "braking in a corner",
+        "brake into the turn"
+      ],
+      "coaching": "Do your slowing while upright, before the turn. Trail braking, easing off the brake as you lean in, is an advanced skill best learned in training, with light pressure released as lean grows.",
+      "caution": "Heavy braking while leaned can cause a skid.",
+      "quote": "Any time a motorcycle is leaned over, the amount of traction available for braking is reduced.",
+      "source_url": "https://media.ark.org/dps/mom_v16_color_hi_res.pdf",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "machine_control",
+      "topic": "Cover the controls in traffic",
+      "keywords": [
+        "cover the brake",
+        "cover the clutch",
+        "reaction time",
+        "busy intersection"
+      ],
+      "coaching": "At intersections, shopping areas and school zones, keep two fingers on the brake lever, a foot over the pedal, and cover the clutch. It cuts your reaction time.",
+      "caution": "Covering isn't dragging; keep inputs smooth and predictable.",
+      "quote": "In potential high-risk areas, such as intersections, shopping areas, and school and construction zones, cover the clutch and both brakes to reduce the time you need to react.",
+      "source_url": "https://media.ark.org/dps/mom_v16_color_hi_res.pdf",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "machine_control",
+      "topic": "Friction zone for slow traffic",
+      "keywords": [
+        "friction zone",
+        "slow speed",
+        "stop and go",
+        "crawling traffic",
+        "clutch control",
+        "u-turn",
+        "walking pace"
+      ],
+      "coaching": "At walking pace, hold a steady low throttle and control speed by slipping the clutch in the friction zone, add a touch of rear brake for fine control, and keep your eyes up. Avoid the front brake at very low speed with the bars turned.",
+      "caution": "Grabbing the front brake at walking pace with the bars turned can tip the bike over.",
+      "quote": "The friction zone is the area of the clutch between completely engaged and completely released.",
+      "source_url": "https://www.dmv.ca.gov/portal/file/motorcycle-driver-handbook-pdf/",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "machine_control",
+      "topic": "Front-end wobble",
+      "keywords": [
+        "wobble",
+        "headshake",
+        "bike shaking",
+        "tank slapper"
+      ],
+      "coaching": "If the front starts to wobble, grip firmly without fighting it and close the throttle gradually. Don't brake hard, and pull off when you can.",
+      "caution": "Accelerating out of a wobble makes it worse.",
+      "quote": "Trying to 'accelerate out of a wobble' will only make the motorcycle more unstable.",
+      "source_url": "https://media.ark.org/dps/mom_v16_color_hi_res.pdf",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "traffic_strategy",
+      "topic": "The left-turning car",
+      "keywords": [
+        "car turning left",
+        "left hook",
+        "car waiting to turn",
+        "oncoming car turning"
+      ],
+      "coaching": "An oncoming car waiting to turn left is the classic motorcycle crash; nearly half of fatal bike-versus-car crashes look like this. Ease off, cover your brakes, and have a plan if it goes.",
+      "caution": "",
+      "quote": "In 46 percent (1,588) of these crashes, the other vehicles were turning left while the motorcycles were going straight, passing, or overtaking other vehicles.",
+      "source_url": "https://crashstats.nhtsa.dot.gov/Api/Public/ViewPublication/813732",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "traffic_strategy",
+      "topic": "Drivers look but don't see",
+      "keywords": [
+        "they looked at me",
+        "didn't see me",
+        "eye contact",
+        "driver looked right at me"
+      ],
+      "coaching": "Drivers can look straight at you and still not register a motorcycle. Never treat eye contact as a promise; ride as if you're invisible and keep your own escape plan.",
+      "caution": "",
+      "quote": "Too often, a driver can look right at a motorcyclist and still fail to 'see' them. The only eyes you can count on are your own.",
+      "source_url": "https://www.dmv.ca.gov/portal/file/motorcycle-driver-handbook-pdf/",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "traffic_strategy",
+      "topic": "Running wide in curves",
+      "keywords": [
+        "running wide",
+        "too hot into a turn",
+        "curve crash",
+        "entered too fast"
+      ],
+      "coaching": "The big solo crash is running wide in a curve. Slow before the turn, look through it, and keep a speed you can hold.",
+      "caution": "",
+      "quote": "A primary cause of single-vehicle collisions is motorcyclists running wide in a curve or turn causing the motorcycle to leave the roadway or collide with an object.",
+      "source_url": "https://www.dmv.ca.gov/portal/file/motorcycle-driver-handbook-pdf/",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "traffic_strategy",
+      "topic": "Speed relative to traffic",
+      "keywords": [
+        "going fast",
+        "faster than traffic",
+        "riding fast",
+        "speeding"
+      ],
+      "coaching": "Over a third of riders in fatal crashes were speeding, and riding much faster than surrounding traffic is its own crash factor. Match the flow rather than race it.",
+      "caution": "",
+      "quote": "Thirty-six percent of all motorcycle riders in fatal crashes in 2023 were speeding, compared to 22 percent for passenger car drivers.",
+      "source_url": "https://crashstats.nhtsa.dot.gov/Api/Public/ViewPublication/813732",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "traffic_strategy",
+      "topic": "SEE: search, evaluate, execute",
+      "keywords": [
+        "see strategy",
+        "sipde",
+        "how should i scan",
+        "what am i looking for",
+        "scanning"
+      ],
+      "coaching": "Search ahead, to the sides and behind; evaluate what could move into your path; then execute by adjusting speed and position and making yourself seen.",
+      "caution": "",
+      "quote": "Communicate your presence with lights and/or your horn. Adjust your speed as necessary by accelerating, stopping, or slowing. Adjust your lane position and/or direction of travel.",
+      "source_url": "https://www.dmv.ca.gov/portal/file/motorcycle-driver-handbook-pdf/",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "traffic_strategy",
+      "topic": "Look 12 seconds ahead",
+      "keywords": [
+        "12 seconds",
+        "how far ahead",
+        "eyes up",
+        "look ahead"
+      ],
+      "coaching": "Keep your eyes about 12 seconds down the road so problems don't surprise you, treat anything within 4 seconds as urgent, and keep at least 2 seconds behind the car ahead.",
+      "caution": "",
+      "quote": "search for hazards… it would take about 12 seconds to reach.",
+      "source_url": "https://media.ark.org/dps/mom_v16_color_hi_res.pdf",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "traffic_strategy",
+      "topic": "Lane position: see and be seen",
+      "keywords": [
+        "where in the lane",
+        "lane position",
+        "left third",
+        "right third",
+        "which part of the lane"
+      ],
+      "coaching": "Each lane gives you three tracks. Pick the one where you can see most, drivers can see you, and you keep space around you, and move as traffic changes.",
+      "caution": "",
+      "quote": "Position yourself in the lane that allows the most visibility and space around you. Change your lane position as traffic situations change.",
+      "source_url": "https://www.dmv.ca.gov/portal/file/motorcycle-driver-handbook-pdf/",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "traffic_strategy",
+      "topic": "Don't ride beside cars",
+      "keywords": [
+        "riding next to a car",
+        "stuck beside a car",
+        "blind spot",
+        "alongside"
+      ],
+      "coaching": "Don't park yourself beside a car. Speed up or drop back until you have open space on both sides, so nobody merges into you and you keep an escape lane.",
+      "caution": "",
+      "quote": "Speed up or drop back to find a place clear of traffic on both sides.",
+      "source_url": "https://www.dmv.ca.gov/portal/file/motorcycle-driver-handbook-pdf/",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "traffic_strategy",
+      "topic": "Following distance",
+      "keywords": [
+        "following distance",
+        "too close",
+        "how far behind",
+        "two second rule"
+      ],
+      "coaching": "Two seconds is the minimum; make it three or more in the wet, when you can't see past the vehicle ahead, or in heavy traffic.",
+      "caution": "",
+      "quote": "Open up a three-second or more following distance when the pavement is slippery, you cannot see through the vehicle ahead, or traffic is heavy.",
+      "source_url": "https://www.dmv.ca.gov/portal/file/motorcycle-driver-handbook-pdf/",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "traffic_strategy",
+      "topic": "Escape path at stops",
+      "keywords": [
+        "stopped at a light",
+        "rear-ended",
+        "waiting at red",
+        "escape route"
+      ],
+      "coaching": "At a stop, stay in first gear and leave room ahead to pull out of the way. Watch your mirrors until the car behind has stopped, and flash your brake light if it's coming in fast.",
+      "caution": "",
+      "quote": "Keep well behind the vehicle ahead even when you are stopped.",
+      "source_url": "https://media.ark.org/dps/mom_v16_color_hi_res.pdf",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "traffic_strategy",
+      "topic": "Tailgaters",
+      "keywords": [
+        "someone's on my tail",
+        "tailgater",
+        "car too close behind"
+      ],
+      "coaching": "Don't speed up to escape a tailgater; you'll just be tailgated faster. Let them pass, or ease off and open space ahead so you both have room to stop.",
+      "caution": "",
+      "quote": "When you speed up to lose a tailgater, you only end up with someone tailgating you at a higher speed.",
+      "source_url": "https://www.dmv.ca.gov/portal/file/motorcycle-driver-handbook-pdf/",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "traffic_strategy",
+      "topic": "Approaching an intersection",
+      "keywords": [
+        "intersection coming up",
+        "green light",
+        "cross traffic",
+        "approaching an intersection"
+      ],
+      "coaching": "Coming into an intersection, roll off a little, cover the clutch and both brakes, and take the lane position the waiting driver can see best. Avoid sudden speed or position changes that look like you're turning.",
+      "caution": "",
+      "quote": "Cover the clutch and both brakes to reduce reaction time. Reduce your speed as you approach an intersection",
+      "source_url": "https://www.dmv.ca.gov/portal/file/motorcycle-driver-handbook-pdf/",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "traffic_strategy",
+      "topic": "A car that might pull out",
+      "keywords": [
+        "car creeping out",
+        "car pulling out",
+        "nose of the car",
+        "driveway car"
+      ],
+      "coaching": "If a car can enter your path, assume it will. Watch its movement and be ready to brake hard; drivers also misjudge how fast a small bike is coming.",
+      "caution": "",
+      "quote": "If a car can enter your path, assume that it will.",
+      "source_url": "https://media.ark.org/dps/mom_v16_color_hi_res.pdf",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "traffic_strategy",
+      "topic": "Freeway merging, trucks and lane changes",
+      "keywords": [
+        "on-ramp",
+        "freeway",
+        "passing a truck",
+        "changing lanes on the freeway",
+        "exit"
+      ],
+      "coaching": "Give ramp traffic room by changing lanes or adjusting speed. Pass through a driver's blind spot quickly and don't hang beside trucks. Signal about five seconds before a lane change at highway speed.",
+      "caution": "",
+      "quote": "Ride through the driver's blind spot as quickly as possible.",
+      "source_url": "https://www.dmv.ca.gov/portal/file/motorcycle-driver-handbook-pdf/",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "traffic_strategy",
+      "topic": "Being seen: gear, lights, horn",
+      "keywords": [
+        "be seen",
+        "hi-viz",
+        "high beam daytime",
+        "horn",
+        "visibility"
+      ],
+      "coaching": "Wear bright or reflective gear, keep the headlight on and use high beam in daylight where legal and safe, tap your brake light before slowing, and use the horn freely but don't rely on it.",
+      "caution": "",
+      "quote": "A motorcycle with its light on is twice as likely to be noticed.",
+      "source_url": "https://www.dmv.ca.gov/portal/file/motorcycle-driver-handbook-pdf/",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "traffic_strategy",
+      "topic": "Assertive, not aggressive",
+      "keywords": [
+        "aggressive riding",
+        "assertive",
+        "road rage",
+        "cut me off",
+        "ride aggressively",
+        "aggressively",
+        "more aggressive",
+        "aggressive maneuvering",
+        "aggressive manoeuvring",
+        "angry driver"
+      ],
+      "coaching": "Assertive riding means a clear, visible lane position, early signals, decisive moves and protecting your space. Aggressive riding endangers others: cutting off, tailgating, gesturing or chasing. If someone provokes you, let them go.",
+      "caution": "Aggressive riding can be reckless driving under California law.",
+      "quote": "The operation of a motor vehicle in a manner that endangers or is likely to endanger other persons or property.",
+      "source_url": "https://www.osha.gov/motor-vehicle-safety/aggressive-driving",
+      "confidence": "medium",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "traffic_strategy",
+      "topic": "Rain and night",
+      "keywords": [
+        "riding at night",
+        "rain",
+        "wet road",
+        "first rain"
+      ],
+      "coaching": "At night, slow down, leave three seconds or more, and use high beam when no one's ahead. When rain starts, the road is slickest before the oil washes off; slow before wet curves, be smooth, and ride a tire track, often the left one.",
+      "caution": "",
+      "quote": "When it starts to rain, ride in a vehicle's tire tracks. Often, the left tire track will be the best lane position.",
+      "source_url": "https://www.dmv.ca.gov/portal/file/motorcycle-driver-handbook-pdf/",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "traffic_strategy",
+      "topic": "Group riding",
+      "keywords": [
+        "group ride",
+        "riding with friends",
+        "staggered formation"
+      ],
+      "coaching": "Ride staggered: the leader in the left third, the next rider in the right third about one second back, two seconds to the rider directly ahead. Never ride side by side, and pass one at a time.",
+      "caution": "",
+      "quote": "The leader rides in the left portion of the lane while the second rider stays one second behind in the right portion of the lane.",
+      "source_url": "https://www.dmv.ca.gov/portal/file/motorcycle-driver-handbook-pdf/",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "traffic_strategy",
+      "topic": "Alcohol and riding",
+      "keywords": [
+        "drinking",
+        "had a beer",
+        "couple of drinks",
+        "ride after drinking"
+      ],
+      "coaching": "Alcohol shows up in about a quarter of fatal motorcycle crashes and four in ten when the rider crashed alone. If you've been drinking, don't ride.",
+      "caution": "",
+      "quote": "Forty-one percent of motorcycle riders who died in single-vehicle crashes in 2023 were alcohol-impaired.",
+      "source_url": "https://crashstats.nhtsa.dot.gov/Api/Public/ViewPublication/813732",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "traffic_strategy",
+      "topic": "Fatigue on long rides",
+      "keywords": [
+        "long ride",
+        "tired",
+        "how long can i ride",
+        "break"
+      ],
+      "coaching": "Riding tires you faster than driving. Stop at least every two hours and keep long days to about six hours.",
+      "caution": "",
+      "quote": "Experienced riders seldom ride more than about six hours a day… Stop and get off the motorcycle at least every two hours.",
+      "source_url": "https://www.dmv.ca.gov/portal/file/motorcycle-driver-handbook-pdf/",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    }
+  ]
+}

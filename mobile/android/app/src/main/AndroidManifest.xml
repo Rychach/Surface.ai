@@ -14,7 +14,7 @@
             <action android:name="android.speech.RecognitionService" />
         </intent>
     </queries>
-    <application android:theme="@style/Theme.CloudSurf" android:label="Cloud Surf" android:usesCleartextTraffic="true">
+    <application android:theme="@style/Theme.CloudSurf" android:label="Surface" android:usesCleartextTraffic="true">
         <service
             android:name=".VoiceForegroundService"
             android:exported="false"

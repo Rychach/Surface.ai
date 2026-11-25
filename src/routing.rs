@@ -140,13 +140,21 @@ pub fn route_link(provider: Provider, plan: &RoutePlan) -> String {
     }
 }
 
-/// A link that opens a "find this near me" search in the chosen app.
-pub fn search_link(provider: Provider, query: &str) -> String {
+/// A link that opens a "find this near me" search in the chosen app. With the
+/// rider's position (`near`), the search is centred on it instead of on
+/// wherever the maps app last looked.
+pub fn search_link(provider: Provider, query: &str, near: Option<(f64, f64)>) -> String {
     let query = enc(query);
-    match provider {
-        Provider::Waze => format!("https://waze.com/ul?q={query}"),
-        Provider::AppleMaps => format!("https://maps.apple.com/?q={query}"),
-        Provider::GoogleMaps | Provider::Coyote => format!("https://www.google.com/maps/search/?api=1&query={query}"),
+    let near = near.filter(|(lat, lon)| lat.is_finite() && lon.is_finite() && lat.abs() <= 90.0 && lon.abs() <= 180.0);
+    match (provider, near) {
+        (Provider::Waze, Some((lat, lon))) => format!("https://waze.com/ul?q={query}&ll={lat:.5},{lon:.5}"),
+        (Provider::Waze, None) => format!("https://waze.com/ul?q={query}"),
+        (Provider::AppleMaps, Some((lat, lon))) => format!("https://maps.apple.com/?q={query}&sll={lat:.5},{lon:.5}"),
+        (Provider::AppleMaps, None) => format!("https://maps.apple.com/?q={query}"),
+        (Provider::GoogleMaps | Provider::Coyote, Some((lat, lon))) => {
+            format!("https://www.google.com/maps/search/{query}/@{lat:.5},{lon:.5},14z")
+        }
+        (Provider::GoogleMaps | Provider::Coyote, None) => format!("https://www.google.com/maps/search/?api=1&query={query}"),
     }
 }
 
@@ -227,9 +235,22 @@ mod tests {
 
     #[test]
     fn search_links_open_a_nearby_search() {
-        assert_eq!(search_link(Provider::GoogleMaps, "gas station"), "https://www.google.com/maps/search/?api=1&query=gas%20station");
-        assert_eq!(search_link(Provider::AppleMaps, "gas station"), "https://maps.apple.com/?q=gas%20station");
-        assert_eq!(search_link(Provider::Waze, "gas station"), "https://waze.com/ul?q=gas%20station");
+        assert_eq!(search_link(Provider::GoogleMaps, "gas station", None), "https://www.google.com/maps/search/?api=1&query=gas%20station");
+        assert_eq!(search_link(Provider::AppleMaps, "gas station", None), "https://maps.apple.com/?q=gas%20station");
+        assert_eq!(search_link(Provider::Waze, "gas station", None), "https://waze.com/ul?q=gas%20station");
+    }
+
+    #[test]
+    fn search_links_centre_on_the_rider_when_known() {
+        let here = Some((37.422, -122.0841));
+        assert_eq!(search_link(Provider::GoogleMaps, "gas station", here), "https://www.google.com/maps/search/gas%20station/@37.42200,-122.08410,14z");
+        assert_eq!(search_link(Provider::AppleMaps, "gas station", here), "https://maps.apple.com/?q=gas%20station&sll=37.42200,-122.08410");
+        assert_eq!(search_link(Provider::Waze, "gas station", here), "https://waze.com/ul?q=gas%20station&ll=37.42200,-122.08410");
+        for provider in [Provider::GoogleMaps, Provider::AppleMaps, Provider::Waze] {
+            assert!(is_allowed_link(&search_link(provider, "gas station", here)));
+        }
+        // Nonsense coordinates fall back to a plain search.
+        assert_eq!(search_link(Provider::Waze, "gas", Some((f64::NAN, 0.0))), "https://waze.com/ul?q=gas");
     }
 
     #[test]

@@ -11,6 +11,7 @@ import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.ToneGenerator
 import android.media.MediaRecorder
+import android.location.Location
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.getValue
@@ -18,6 +19,11 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import com.google.android.gms.location.LocationCallback
+import com.google.android.gms.location.LocationRequest
+import com.google.android.gms.location.LocationResult
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.Priority
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -62,14 +68,14 @@ class VoiceAssistantClient(private val context: Context) {
         private set
 
     private val voicePrefs = context.getSharedPreferences("surface.voice", Context.MODE_PRIVATE)
-    /** "Hey Surface" hands-free mode: the assistant stays quiet until it hears the phrase. */
+    /** "Hey Marie" hands-free mode: the assistant stays quiet until it hears the phrase. */
     var handsFree by mutableStateOf(voicePrefs.getBoolean("hands_free", false))
         private set
     /** False while hands-free mode is waiting for the wake phrase. */
     var isAwake by mutableStateOf(true)
         private set
 
-    /** True when "Hey Surface" is recognised on this phone, so nothing is sent while waiting. */
+    /** True when "Hey Marie" is recognised on this phone, so nothing is sent while waiting. */
     var wakeOnDevice by mutableStateOf(false)
         private set
     /** Play a short chime when the assistant wakes up. */
@@ -107,12 +113,12 @@ class VoiceAssistantClient(private val context: Context) {
         }
     }
 
-    /** "Hey Surface" was heard on this phone: wake the server and start streaming audio. */
+    /** "Hey Marie" was heard on this phone: wake the server and start streaming audio. */
     private fun handleLocalWake(remainder: String) {
         val socket = webSocket ?: return
         if (!handsFree || !wakeOnDevice) return
         socket.send(JSONObject().put("type", "wake").toString())
-        // Words spoken right after the phrase ("Hey Surface, open my garage") were already
+        // Words spoken right after the phrase ("Hey Marie, open my garage") were already
         // heard on-device; pass them along as text so nothing is lost while the mic switches over.
         if (remainder.isNotBlank()) sendSay(remainder)
         if (!isRecording) startRecording(socket)
@@ -124,6 +130,7 @@ class VoiceAssistantClient(private val context: Context) {
 
     /** Stop waiting for the wake phrase and release the background microphone service. */
     private fun releaseListening() {
+        stopLocationSharing()
         wakeListener.stop()
         wakeOnDevice = false
         VoiceForegroundService.stop(context.applicationContext)
@@ -180,7 +187,14 @@ class VoiceAssistantClient(private val context: Context) {
         if (state != VoiceAssistantState.IDLE && state != VoiceAssistantState.ERROR) return
         if (!hasMicPermission()) {
             state = VoiceAssistantState.ERROR
-            statusMessage = "Microphone permission is required to talk to Surface."
+            statusMessage = "Microphone permission is required to talk to Marie."
+            return
+        }
+
+        // The server closes voice sockets from riders who aren't signed in.
+        if (sessionToken.isNullOrEmpty()) {
+            state = VoiceAssistantState.ERROR
+            statusMessage = "Sign in to use the voice assistant."
             return
         }
 
@@ -198,6 +212,8 @@ class VoiceAssistantClient(private val context: Context) {
         VoiceForegroundService.start(context.applicationContext)
 
         setupPlayback()
+        // Start finding the phone's position now so it's ready when the session is.
+        startLocationSharing()
 
         val request = Request.Builder()
             .url(wsUrl)
@@ -208,7 +224,7 @@ class VoiceAssistantClient(private val context: Context) {
                 state = VoiceAssistantState.LISTENING
                 statusMessage = "Listening\u2014speak into your phone or headset mic."
                 if (handsFree && WakeWordListener.canRunOnDevice(context)) {
-                    // Wait for "Hey Surface" on the phone; no audio is recorded or sent meanwhile.
+                    // Wait for "Hey Marie" on the phone; no audio is recorded or sent meanwhile.
                     wakeOnDevice = true
                     wakeListener.start()
                 } else {
@@ -219,7 +235,7 @@ class VoiceAssistantClient(private val context: Context) {
             override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
                 mainHandler.post {
                     state = VoiceAssistantState.SPEAKING
-                    statusMessage = "Surface is speaking."
+                    statusMessage = "Marie is speaking."
                     mainHandler.removeCallbacks(settleToListening)
                     mainHandler.postDelayed(settleToListening, 800)
                 }
@@ -381,6 +397,10 @@ class VoiceAssistantClient(private val context: Context) {
         "get_current_route" -> "Checked your route"
         "web_search" -> "Searched the web"
         "read_webpage" -> "Read a web page"
+        "lookup_traffic_law" -> "Checked California law"
+        "lookup_rider_aid" -> "Checked your bike's rider aids"
+        "lookup_owner_manual" -> "Checked your owner's manual"
+        "riding_coach" -> "Riding coach"
         "get_weather" -> "Checked the weather"
         "report_road_hazard" -> "Reported a road hazard"
         "mute_safety_alerts" -> "Muted spoken alerts"
@@ -396,6 +416,9 @@ class VoiceAssistantClient(private val context: Context) {
         "get_my_location" -> result.optString("near")
         "web_search" -> "\u201C${args.optString("query")}\u201D" + result.optString("source").takeIf { it.isNotEmpty() }?.let { " \u00b7 $it" }.orEmpty()
         "read_webpage" -> runCatching { java.net.URI(args.optString("url")).host.orEmpty() }.getOrDefault("")
+        "lookup_traffic_law" -> result.optJSONArray("matches")?.optJSONObject(0)?.optString("citation").orEmpty()
+        "lookup_rider_aid" -> result.optJSONArray("matches")?.optJSONObject(0)?.optString("name").orEmpty()
+        "lookup_owner_manual" -> result.optJSONArray("results")?.optJSONObject(0)?.optString("page")?.let { "Page $it" }.orEmpty()
         "get_weather" -> args.optString("place").ifEmpty { "Your location" }
         "set_navigation_provider", "set_speed_unit", "set_camera_alerts", "set_overspeed_alerts", "open_screen" -> "Sent to your phone"
         "report_road_hazard" -> "Logged at your current location"
@@ -407,13 +430,74 @@ class VoiceAssistantClient(private val context: Context) {
 
     // region Messages to the server
 
-    /** Re-sends the profile / garage / settings snapshot after anything changes. */
+    /**
+     * Re-sends the profile / garage / settings snapshot after anything changes,
+     * with the phone's latest location so "near me" questions and searches are
+     * answered for where the rider actually is, even with no ride running.
+     */
     fun refreshContext() {
         if (!isReady) return
-        val snapshot = contextProvider?.invoke() ?: return
+        val snapshot = contextProvider?.invoke() ?: JSONObject()
+        lastLocation?.let { location ->
+            snapshot.put(
+                "location",
+                JSONObject()
+                    .put("latitude", location.latitude)
+                    .put("longitude", location.longitude)
+                    .put("accuracy_m", location.accuracy.toDouble())
+                    .put("speed_kmh", if (location.hasSpeed()) location.speed * 3.6 else 0.0)
+                    .put("timestamp_unix", location.time / 1000)
+            )
+        }
         snapshot.put("type", "context")
         webSocket?.send(snapshot.toString())
     }
+
+    // region Location shared with the voice session
+
+    private val fusedLocation by lazy { LocationServices.getFusedLocationProviderClient(context) }
+    private var lastLocation: Location? = null
+    private var locationCallback: LocationCallback? = null
+
+    fun hasLocationPermission(): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    /** Keeps [lastLocation] current while a conversation is open; a no-op without location permission. */
+    @SuppressLint("MissingPermission")
+    private fun startLocationSharing() {
+        if (locationCallback != null || !hasLocationPermission()) return
+        val callback = object : LocationCallback() {
+            override fun onLocationResult(result: LocationResult) {
+                val location = result.lastLocation ?: return
+                lastLocation = location
+                refreshContext()
+            }
+        }
+        locationCallback = callback
+        try {
+            fusedLocation.lastLocation.addOnSuccessListener { location ->
+                if (location != null && lastLocation == null) {
+                    lastLocation = location
+                    refreshContext()
+                }
+            }
+            val request = LocationRequest.Builder(Priority.PRIORITY_BALANCED_POWER_ACCURACY, 15_000L)
+                .setMinUpdateDistanceMeters(25f)
+                .build()
+            fusedLocation.requestLocationUpdates(request, callback, Looper.getMainLooper())
+        } catch (_: Exception) {
+            // Without Play services location the assistant simply says it has no location.
+            locationCallback = null
+        }
+    }
+
+    private fun stopLocationSharing() {
+        locationCallback?.let { fusedLocation.removeLocationUpdates(it) }
+        locationCallback = null
+    }
+
+    // endregion
 
     /** Speaks a phrase to the assistant as if the rider had said it; queued until the session is ready. */
     fun say(phrase: String) {
@@ -457,6 +541,19 @@ class VoiceAssistantClient(private val context: Context) {
             AudioFormat.ENCODING_PCM_16BIT,
             bufferSize
         )
+        // AudioRecord fails to initialize when the mic is busy or absent (some
+        // emulators, another app recording); startRecording() would then throw
+        // and kill the app.
+        if (record.state != AudioRecord.STATE_INITIALIZED) {
+            record.release()
+            mainHandler.post {
+                state = VoiceAssistantState.ERROR
+                statusMessage = "No microphone input is available. Check microphone access and the audio route, then try again."
+                isReady = false
+            }
+            webSocket.close(1000, null)
+            return
+        }
         audioRecord = record
         isRecording = true
         record.startRecording()

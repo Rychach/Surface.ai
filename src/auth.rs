@@ -54,6 +54,8 @@ const LOCKOUT_SECONDS: i64 = 60;
 const SESSION_TOKEN_BYTES: usize = 32;
 const PENDING_TOKEN_BYTES: usize = 32;
 const PENDING_CHALLENGE_TTL_SECONDS: i64 = 300;
+/// How long a sign-in is remembered on a device before the rider signs in again.
+const SESSION_TTL_SECONDS: i64 = 30 * 24 * 60 * 60;
 const MAX_PENDING_ATTEMPTS: u32 = 5;
 const RECOVERY_CODE_COUNT: usize = 10;
 const TOTP_ISSUER: &str = "Surface";
@@ -65,6 +67,12 @@ struct StoredAccount {
     password_hash: String,
     totp_secret_base32: String,
     mfa_confirmed: bool,
+    /// True once the rider has proved, with a real code, that their
+    /// authenticator app is set up. Accounts created while 2FA enforcement
+    /// was off may be `mfa_confirmed` without this; they set it up at their
+    /// next sign-in instead of being locked out.
+    #[serde(default)]
+    totp_verified: bool,
     #[serde(default)]
     recovery_code_hashes: Vec<String>,
     created_at_unix: i64,
@@ -175,6 +183,21 @@ pub struct LoginRequest {
 pub struct LoginChallengeResponse {
     pub pending_token: String,
     pub mfa_required: bool,
+    /// The rider has never set up their authenticator: show `totp_secret` /
+    /// `totp_uri` and ask for the first code instead of an existing one.
+    pub setup_required: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub totp_secret: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub totp_uri: Option<String>,
+}
+
+/// A remembered sign-in: whose it is and when it lapses. Stored under a
+/// SHA-256 digest of the token; the token itself is never stored.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct StoredSession {
+    email: String,
+    expires_at_unix: i64,
 }
 
 #[derive(Deserialize)]
@@ -191,9 +214,10 @@ pub struct AuthResponse {
 
 pub struct AccountStore {
     accounts: RwLock<HashMap<String, StoredAccount>>,
-    /// Maps a SHA-256 digest of a session token to the account email it
-    /// authenticates. Raw tokens are never stored.
-    sessions: RwLock<HashMap<String, String>>,
+    /// Maps a SHA-256 digest of a session token to the account it
+    /// authenticates and when it lapses. Raw tokens are never stored. Saved
+    /// next to the accounts file so restarts and deploys don't sign riders out.
+    sessions: RwLock<HashMap<String, StoredSession>>,
     /// Short-lived challenges for the second step of enrollment or login.
     /// Keyed by a SHA-256 digest of the pending token.
     pending: RwLock<HashMap<String, PendingChallenge>>,
@@ -224,9 +248,18 @@ impl AccountStore {
             Ok(contents) => serde_json::from_str(&contents).unwrap_or_default(),
             Err(_) => HashMap::new(),
         };
+        let now = now_unix();
+        let sessions: HashMap<String, StoredSession> = match tokio::fs::read_to_string(sessions_path(&storage_path)).await {
+            Ok(contents) => serde_json::from_str::<HashMap<String, StoredSession>>(&contents)
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|(_, session)| session.expires_at_unix > now)
+                .collect(),
+            Err(_) => HashMap::new(),
+        };
         Self {
             accounts: RwLock::new(accounts),
-            sessions: RwLock::new(HashMap::new()),
+            sessions: RwLock::new(sessions),
             pending: RwLock::new(HashMap::new()),
             storage_path,
             mfa_required,
@@ -266,6 +299,7 @@ impl AccountStore {
             password_hash,
             totp_secret_base32: totp_secret_base32.clone(),
             mfa_confirmed: false,
+            totp_verified: false,
             recovery_code_hashes: Vec::new(),
             created_at_unix: now_unix(),
             failed_attempts: 0,
@@ -297,13 +331,13 @@ impl AccountStore {
 
         // When HUD_MFA_REQUIRED is off, any code (including an empty one
         // the client never actually asked the user for) completes setup.
-        let valid = !self.mfa_required || {
-            let totp = build_totp(&account.totp_secret_base32, &email).map_err(|error| AuthError::Storage(error.to_string()))?;
-            totp.check_current(&request.code).unwrap_or(false)
-        };
-        if !valid {
+        let totp = build_totp(&account.totp_secret_base32, &email).map_err(|error| AuthError::Storage(error.to_string()))?;
+        let code_ok = totp.check_current(request.code.trim()).unwrap_or(false);
+        if self.mfa_required && !code_ok {
             return Err(AuthError::InvalidCode);
         }
+        // Only a real code proves the authenticator app is set up.
+        account.totp_verified = code_ok;
 
         let recovery_codes = generate_recovery_codes();
         account.recovery_code_hashes = recovery_codes.iter().map(|code| sha256_hex(code)).collect();
@@ -352,9 +386,19 @@ impl AccountStore {
             return Err(AuthError::MfaNotConfirmed);
         }
 
+        // Riders who never set up an authenticator (accounts made while 2FA
+        // was off) set it up now rather than being asked for a code they
+        // can't produce.
+        let setup_required = self.mfa_required && !account.totp_verified;
+        let (totp_secret, totp_uri) = if setup_required {
+            let totp = build_totp(&account.totp_secret_base32, &email).map_err(|error| AuthError::Storage(error.to_string()))?;
+            (Some(account.totp_secret_base32.clone()), Some(totp.get_url()))
+        } else {
+            (None, None)
+        };
         drop(accounts);
         let pending_token = self.create_pending(email, PendingPurpose::Login).await;
-        Ok(LoginChallengeResponse { pending_token, mfa_required: self.mfa_required })
+        Ok(LoginChallengeResponse { pending_token, mfa_required: self.mfa_required, setup_required, totp_secret, totp_uri })
     }
 
     /// Step 2 of login: verify the rider's 6-digit TOTP code, or a one-time
@@ -372,7 +416,7 @@ impl AccountStore {
         }
 
         let totp = build_totp(&account.totp_secret_base32, &email).map_err(|error| AuthError::Storage(error.to_string()))?;
-        let totp_valid = totp.check_current(&request.code).unwrap_or(false);
+        let totp_valid = totp.check_current(request.code.trim()).unwrap_or(false);
         let recovery_hash = sha256_hex(request.code.trim());
         let recovery_index = account.recovery_code_hashes.iter().position(|hash| hash == &recovery_hash);
 
@@ -398,6 +442,9 @@ impl AccountStore {
             // Recovery codes are single-use.
             account.recovery_code_hashes.remove(index);
         }
+        if totp_valid {
+            account.totp_verified = true;
+        }
         account.failed_attempts = 0;
         account.locked_until_unix = 0;
         let name = account.name.clone();
@@ -412,7 +459,11 @@ impl AccountStore {
     pub async fn authenticate(&self, token: &str) -> Option<AccountPublic> {
         let digest = sha256_hex(token);
         let sessions = self.sessions.read().await;
-        let email = sessions.get(&digest)?.clone();
+        let session = sessions.get(&digest)?;
+        if session.expires_at_unix <= now_unix() {
+            return None;
+        }
+        let email = session.email.clone();
         drop(sessions);
         let accounts = self.accounts.read().await;
         let account = accounts.get(&email)?;
@@ -421,7 +472,10 @@ impl AccountStore {
 
     pub async fn logout(&self, token: &str) {
         let digest = sha256_hex(token);
-        self.sessions.write().await.remove(&digest);
+        let removed = self.sessions.write().await.remove(&digest).is_some();
+        if removed {
+            self.persist_sessions().await;
+        }
     }
 
     fn register_failure(&self, account: &mut StoredAccount, now: i64) {
@@ -437,8 +491,33 @@ impl AccountStore {
         rand::rngs::OsRng.fill_bytes(&mut bytes);
         let token = hex::encode(bytes);
         let digest = sha256_hex(&token);
-        self.sessions.write().await.insert(digest, email.to_owned());
+        {
+            let now = now_unix();
+            let mut sessions = self.sessions.write().await;
+            sessions.retain(|_, session| session.expires_at_unix > now);
+            sessions.insert(digest, StoredSession { email: email.to_owned(), expires_at_unix: now + SESSION_TTL_SECONDS });
+        }
+        self.persist_sessions().await;
         token
+    }
+
+    /// Saves remembered sign-ins (token digests only) next to the accounts
+    /// file, owner-readable only, via a temporary file and rename.
+    async fn persist_sessions(&self) {
+        let snapshot = match serde_json::to_string(&*self.sessions.read().await) {
+            Ok(json) => json,
+            Err(_) => return,
+        };
+        let path = sessions_path(&self.storage_path);
+        let temporary = path.with_extension("json.tmp");
+        if tokio::fs::write(&temporary, snapshot).await.is_ok() {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = tokio::fs::set_permissions(&temporary, std::fs::Permissions::from_mode(0o600)).await;
+            }
+            let _ = tokio::fs::rename(&temporary, &path).await;
+        }
     }
 
     async fn create_pending(&self, email: String, purpose: PendingPurpose) -> String {
@@ -513,6 +592,12 @@ impl AccountStore {
             .await
             .map_err(|error| AuthError::Storage(error.to_string()))
     }
+}
+
+/// Remembered sign-ins live beside the accounts file (`accounts.json` ->
+/// `accounts.sessions.json`).
+fn sessions_path(accounts_path: &std::path::Path) -> PathBuf {
+    accounts_path.with_extension("sessions.json")
 }
 
 fn build_totp(secret_base32: &str, email: &str) -> Result<TOTP, totp_rs::TotpUrlError> {
@@ -772,6 +857,70 @@ mod tests {
         // one instead of letting the map grow forever.
         let _ = store.create_pending("rider@example.com".into(), PendingPurpose::Enrollment).await;
         assert_eq!(store.pending.read().await.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn accounts_made_while_2fa_was_off_set_up_their_authenticator_at_next_sign_in() {
+        let path = temp_path("late_setup");
+        let email = "late@example.com";
+        {
+            // Created while enforcement was off: setup completed with no real code.
+            let relaxed = AccountStore::load_with_mfa_required(path.clone(), false).await;
+            let registered = relaxed
+                .register(RegisterRequest { name: "Late".into(), email: email.into(), password: "SafeRider123".into() })
+                .await
+                .unwrap();
+            relaxed.confirm_enrollment(ConfirmEnrollmentRequest { pending_token: registered.pending_token, code: String::new() }).await.unwrap();
+        }
+        let strict = AccountStore::load_with_mfa_required(path.clone(), true).await;
+        let challenge = strict.login(LoginRequest { email: email.into(), password: "SafeRider123".into() }).await.unwrap();
+        assert!(challenge.setup_required, "the rider must be offered setup, not locked out");
+        let secret = challenge.totp_secret.clone().expect("setup shows the key");
+        assert!(challenge.totp_uri.as_deref().unwrap().starts_with("otpauth://totp/"));
+
+        // A wrong code is still refused.
+        let wrong = strict.verify_login_mfa(VerifyMfaRequest { pending_token: challenge.pending_token.clone(), code: "000000".into() }).await;
+        assert!(wrong.is_err());
+        // The first real code completes setup and signs in.
+        let code = build_totp(&secret, email).unwrap().generate_current().unwrap();
+        let signed_in = strict.verify_login_mfa(VerifyMfaRequest { pending_token: challenge.pending_token, code }).await.unwrap();
+        assert!(strict.authenticate(&signed_in.token).await.is_some());
+
+        let next = strict.login(LoginRequest { email: email.into(), password: "SafeRider123".into() }).await.unwrap();
+        assert!(!next.setup_required && next.totp_secret.is_none(), "after setup, sign-in just asks for a code");
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(sessions_path(&path));
+    }
+
+    #[tokio::test]
+    async fn sign_ins_survive_a_restart_and_logout_removes_them() {
+        let path = temp_path("remembered");
+        let token = {
+            let store = AccountStore::load_with_mfa_required(path.clone(), true).await;
+            register_and_confirm(&store, "keep@example.com", "SafeRider123").await.token
+        };
+        let restarted = AccountStore::load_with_mfa_required(path.clone(), true).await;
+        assert!(restarted.authenticate(&token).await.is_some(), "a deploy must not sign riders out");
+        restarted.logout(&token).await;
+        let again = AccountStore::load_with_mfa_required(path.clone(), true).await;
+        assert!(again.authenticate(&token).await.is_none());
+        let stored = std::fs::read_to_string(sessions_path(&path)).unwrap_or_default();
+        assert!(!stored.contains(&token), "raw tokens are never written to disk");
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(sessions_path(&path));
+    }
+
+    #[tokio::test]
+    async fn expired_sign_ins_are_refused() {
+        let path = temp_path("expired");
+        let store = AccountStore::load_with_mfa_required(path.clone(), true).await;
+        let token = register_and_confirm(&store, "old@example.com", "SafeRider123").await.token;
+        for session in store.sessions.write().await.values_mut() {
+            session.expires_at_unix = now_unix() - 1;
+        }
+        assert!(store.authenticate(&token).await.is_none());
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(sessions_path(&path));
     }
 
     #[tokio::test]

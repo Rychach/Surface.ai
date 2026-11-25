@@ -1,0 +1,23 @@
+{
+  "originHash" : "9d9591f16061c4b2c14ba7eebb9494f540296aaea3ec0841d1f8feb01ed8aa5c",
+  "pins" : [
+    {
+      "identity" : "daily-client-ios",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/daily-co/daily-client-ios",
+      "state" : {
+        "revision" : "c164ac9b26d173e8c032e528a5d4cfff05893666",
+        "version" : "0.41.0"
+      }
+    },
+    {
+      "identity" : "ios",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/VapiAI/ios",
+      "state" : {
+        "revision" : "5fdb73d8a4475bc1d97d351e31426f3682f4663e"
+      }
+    }
+  ],
+  "version" : 3
+}

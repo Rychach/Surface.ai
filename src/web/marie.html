@@ -1,0 +1,532 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0b0f">
+<meta name="description" content="Marie, the Surface voice assistant for riders.">
+<title>Marie · Surface</title>
+<link rel="manifest" href="/marie/manifest.webmanifest">
+<link rel="icon" href="/marie/icon-192.png">
+<link rel="apple-touch-icon" href="/marie/icon-192.png">
+<style>
+  :root {
+    --bg: #0b0b0f; --surface: #16161c; --surface-2: #1f1f27; --line: #2a2a34;
+    --text: #f4f4f6; --muted: #a2a2b0; --accent: #e8453c; --accent-soft: rgba(232, 69, 60, 0.16);
+    --ok: #35c27a; --warn: #f0a63a; --radius: 18px;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { display: flex; flex-direction: column; min-height: 100dvh;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  button, input { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  .hidden { display: none !important; }
+  header { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px 6px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 20px; letter-spacing: .2px; }
+  .brand img { width: 30px; height: 30px; border-radius: 9px; }
+  .brand small { display: block; font-weight: 500; font-size: 12px; color: var(--muted); letter-spacing: .4px; }
+  .icon-btn { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; font-size: 14px; }
+  main { flex: 1; display: flex; flex-direction: column; padding: 8px 16px 16px; gap: 14px; max-width: 560px; width: 100%; margin: 0 auto; }
+
+  /* Sign in */
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; }
+  .card h1 { font-size: 26px; margin: 4px 0 6px; }
+  .card p { color: var(--muted); margin: 0 0 14px; }
+  .tabs { display: flex; background: var(--surface-2); border-radius: 12px; padding: 4px; margin-bottom: 14px; }
+  .tabs button { flex: 1; border: 0; background: transparent; padding: 10px; border-radius: 9px; color: var(--muted); font-weight: 600; }
+  .tabs button.active { background: var(--accent-soft); color: var(--text); }
+  label { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 6px; }
+  input[type=text], input[type=email], input[type=password], input[type=number] {
+    width: 100%; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 13px 14px; outline: none; }
+  input:focus { border-color: var(--accent); }
+  .primary { width: 100%; margin-top: 16px; background: var(--accent); border: 0; border-radius: 14px; padding: 14px; font-weight: 700; font-size: 17px; }
+  .primary:disabled { opacity: .55; }
+  .error { color: #ff8a80; font-size: 14px; margin-top: 10px; min-height: 1em; }
+  .setup { background: var(--bg); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-top: 12px; }
+  .setup h2 { font-size: 17px; margin: 0 0 6px; }
+  .setup p { margin: 0 0 10px; font-size: 14px; }
+  .setup a.primary { display: block; text-align: center; text-decoration: none; color: var(--text); margin-top: 6px; }
+  .key { font-family: ui-monospace, Menlo, monospace; letter-spacing: 1px; word-break: break-all; background: var(--surface-2); border-radius: 10px; padding: 10px 12px; margin: 8px 0; }
+  .codes { font-family: ui-monospace, Menlo, monospace; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 10px 0; }
+
+  /* Talk */
+  .bike { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .bike .label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .8px; }
+  .bike .name { font-weight: 700; font-size: 17px; }
+  .stage { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 18px 0 6px; }
+  .mic-wrap { position: relative; width: 196px; height: 196px; display: grid; place-items: center; }
+  .ring { position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(circle, var(--accent-soft) 0%, transparent 70%);
+    transform: scale(var(--level, 0.85)); transition: transform 90ms linear; }
+  .mic { position: relative; width: 148px; height: 148px; border-radius: 50%; border: 2px solid var(--accent);
+    background: var(--surface); display: grid; place-items: center; box-shadow: 0 12px 40px rgba(0,0,0,.45); }
+  .mic svg { width: 58px; height: 58px; fill: var(--text); }
+  .mic.live { background: var(--accent); border-color: var(--accent); }
+  .mic.busy { opacity: .7; }
+  .status { font-size: 22px; font-weight: 700; }
+  .hint { color: var(--muted); font-size: 14px; text-align: center; min-height: 1.4em; }
+  .chips { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
+  .chips::-webkit-scrollbar { display: none; }
+  .chip { flex: 0 0 auto; background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 9px 14px; font-size: 14px; }
+  .feed { display: flex; flex-direction: column; gap: 8px; }
+  .msg { max-width: 88%; padding: 10px 13px; border-radius: 16px; font-size: 15px; white-space: pre-wrap; word-wrap: break-word; }
+  .msg.user { align-self: flex-end; background: var(--surface-2); border-bottom-right-radius: 6px; }
+  .msg.assistant { align-self: flex-start; background: var(--surface); border: 1px solid var(--line); border-bottom-left-radius: 6px; }
+  .tool { align-self: flex-start; font-size: 13px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
+  .tool::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+  .action { align-self: stretch; background: var(--accent-soft); border: 1px solid var(--accent); border-radius: 14px; padding: 12px 14px; }
+  .action a { color: var(--text); font-weight: 700; text-decoration: none; display: block; }
+  .action span { color: var(--muted); font-size: 13px; }
+  .empty { color: var(--muted); font-size: 14px; text-align: center; padding: 8px; }
+
+  /* Sheets */
+  .sheet-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: flex-end; z-index: 10; }
+  .sheet { width: 100%; max-width: 560px; margin: 0 auto; max-height: 82dvh; overflow-y: auto; background: var(--surface);
+    border-radius: 22px 22px 0 0; padding: 18px 18px calc(18px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
+  .sheet h2 { margin: 0 0 4px; font-size: 20px; }
+  .sheet .sub { color: var(--muted); font-size: 14px; margin: 0 0 12px; }
+  .fact { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding: 11px 0; border-bottom: 1px solid var(--line); }
+  .fact small { display: block; color: var(--muted); font-size: 12px; }
+  .link-btn { background: none; border: 0; color: var(--accent); font-weight: 600; padding: 4px 0; }
+  .row { display: flex; gap: 10px; }
+  .row > div { flex: 1; }
+  .toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+    background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; padding: 10px 16px; font-size: 14px; z-index: 20; max-width: 90%; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><img src="/marie/icon-192.png" alt=""><div>Marie<small>SURFACE VOICE ASSISTANT</small></div></div>
+  <div id="menu" class="hidden"><button class="icon-btn" id="openMemory">What Marie knows</button></div>
+</header>
+
+<main>
+  <!-- Sign in / create account -->
+  <section id="auth" class="card hidden">
+    <h1>Ride with Marie</h1>
+    <p>Sign in with your Surface account to talk to Marie.</p>
+    <div class="tabs"><button id="tabSignIn" class="active">Sign in</button><button id="tabCreate">Create account</button></div>
+    <form id="authForm" autocomplete="on">
+      <div id="nameField" class="hidden"><label for="name">Your name</label><input id="name" type="text" autocomplete="name"></div>
+      <label for="email">Email</label><input id="email" type="email" autocomplete="email" required>
+      <label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required>
+      <div id="setup" class="setup hidden">
+        <h2>Set up two-factor sign-in</h2>
+        <p>Add Surface to an authenticator app (Google Authenticator, Authy, 1Password…). You only do this once.</p>
+        <a class="primary" id="setupLink" href="#">Open in authenticator app</a>
+        <p style="margin-top:12px">Or add it by hand with this key:</p>
+        <div class="key" id="setupKey"></div>
+        <button type="button" class="icon-btn" id="copyKey">Copy key</button>
+      </div>
+      <div id="codeField" class="hidden"><label for="code" id="codeLabel">6-digit code from your authenticator app</label><input id="code" type="text" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="16"></div>
+      <button class="primary" id="authSubmit" type="submit">Sign in</button>
+      <div class="error" id="authError" role="alert"></div>
+    </form>
+    <div id="recovery" class="hidden">
+      <h1>Save your recovery codes</h1>
+      <p>Each works once if you lose access to your authenticator.</p>
+      <div class="codes" id="recoveryCodes"></div>
+      <button class="primary" id="recoveryDone">I've saved them</button>
+    </div>
+  </section>
+
+  <!-- Talk -->
+  <section id="talk" class="hidden" style="display:flex;flex-direction:column;gap:14px">
+    <div class="card bike">
+      <div><div class="label">Your bike</div><div class="name" id="bikeName"></div></div>
+      <button class="icon-btn" id="editBike">Change</button>
+    </div>
+    <div class="stage">
+      <div class="mic-wrap"><div class="ring" id="ring"></div>
+        <button class="mic" id="mic" aria-label="Talk to Marie">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg>
+        </button>
+      </div>
+      <div class="status" id="status">Tap to talk</div>
+      <div class="hint" id="hint">Ask about your bike, the road, the law, or what's near you.</div>
+    </div>
+    <div class="chips" id="chips"></div>
+    <div class="feed" id="feed"><div class="empty" id="feedEmpty">Your conversation with Marie shows up here.</div></div>
+  </section>
+</main>
+
+<!-- What Marie knows -->
+<div class="sheet-backdrop hidden" id="memorySheet">
+  <div class="sheet" role="dialog" aria-label="What Marie knows">
+    <h2>What Marie knows</h2>
+    <p class="sub">Marie remembers what you tell her and learns your preferences from conversations. Remove anything, any time.</p>
+    <div id="memoryList"></div>
+    <div id="memoryHabits"></div>
+    <div class="row" style="margin-top:14px">
+      <button class="icon-btn" id="forgetAll">Forget everything</button>
+      <button class="icon-btn" id="signOut">Sign out</button>
+      <button class="icon-btn" id="closeMemory">Close</button>
+    </div>
+  </div>
+</div>
+
+<!-- Bike -->
+<div class="sheet-backdrop hidden" id="bikeSheet">
+  <div class="sheet" role="dialog" aria-label="Your bike">
+    <h2>Your bike</h2>
+    <p class="sub">Marie answers rider-aid and owner's-manual questions for this bike.</p>
+    <div class="row">
+      <div><label for="bikeMake">Make</label><input id="bikeMake" type="text" placeholder="Yamaha"></div>
+      <div><label for="bikeYear">Year</label><input id="bikeYear" type="number" inputmode="numeric" placeholder="2025"></div>
+    </div>
+    <label for="bikeModel">Model</label><input id="bikeModel" type="text" placeholder="MT-10 SP">
+    <button class="primary" id="saveBike">Save</button>
+  </div>
+</div>
+
+<div class="toast hidden" id="toast" role="status"></div>
+
+<script type="module">
+import Vapi from "/marie/vapi.js";
+
+// ---- Small helpers -------------------------------------------------------
+const $ = (id) => document.getElementById(id);
+const store = {
+  get(key, fallback) { try { const v = localStorage.getItem(key); return v === null ? fallback : JSON.parse(v); } catch { return fallback; } },
+  set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch {} },
+  remove(key) { try { localStorage.removeItem(key); } catch {} },
+};
+function toast(text) {
+  const el = $("toast"); el.textContent = text; el.classList.remove("hidden");
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => el.classList.add("hidden"), 3500);
+}
+class ApiError extends Error { constructor(status, message) { super(message); this.status = status; } }
+async function api(path, body = {}, withAuth = true) {
+  const headers = { "Content-Type": "application/json" };
+  if (withAuth && state.token) headers.Authorization = `Bearer ${state.token}`;
+  const response = await fetch(path, { method: "POST", headers, body: JSON.stringify(body) });
+  let reply = {};
+  try { reply = await response.json(); } catch {}
+  if (!response.ok) throw new ApiError(response.status, reply.error || `Server error ${response.status}`);
+  return reply;
+}
+
+// ---- State ---------------------------------------------------------------
+const state = {
+  token: store.get("marie.token", null),
+  name: store.get("marie.name", ""),
+  bike: store.get("marie.bike", { make: "Yamaha", model: "MT-10 SP", year: "2025" }),
+  mode: "signin", pendingToken: null, needsCode: false,
+  vapi: null, session: null, live: false, connecting: false, pendingSay: null,
+  location: null, lastContextSent: 0, pollTimer: null, wakeLock: null, watchId: null,
+  lastRole: null, lastBubble: null,
+};
+
+// ---- Screens -------------------------------------------------------------
+function showAuth() {
+  $("auth").classList.remove("hidden"); $("talk").classList.add("hidden"); $("menu").classList.add("hidden");
+}
+function showTalk() {
+  $("auth").classList.add("hidden"); $("talk").classList.remove("hidden"); $("menu").classList.remove("hidden");
+  renderBike(); renderChips();
+}
+function setMode(mode) {
+  state.mode = mode; state.pendingToken = null; state.needsCode = false;
+  $("tabSignIn").classList.toggle("active", mode === "signin");
+  $("tabCreate").classList.toggle("active", mode === "create");
+  $("nameField").classList.toggle("hidden", mode !== "create");
+  $("codeField").classList.add("hidden"); $("setup").classList.add("hidden");
+  $("password").autocomplete = mode === "create" ? "new-password" : "current-password";
+  $("authSubmit").textContent = mode === "create" ? "Create account" : "Sign in";
+  $("authError").textContent = "";
+}
+$("tabSignIn").onclick = () => setMode("signin");
+$("tabCreate").onclick = () => setMode("create");
+
+$("authForm").onsubmit = async (event) => {
+  event.preventDefault();
+  const button = $("authSubmit"); button.disabled = true; $("authError").textContent = "";
+  try {
+    if (state.needsCode) {
+      const code = $("code").value.trim();
+      const path = state.mode === "create" ? "/api/auth/mfa/enroll/confirm" : "/api/auth/mfa/verify";
+      finishSignIn(await api(path, { pending_token: state.pendingToken, code }, false));
+      return;
+    }
+    const email = $("email").value.trim(), password = $("password").value;
+    if (state.mode === "create") {
+      const reply = await api("/api/auth/register", { name: $("name").value.trim() || "Rider", email, password }, false);
+      state.pendingToken = reply.pending_token;
+      if (reply.mfa_required) { showSetup(reply.totp_secret, reply.totp_uri); return; }
+      finishSignIn(await api("/api/auth/mfa/enroll/confirm", { pending_token: reply.pending_token, code: "" }, false));
+    } else {
+      const reply = await api("/api/auth/login", { email, password }, false);
+      state.pendingToken = reply.pending_token;
+      if (reply.setup_required) { showSetup(reply.totp_secret, reply.totp_uri); return; }
+      if (reply.mfa_required) { askForCode("6-digit code from your authenticator app, or a recovery code", ""); return; }
+      finishSignIn(await api("/api/auth/mfa/verify", { pending_token: reply.pending_token, code: "" }, false));
+    }
+  } catch (error) {
+    $("authError").textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+};
+function askForCode(label, message) {
+  state.needsCode = true; $("codeField").classList.remove("hidden"); $("authSubmit").textContent = "Continue";
+  $("codeLabel").textContent = label; $("code").value = "";
+  $("authError").textContent = message; $("code").focus();
+}
+// First-time setup: one tap opens the authenticator app (otpauth link); the
+// key is shown in groups of four as a fallback for typing it in.
+function showSetup(secret, uri) {
+  $("setup").classList.remove("hidden");
+  $("setupLink").href = uri || "#";
+  $("setupKey").textContent = (secret || "").replace(/(.{4})/g, "$1 ").trim();
+  $("copyKey").onclick = async () => {
+    try { await navigator.clipboard.writeText(secret); toast("Key copied"); } catch { toast("Couldn't copy; type the key instead."); }
+  };
+  askForCode("Then enter the 6-digit code it shows", "");
+}
+function finishSignIn(reply) {
+  $("setup").classList.add("hidden");
+  state.token = reply.token; state.name = reply.account?.name || "";
+  store.set("marie.token", state.token); store.set("marie.name", state.name);
+  if (reply.recovery_codes?.length) {
+    $("authForm").classList.add("hidden"); $("recovery").classList.remove("hidden");
+    $("recoveryCodes").replaceChildren(...reply.recovery_codes.map((c) => Object.assign(document.createElement("div"), { textContent: c })));
+    return;
+  }
+  showTalk();
+}
+$("recoveryDone").onclick = () => { $("recovery").classList.add("hidden"); $("authForm").classList.remove("hidden"); showTalk(); };
+
+function signOut() {
+  endCall();
+  if (state.token) api("/api/auth/logout", {}).catch(() => {});
+  state.token = null; store.remove("marie.token");
+  $("memorySheet").classList.add("hidden"); setMode("signin"); showAuth();
+}
+$("signOut").onclick = signOut;
+
+// ---- Bike ----------------------------------------------------------------
+function renderBike() {
+  const { make, model, year } = state.bike;
+  $("bikeName").textContent = [year, make, model].filter(Boolean).join(" ") || "Add your bike";
+}
+$("editBike").onclick = () => {
+  $("bikeMake").value = state.bike.make || ""; $("bikeModel").value = state.bike.model || ""; $("bikeYear").value = state.bike.year || "";
+  $("bikeSheet").classList.remove("hidden");
+};
+$("saveBike").onclick = () => {
+  state.bike = { make: $("bikeMake").value.trim(), model: $("bikeModel").value.trim(), year: $("bikeYear").value.trim() };
+  store.set("marie.bike", state.bike); renderBike(); $("bikeSheet").classList.add("hidden"); sendContext(true);
+};
+$("bikeSheet").onclick = (event) => { if (event.target === $("bikeSheet")) $("bikeSheet").classList.add("hidden"); };
+
+// ---- Conversation feed ---------------------------------------------------
+const TOOL_LABELS = {
+  get_my_location: "Checked your location", search_in_maps: "Searched your maps app", start_navigation: "Started navigation",
+  get_weather: "Checked the weather", web_search: "Searched the web", read_webpage: "Read a web page",
+  lookup_traffic_law: "Checked California law", lookup_rider_aid: "Checked your bike's rider aids",
+  lookup_owner_manual: "Checked your owner's manual", riding_coach: "Riding coach", remember_about_rider: "Remembered that",
+  forget_about_rider: "Forgot that", recall_rider_memory: "Checked what I know about you",
+  get_garage: "Checked your garage", get_profile: "Read your profile", report_road_hazard: "Reported a road hazard",
+  save_place: "Saved a place", get_ride_status: "Checked ride status",
+};
+function addToFeed(node) {
+  $("feedEmpty")?.remove();
+  $("feed").prepend(node);
+}
+function addTranscript(role, text) {
+  if (!text) return;
+  if (state.lastRole === role && state.lastBubble) {
+    state.lastBubble.textContent += " " + text;
+    return;
+  }
+  const bubble = document.createElement("div");
+  bubble.className = `msg ${role === "user" ? "user" : "assistant"}`;
+  bubble.textContent = text;
+  addToFeed(bubble);
+  state.lastRole = role; state.lastBubble = bubble;
+}
+function addTool(name) {
+  const line = document.createElement("div");
+  line.className = "tool"; line.textContent = TOOL_LABELS[name] || name.replaceAll("_", " ");
+  addToFeed(line); state.lastRole = null; state.lastBubble = null;
+}
+function addMapAction(url, label) {
+  let safe;
+  try { safe = new URL(url); } catch { return; }
+  const allowed = safe.protocol === "https:" && (
+    (safe.hostname === "www.google.com" && safe.pathname.startsWith("/maps")) ||
+    safe.hostname === "maps.apple.com" ||
+    ((safe.hostname === "waze.com" || safe.hostname === "www.waze.com") && safe.pathname.startsWith("/ul")));
+  if (!allowed) return;
+  const card = document.createElement("div"); card.className = "action";
+  const link = Object.assign(document.createElement("a"), { href: safe.href, target: "_blank", rel: "noopener", textContent: "Open in maps ›" });
+  const note = Object.assign(document.createElement("span"), { textContent: label || "" });
+  card.append(link, note); addToFeed(card);
+  state.lastRole = null; state.lastBubble = null;
+}
+
+// ---- Quick questions -----------------------------------------------------
+function renderChips() {
+  const bike = [state.bike.make, state.bike.model].filter(Boolean).join(" ") || "my bike";
+  const prompts = ["Where am I?", "Find gas near me", "Is lane splitting legal?", `How do I turn off traction control on my ${bike}?`,
+    "What tire pressure should I run?", "What do you know about me?"];
+  $("chips").replaceChildren(...prompts.map((text) => {
+    const chip = Object.assign(document.createElement("button"), { className: "chip", textContent: text });
+    chip.onclick = () => say(text);
+    return chip;
+  }));
+}
+function say(text) {
+  if (state.live && state.vapi) {
+    addTranscript("user", text);
+    state.vapi.send({ type: "add-message", message: { role: "user", content: text } });
+  } else {
+    state.pendingSay = text; startCall();
+  }
+}
+
+// ---- Context: bike + location -------------------------------------------
+function contextSnapshot() {
+  const context = { garage: [{ name: [state.bike.make, state.bike.model].filter(Boolean).join(" "), make: state.bike.make, model: state.bike.model, year: state.bike.year }],
+    profile: { name: state.name }, settings: { app: "marie-web" } };
+  if (state.location) context.location = state.location;
+  return context;
+}
+async function sendContext(force = false) {
+  if (!state.session) return;
+  const now = Date.now();
+  if (!force && now - state.lastContextSent < 15000) return;
+  state.lastContextSent = now;
+  try { await api("/api/voice/vapi/context", { surface_session: state.session, context: contextSnapshot() }); } catch {}
+}
+function startLocation() {
+  if (!("geolocation" in navigator) || state.watchId !== null) return;
+  state.watchId = navigator.geolocation.watchPosition((position) => {
+    const c = position.coords;
+    state.location = { latitude: c.latitude, longitude: c.longitude, accuracy_m: c.accuracy,
+      speed_kmh: c.speed ? c.speed * 3.6 : 0, timestamp_unix: Math.round(position.timestamp / 1000) };
+    sendContext();
+  }, () => {}, { enableHighAccuracy: true, maximumAge: 15000, timeout: 20000 });
+}
+
+// ---- The call ------------------------------------------------------------
+function setStatus(text, hint) { $("status").textContent = text; if (hint !== undefined) $("hint").textContent = hint; }
+function setMic(mode) {
+  $("mic").classList.toggle("live", mode === "live"); $("mic").classList.toggle("busy", mode === "busy");
+  $("mic").setAttribute("aria-label", mode === "live" ? "End the conversation" : "Talk to Marie");
+}
+$("mic").onclick = () => (state.live || state.connecting ? endCall() : startCall());
+
+async function startCall() {
+  if (state.live || state.connecting) return;
+  state.connecting = true; setMic("busy"); setStatus("Connecting…", "Allow the microphone when asked.");
+  startLocation();
+  try {
+    const opened = await api("/api/voice/vapi/session", { context: contextSnapshot() });
+    if (!opened.assistant_id || !opened.public_key) throw new Error("The Surface server isn't set up for voice yet.");
+    state.session = opened.surface_session;
+    const vapi = new Vapi(opened.public_key);
+    state.vapi = vapi;
+    vapi.on("call-start", onCallStart);
+    vapi.on("call-end", () => endCall(true));
+    vapi.on("speech-start", () => setStatus("Marie is speaking", "Talk over her any time to interrupt."));
+    vapi.on("speech-end", () => state.live && setStatus("Listening", "Go ahead, Marie is listening."));
+    vapi.on("volume-level", (level) => $("ring").style.setProperty("--level", String(0.85 + Math.min(level, 1) * 0.4)));
+    vapi.on("message", onMessage);
+    vapi.on("error", (error) => {
+      const text = error?.error?.message || error?.message || error?.errorMsg || "Voice connection problem.";
+      toast(typeof text === "string" ? text : "Voice connection problem."); endCall();
+    });
+    await vapi.start(opened.assistant_id, {
+      variableValues: { surface_session: opened.surface_session, rider_memory: opened.rider_memory || "Nothing yet.", rider_name: opened.first_name || "there" },
+    });
+  } catch (error) {
+    state.connecting = false; setMic("idle"); setStatus("Tap to talk", "");
+    if (error instanceof ApiError && error.status === 401) { toast("Please sign in again."); signOut(); return; }
+    toast(error.message || "Couldn't start the conversation.");
+    cleanupSession();
+  }
+}
+async function onCallStart() {
+  state.connecting = false; state.live = true; setMic("live");
+  setStatus("Listening", "Go ahead, Marie is listening. Tap the button to end.");
+  sendContext(true);
+  try { state.wakeLock = await navigator.wakeLock?.request("screen"); } catch {}
+  state.pollTimer = setInterval(pollCommands, 1000);
+  if (state.pendingSay) { const text = state.pendingSay; state.pendingSay = null; setTimeout(() => say(text), 400); }
+}
+function onMessage(message) {
+  if (!message || typeof message !== "object") return;
+  if (message.type === "transcript" && message.transcriptType === "final") {
+    addTranscript(message.role, message.transcript);
+  } else if (message.type === "tool-calls") {
+    for (const call of message.toolCallList || []) addTool(call.function?.name || "");
+  }
+}
+async function pollCommands() {
+  if (!state.session) return;
+  try {
+    const reply = await api("/api/voice/vapi/commands", { surface_session: state.session });
+    for (const command of reply.commands || []) {
+      if (command.action === "open_url") { addMapAction(command.url, command.label); window.open(command.url, "_blank", "noopener"); }
+      else if (command.action) toast(`Marie: ${command.action.replaceAll("_", " ")}`);
+    }
+  } catch {}
+}
+function cleanupSession() {
+  if (state.session) { const id = state.session; state.session = null; api("/api/voice/vapi/end", { surface_session: id }).catch(() => {}); }
+}
+function endCall(fromVapi = false) {
+  clearInterval(state.pollTimer); state.pollTimer = null;
+  if (state.vapi && !fromVapi) { try { state.vapi.stop(); } catch {} }
+  state.vapi = null; state.live = false; state.connecting = false;
+  state.wakeLock?.release?.().catch?.(() => {}); state.wakeLock = null;
+  cleanupSession(); setMic("idle"); setStatus("Tap to talk", "Ask about your bike, the road, the law, or what's near you.");
+  $("ring").style.setProperty("--level", "0.85");
+}
+
+// ---- What Marie knows ----------------------------------------------------
+async function loadMemory() {
+  const list = $("memoryList"), habits = $("memoryHabits");
+  list.replaceChildren(Object.assign(document.createElement("p"), { className: "sub", textContent: "Loading…" })); habits.replaceChildren();
+  try {
+    const reply = await api("/api/memory", {});
+    const facts = reply.facts || [];
+    if (!facts.length) list.replaceChildren(Object.assign(document.createElement("p"), { className: "sub", textContent: "Nothing yet. Talk to Marie and she'll learn your preferences." }));
+    else list.replaceChildren(...facts.map((fact) => {
+      const row = document.createElement("div"); row.className = "fact";
+      const text = document.createElement("div"); text.textContent = fact.text;
+      text.append(Object.assign(document.createElement("small"), { textContent: fact.source === "rider" ? "You asked her to remember" : "Learned from a conversation" }));
+      const remove = Object.assign(document.createElement("button"), { className: "link-btn", textContent: "Forget" });
+      remove.onclick = async () => { await api("/api/memory/forget", { fact: fact.text }).catch((e) => toast(e.message)); loadMemory(); };
+      row.append(text, remove); return row;
+    }));
+    if ((reply.frequent_requests || []).length) {
+      habits.append(Object.assign(document.createElement("p"), { className: "sub", textContent: "Your frequent requests: " + reply.frequent_requests.join(" · ") }));
+    }
+  } catch (error) {
+    if (error.status === 401) { signOut(); return; }
+    list.replaceChildren(Object.assign(document.createElement("p"), { className: "sub", textContent: error.message }));
+  }
+}
+$("openMemory").onclick = () => { $("memorySheet").classList.remove("hidden"); loadMemory(); };
+$("closeMemory").onclick = () => $("memorySheet").classList.add("hidden");
+$("memorySheet").onclick = (event) => { if (event.target === $("memorySheet")) $("memorySheet").classList.add("hidden"); };
+$("forgetAll").onclick = async () => {
+  if (!confirm("Forget everything Marie knows about you? This can't be undone.")) return;
+  await api("/api/memory/forget", { all: true }).catch((e) => toast(e.message)); loadMemory();
+};
+
+// ---- Start ---------------------------------------------------------------
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/marie/sw.js", { scope: "/marie/" }).catch(() => {});
+document.addEventListener("visibilitychange", async () => {
+  if (document.visibilityState === "visible" && state.live && !state.wakeLock) {
+    try { state.wakeLock = await navigator.wakeLock?.request("screen"); } catch {}
+  }
+});
+setMode("signin");
+state.token ? showTalk() : showAuth();
+</script>
+</body>
+</html>

@@ -37,12 +37,12 @@ struct VoiceDemoView: View {
                     Text(statusTitle).font(.headline)
                     Text(statusDetail).font(.caption).foregroundStyle(statusIsError ? SurfaceTheme.warning : SurfaceTheme.muted)
                     Toggle(isOn: $voice.handsFree) {
-                        Text("Hands-free: say “Hey Surface”").font(.caption)
+                        Text("Hands-free: say “Hey Marie”").font(.caption)
                     }
                     .tint(accent)
                     .padding(.top, 4)
                     if voice.handsFree {
-                        Label(voice.wakeOnDevice ? "“Hey Surface” is detected on your phone. Nothing is sent while it waits." : "“Hey Surface” is detected in the cloud because on-device recognition isn't available.",
+                        Label(voice.wakeOnDevice ? "“Hey Marie” is detected on your phone. Nothing is sent while it waits." : "“Hey Marie” is detected in the cloud because on-device recognition isn't available.",
                               systemImage: voice.wakeOnDevice ? "lock.shield.fill" : "cloud.fill")
                             .font(.caption2)
                             .foregroundStyle(voice.wakeOnDevice ? SurfaceTheme.success : SurfaceTheme.warning)
@@ -90,7 +90,7 @@ struct VoiceDemoView: View {
         switch voice.state {
         case .idle: return "Tap the mic to start"
         case .connecting: return "Connecting…"
-        case .listening: return waitingForWakePhrase ? "Waiting for “Hey Surface”" : "Listening"
+        case .listening: return waitingForWakePhrase ? "Waiting for “Hey Marie”" : "Listening"
         case .speaking: return "Speaking"
         case .error: return "Couldn't connect"
         }
@@ -103,7 +103,7 @@ struct VoiceDemoView: View {
         switch voice.state {
         case .idle: return "Then just talk, or tap any example below."
         case .connecting: return "Opening a secure voice session."
-        case .listening: return waitingForWakePhrase ? "Say “Hey Surface”, then ask or give a command." : "Ask a question or give a command."
+        case .listening: return waitingForWakePhrase ? "Say “Hey Marie”, then ask or give a command." : "Ask a question or give a command."
         case .speaking: return "Your assistant is answering."
         case .error(let message): return message
         }
@@ -327,7 +327,7 @@ struct VoiceFloatingButton: View {
         case .connecting: return "Connecting…"
         case .speaking: return "Speaking…"
         case .error: return "Tap to retry"
-        case .listening: return voice.handsFree && !voice.isAwake ? "Say “Hey Surface”" : "Listening"
+        case .listening: return voice.handsFree && !voice.isAwake ? "Say “Hey Marie”" : "Listening"
         }
     }
 

@@ -31,6 +31,7 @@
 		100000000000000000000043 /* RiderProfileView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000018 /* RiderProfileView.swift */; };
 		100000000000000000000A01 /* VoiceDemoView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000A02 /* VoiceDemoView.swift */; };
 		100000000000000000000A03 /* WakeWordListener.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000A04 /* WakeWordListener.swift */; };
+		1000000000000000000000A2 /* Vapi in Frameworks */ = {isa = PBXBuildFile; productRef = 1000000000000000000000A1 /* Vapi */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -60,6 +61,17 @@
 		100000000000000000000A02 /* VoiceDemoView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceDemoView.swift; sourceTree = "<group>"; };
 		100000000000000000000A04 /* WakeWordListener.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WakeWordListener.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		1000000000000000000000A3 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				1000000000000000000000A2 /* Vapi in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
 		100000000000000000000001 = {
@@ -108,6 +120,7 @@
 			buildConfigurationList = 100000000000000000000101 /* Build configuration list for PBXNativeTarget "CloudSurf" */;
 			buildPhases = (
 				100000000000000000000020 /* Sources */,
+				1000000000000000000000A3 /* Frameworks */,
 				100000000000000000000021 /* Resources */,
 			);
 			buildRules = (
@@ -115,6 +128,9 @@
 			dependencies = (
 			);
 			name = CloudSurf;
+			packageProductDependencies = (
+				1000000000000000000000A1 /* Vapi */,
+			);
 			productName = CloudSurf;
 			productReference = 100000000000000000000005 /* CloudSurf.app */;
 			productType = "com.apple.product-type.application";
@@ -137,6 +153,9 @@
 				Base,
 			);
 			mainGroup = 100000000000000000000001;
+			packageReferences = (
+				1000000000000000000000A0 /* XCRemoteSwiftPackageReference "ios" */,
+			);
 			productRefGroup = 100000000000000000000002 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
@@ -287,6 +306,10 @@
 				CLANG_USE_HEADERMAP = YES;
 				DEAD_CODE_STRIPPING = YES;
 				INFOPLIST_FILE = Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
 				INFOPLIST_KEY_CFBundleDisplayName = Surface;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.navigation";
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
@@ -315,7 +338,11 @@
 				HEADERMAP_INCLUDES_FRAMEWORK_ENTRIES = YES;
 				HEADERMAP_INCLUDES_NONPUBLIC_HEADERS = NO;
 				INFOPLIST_FILE = Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "Cloud Surf";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				INFOPLIST_KEY_CFBundleDisplayName = Surface;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.navigation";
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				MARKETING_VERSION = 1.1;
@@ -353,6 +380,25 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		1000000000000000000000A0 /* XCRemoteSwiftPackageReference "ios" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/VapiAI/ios";
+			requirement = {
+				kind = revision;
+				revision = 5fdb73d8a4475bc1d97d351e31426f3682f4663e;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		1000000000000000000000A1 /* Vapi */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 1000000000000000000000A0 /* XCRemoteSwiftPackageReference "ios" */;
+			productName = Vapi;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 100000000000000000000000 /* Project object */;
 }

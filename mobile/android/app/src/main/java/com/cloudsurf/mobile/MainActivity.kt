@@ -92,15 +92,26 @@ private fun SurfaceApp() {
 
     // One voice session shared by the Ride card and the Voice demo tab.
     val voiceAssistant = remember { VoiceAssistantClient(context) }
-    val micPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) voiceAssistant.start(settings.serverUrl, sessionStore.token)
+    // Microphone is required; location is optional but lets "near me" questions
+    // and searches use where the rider is instead of asking them.
+    val voicePermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
+        if (results[Manifest.permission.RECORD_AUDIO] == true || voiceAssistant.hasMicPermission()) {
+            voiceAssistant.start(settings.serverUrl, sessionStore.token)
+        }
     }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     val startVoice = {
-        if (voiceAssistant.hasMicPermission()) {
+        if (voiceAssistant.hasMicPermission() && voiceAssistant.hasLocationPermission()) {
             voiceAssistant.start(settings.serverUrl, sessionStore.token)
         } else {
-            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            // Android skips the dialog for anything already decided and returns at once.
+            voicePermissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.RECORD_AUDIO,
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+                )
+            )
         }
     }
 

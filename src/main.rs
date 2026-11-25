@@ -5,16 +5,24 @@ mod community;
 mod coyote;
 mod hud;
 mod hud_transport;
+mod knowledge;
 mod live;
+mod memory;
 mod navigation;
+mod owner_manual;
 mod routing;
 mod proximity;
+mod rider_aids;
+mod rider_law;
+mod riding_coach;
 mod route_safety;
 mod safety;
 mod surface;
 mod telemetry;
 mod ui;
+mod vapi;
 mod voice_tools;
+mod web_app;
 mod wake;
 mod web_tools;
 
@@ -199,6 +207,37 @@ async fn main() {
                 std::process::exit(1);
             }
         }
+        // Prints the Vapi assistant definition for this server's public URL.
+        Some("vapi-assistant") => {
+            let Some(public_url) = args.next() else {
+                eprintln!("Usage: cloud_surf vapi-assistant <public-https-url>");
+                std::process::exit(2);
+            };
+            let credential_id = env::var("VAPI_CREDENTIAL_ID").ok().filter(|value| !value.is_empty());
+            let model = env::var("VAPI_MODEL").unwrap_or_else(|_| vapi::DEFAULT_MODEL.to_owned());
+            let learnings_id = env::var("VAPI_LEARNINGS_OUTPUT_ID").ok().filter(|value| !value.is_empty());
+            let definition = vapi::assistant_definition(&public_url, credential_id.as_deref(), &model, learnings_id.as_deref());
+            println!("{}", serde_json::to_string_pretty(&definition).unwrap_or_default());
+        }
+        // Creates the Vapi assistant, or updates VAPI_ASSISTANT_ID, using VAPI_PRIVATE_KEY.
+        Some("vapi-sync") => {
+            let Some(public_url) = args.next() else {
+                eprintln!("Usage: VAPI_PRIVATE_KEY=... cloud_surf vapi-sync <public-https-url>");
+                std::process::exit(2);
+            };
+            match vapi::sync_assistant(&public_url).await {
+                Ok(outcome) => {
+                    println!("Vapi assistant ready: {}", outcome.assistant_id);
+                    if let Some(id) = outcome.new_learnings_output_id {
+                        println!("Created the learning extraction. Add VAPI_LEARNINGS_OUTPUT_ID={id} to .env.vapi so it is reused.");
+                    }
+                }
+                Err(error) => {
+                    eprintln!("Vapi sync failed: {error}");
+                    std::process::exit(1);
+                }
+            }
+        }
         Some("--help") | Some("-h") => {
             println!("Usage: cloud_surf [live]");
             println!("       cloud_surf hud-server [port]");
@@ -365,19 +404,43 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
         .await,
     );
 
-    let voice_agent_state = voice_tools::VoiceAgentState::new(Arc::clone(&latest), Arc::clone(&hazards));
+    // What Marie remembers about each rider, kept next to the accounts file.
+    let rider_memory = Arc::new(
+        memory::RiderMemory::load(
+            env::var("HUD_MEMORY_PATH")
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(|_| std::path::PathBuf::from("data/rider_memory.json")),
+        )
+        .await,
+    );
+    // Owner's manuals the rider supplied (git-ignored data, never in the code).
+    let manuals_dir = env::var("HUD_MANUALS_DIR").unwrap_or_else(|_| "data/manuals".to_owned());
+    let owner_manuals = Arc::new(owner_manual::OwnerManuals::load_dir(std::path::Path::new(&manuals_dir)));
+    eprintln!("Owner's manuals loaded: {} {:?}", owner_manuals.len(), owner_manuals.titles());
+    let voice_agent_state = voice_tools::VoiceAgentState::new(Arc::clone(&latest), Arc::clone(&hazards))
+        .with_memory(Arc::clone(&rider_memory))
+        .with_manuals(owner_manuals);
     let voice_port = env::var("HUD_VOICE_PORT")
         .ok()
         .and_then(|value| value.parse::<u16>().ok())
         .unwrap_or_else(|| port.parse::<u16>().unwrap_or(8787) + 1);
     let voice_bind_host = bind_host.clone();
     let voice_accounts = Arc::clone(&accounts);
+    // Vapi calls run their tools through the same agent state as Gemini sessions.
+    let vapi_agent_state = voice_agent_state.clone();
+    let vapi_sessions = Arc::new(vapi::VapiSessions::new());
     tokio::spawn(async move {
         if let Err(error) = run_voice_bridge(&voice_bind_host, voice_port, voice_agent_state, voice_accounts).await {
             eprintln!("Voice bridge failed: {error}");
         }
     });
 
+    eprintln!(
+        "Marie knows {} verified California law entries, {} rider-aid entries and {} riding-coach entries",
+        rider_law::entry_count(),
+        rider_aids::entry_count(),
+        riding_coach::entry_count()
+    );
     eprintln!("HUD dashboard listening on http://{bind_host}:{port}");
     loop {
         let (mut socket, _) = listener.accept().await?;
@@ -385,6 +448,8 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
         let hazards = Arc::clone(&hazards);
         let last_spoken = Arc::clone(&last_spoken);
         let accounts = Arc::clone(&accounts);
+        let vapi_agent_state = vapi_agent_state.clone();
+        let vapi_sessions = Arc::clone(&vapi_sessions);
         tokio::spawn(async move {
             let peer_addr = socket.peer_addr().ok();
             // True when the request comes from the machine running the server,
@@ -409,7 +474,143 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                 }).and_then(|value| value.trim().parse::<usize>().ok()).unwrap_or(0);
                 let mut body = vec![0; content_length];
                 reader.read_exact(&mut body).await?;
-                let (status, content_type, response_body) = if request_line.starts_with("GET / ") {
+                // The Marie web app (HTML, script, icons) is served as raw bytes.
+                if let Some(asset) = web_app::asset(&request_line) {
+                    let head = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: {}\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
+                        asset.content_type,
+                        asset.body.len(),
+                        asset.cache_control
+                    );
+                    socket.write_all(head.as_bytes()).await?;
+                    socket.write_all(asset.body).await?;
+                    return Ok(());
+                }
+                // Case-insensitive header lookup.
+                let header = |name: &str| -> Option<String> {
+                    headers.lines().find_map(|line| {
+                        let (key, value) = line.split_once(':')?;
+                        key.trim().eq_ignore_ascii_case(name).then(|| value.trim().to_owned())
+                    })
+                };
+                let bearer = header("Authorization").and_then(|value| value.strip_prefix("Bearer ").map(str::to_owned));
+                let (status, content_type, response_body) = if request_line.starts_with("POST /vapi/tools")
+                    || request_line.starts_with("POST /vapi/events")
+                {
+                    let expected = env::var("VAPI_SERVER_SECRET").unwrap_or_default();
+                    if expected.is_empty() {
+                        ("503 Service Unavailable", "application/json", r#"{"error":"VAPI_SERVER_SECRET is not configured"}"#.to_owned())
+                    } else if !vapi::secret_matches(&header("X-Vapi-Secret").unwrap_or_default(), &expected) {
+                        ("401 Unauthorized", "application/json", r#"{"error":"invalid secret"}"#.to_owned())
+                    } else {
+                        match serde_json::from_slice::<serde_json::Value>(&body) {
+                            Ok(payload) if request_line.starts_with("POST /vapi/events") => {
+                                // End-of-call reports: what Marie learned from the conversation.
+                                let reply = vapi_sessions.handle_server_event(vapi_agent_state.memory.as_deref(), &payload).await;
+                                ("200 OK", "application/json", reply.to_string())
+                            }
+                            Ok(payload) => {
+                                // Vapi expects HTTP 200 with per-call results, even for tool errors.
+                                let reply = vapi_sessions.handle_tool_calls(&vapi_agent_state, &payload).await;
+                                ("200 OK", "application/json", reply.to_string())
+                            }
+                            Err(_) => ("400 Bad Request", "application/json", r#"{"error":"invalid JSON"}"#.to_owned()),
+                        }
+                    }
+                } else if request_line.starts_with("POST /api/memory") {
+                    // "What Marie knows" in the app: list, or forget one fact / everything.
+                    let account = match bearer.as_deref() {
+                        Some(token) => accounts.authenticate(token).await,
+                        None => None,
+                    };
+                    match (account, vapi_agent_state.memory.as_deref()) {
+                        (None, _) => ("401 Unauthorized", "application/json", r#"{"error":"Sign in to see what Marie remembers."}"#.to_owned()),
+                        (Some(_), None) => ("503 Service Unavailable", "application/json", r#"{"error":"Memory is turned off on this server."}"#.to_owned()),
+                        (Some(account), Some(memory)) if request_line.starts_with("POST /api/memory/forget") => {
+                            let payload = serde_json::from_slice::<serde_json::Value>(&body).unwrap_or(serde_json::Value::Null);
+                            if payload.get("all").and_then(|value| value.as_bool()) == Some(true) {
+                                let removed = memory.forget(&account.email, "everything").await;
+                                tracing::info!(removed, "memory_cleared_by_rider");
+                                ("200 OK", "application/json", serde_json::json!({"removed": removed}).to_string())
+                            } else if let Some(fact) = payload.get("fact").and_then(|value| value.as_str()) {
+                                let removed = memory.forget_exact(&account.email, fact).await;
+                                ("200 OK", "application/json", serde_json::json!({"removed": usize::from(removed)}).to_string())
+                            } else {
+                                ("400 Bad Request", "application/json", r#"{"error":"Send {\"fact\": ...} or {\"all\": true}."}"#.to_owned())
+                            }
+                        }
+                        (Some(account), Some(memory)) => {
+                            let mut listing = memory.recall(&account.email).await;
+                            listing["facts"] = serde_json::json!(memory
+                                .profile(&account.email)
+                                .await
+                                .facts
+                                .iter()
+                                .map(|fact| serde_json::json!({"text": fact.text, "source": fact.source, "learned_at_unix": fact.learned_at_unix}))
+                                .collect::<Vec<_>>());
+                            ("200 OK", "application/json", listing.to_string())
+                        }
+                    }
+                } else if request_line.starts_with("POST /api/voice/vapi/") {
+                    // Phone-side Vapi session management; requires a signed-in rider.
+                    let account = match bearer.as_deref() {
+                        Some(token) => accounts.authenticate(token).await,
+                        None => None,
+                    };
+                    let payload = serde_json::from_slice::<serde_json::Value>(&body).unwrap_or(serde_json::Value::Null);
+                    let session_id = payload.get("surface_session").and_then(|value| value.as_str()).unwrap_or("").to_owned();
+                    let not_found = || ("404 Not Found", "application/json", r#"{"error":"voice session not found"}"#.to_owned());
+                    match account {
+                        None => ("401 Unauthorized", "application/json", r#"{"error":"Sign in to use the voice assistant."}"#.to_owned()),
+                        Some(account) if request_line.starts_with("POST /api/voice/vapi/session") => {
+                            let id = vapi_sessions.open(account.clone()).await;
+                            if let Some(context) = payload.get("context").filter(|context| context.is_object()) {
+                                let _ = vapi_sessions.set_context(&id, &account, context.clone()).await;
+                            }
+                            // The apps get the assistant id and Vapi *public* key from here,
+                            // so no Vapi key is built into them. The private key never leaves the server.
+                            let assistant_id = env::var("VAPI_ASSISTANT_ID").unwrap_or_default();
+                            let public_key = env::var("VAPI_PUBLIC_KEY").unwrap_or_default();
+                            // Fills {{rider_memory}} at the end of Marie's instructions.
+                            let rider_memory = match &vapi_agent_state.memory {
+                                Some(memory) => memory.prompt_text(&account.email).await,
+                                None => String::new(),
+                            };
+                            tracing::info!("vapi_session_opened");
+                            (
+                                "200 OK",
+                                "application/json",
+                                serde_json::json!({
+                                    "surface_session": id,
+                                    "assistant_id": assistant_id,
+                                    "public_key": public_key,
+                                    "signed_in_as": account.name,
+                                    "first_name": live::first_name(&account.name).unwrap_or_default(),
+                                    "rider_memory": rider_memory,
+                                })
+                                .to_string(),
+                            )
+                        }
+                        Some(account) if request_line.starts_with("POST /api/voice/vapi/context") => {
+                            let context = payload.get("context").cloned().unwrap_or(serde_json::Value::Null);
+                            match vapi_sessions.set_context(&session_id, &account, context).await {
+                                Ok(()) => ("200 OK", "application/json", r#"{"accepted":true}"#.to_owned()),
+                                Err(_) => not_found(),
+                            }
+                        }
+                        Some(account) if request_line.starts_with("POST /api/voice/vapi/commands") => {
+                            match vapi_sessions.take_commands(&session_id, &account).await {
+                                Ok(commands) => ("200 OK", "application/json", serde_json::json!({"commands": commands}).to_string()),
+                                Err(_) => not_found(),
+                            }
+                        }
+                        Some(account) if request_line.starts_with("POST /api/voice/vapi/end") => {
+                            vapi_sessions.close(&session_id, &account).await;
+                            ("200 OK", "application/json", r#"{"accepted":true}"#.to_owned())
+                        }
+                        Some(_) => ("404 Not Found", "application/json", r#"{"error":"not found"}"#.to_owned()),
+                    }
+                } else if request_line.starts_with("GET / ") {
                     ("200 OK", "text/html; charset=utf-8", ui::DASHBOARD_HTML.to_owned())
                 } else if request_line.starts_with("GET /voice-test") {
                     ("200 OK", "text/html; charset=utf-8", ui::VOICE_TEST_HTML.replace("data-same-machine=\"unknown\"", &format!("data-same-machine=\"{same_machine}\"")))
