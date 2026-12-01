@@ -1,12 +1,17 @@
-//! Each rider's maintenance and repair log, pinned to parts of the bike.
+//! Each rider's paddock: their motorcycles, each with a maintenance and
+//! repair log pinned to parts of the bike, and their riding gear.
 //!
 //! The Garage page (`/marie/garage`) shows a 3D motorcycle; every record
 //! belongs to one part of it (front brake, chain, engine...). A record is
 //! either maintenance that was done, optionally with when it is next due, or
 //! a repair that is needed until the rider marks it fixed.
 //!
-//! The page saves the whole log at once; this module validates it and keeps
-//! it per account in one JSON file (`HUD_GARAGE_PATH`, default
+//! A rider can keep several motorcycles (the paddock); one is active, and
+//! each has its own log. Gear (helmets, jackets, airbag vests, pants, boots,
+//! gloves) is kept alongside, filtered by category on the page.
+//!
+//! The page saves the whole paddock at once; this module validates it and
+//! keeps it per account in one JSON file (`HUD_GARAGE_PATH`, default
 //! `data/garage.json`), written owner-only. Marie reads a short summary
 //! through `get_garage`, so "what's due on my bike?" has a real answer.
 //!
@@ -61,7 +66,7 @@ pub struct Record {
     pub due_date: Option<String>,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BikeLog {
     /// The bike's current odometer reading, in `unit`.
     #[serde(default)]
@@ -73,6 +78,12 @@ pub struct BikeLog {
     pub records: Vec<Record>,
     #[serde(default)]
     pub updated_at_unix: i64,
+}
+
+impl Default for BikeLog {
+    fn default() -> Self {
+        Self { odometer: None, unit: default_unit(), records: Vec::new(), updated_at_unix: 0 }
+    }
 }
 
 fn default_unit() -> String {
@@ -110,13 +121,6 @@ fn date_from_days(days: i64) -> String {
 }
 
 impl BikeLog {
-    /// A log with its unit filled in, for tests that build one by hand.
-    #[cfg(test)]
-    pub fn validated_for_test(mut self) -> Self {
-        self.unit = default_unit();
-        self
-    }
-
     /// Checks a log sent by the page and returns a cleaned copy, or why it
     /// was refused.
     pub fn validated(mut self) -> Result<Self, String> {
@@ -218,19 +222,201 @@ impl BikeLog {
     }
 }
 
+/// Kinds of riding gear, in the order the page lists them.
+pub const GEAR_CATEGORIES: [&str; 7] = ["helmet", "jacket", "airbag_vest", "pants", "boots", "gloves", "other"];
+const MAX_BIKES: usize = 12;
+const MAX_GEAR: usize = 100;
+const MAX_NAME_CHARS: usize = 60;
+
+fn valid_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 40 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+
+/// One motorcycle in the paddock, with its own maintenance log.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Bike {
+    pub id: String,
+    /// Model year; 0 when not set yet (a log made before bikes had details).
+    #[serde(default)]
+    pub year: u16,
+    #[serde(default)]
+    pub make: String,
+    #[serde(default)]
+    pub model: String,
+    /// Variant the catalog doesn't list, such as "SP".
+    #[serde(default)]
+    pub trim: String,
+    #[serde(default)]
+    pub nickname: String,
+    #[serde(default)]
+    pub log: BikeLog,
+}
+
+impl Bike {
+    /// "MT-10 SP".
+    pub fn model_with_trim(&self) -> String {
+        [self.model.as_str(), self.trim.as_str()].iter().filter(|part| !part.is_empty()).copied().collect::<Vec<_>>().join(" ")
+    }
+
+    /// "2025 Yamaha MT-10 SP".
+    pub fn name(&self) -> String {
+        let year = if self.year == 0 { String::new() } else { self.year.to_string() };
+        let name = [year.as_str(), &self.make, &self.model, &self.trim].iter().filter(|part| !part.is_empty()).copied().collect::<Vec<_>>().join(" ");
+        if name.is_empty() { "Motorcycle".to_owned() } else { name }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GearItem {
+    pub id: String,
+    /// One of `GEAR_CATEGORIES`.
+    pub category: String,
+    #[serde(default)]
+    pub brand: String,
+    pub model: String,
+    #[serde(default)]
+    pub size: String,
+    /// `YYYY-MM-DD`, if the rider entered it.
+    #[serde(default)]
+    pub purchased: Option<String>,
+    #[serde(default)]
+    pub note: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Paddock {
+    #[serde(default)]
+    pub bikes: Vec<Bike>,
+    /// Id of the bike the rider is using; the first bike when unset.
+    #[serde(default)]
+    pub active_bike: Option<String>,
+    #[serde(default)]
+    pub gear: Vec<GearItem>,
+    #[serde(default)]
+    pub updated_at_unix: i64,
+}
+
+impl Paddock {
+    /// Checks a paddock sent by the page and returns a cleaned copy, or why
+    /// it was refused.
+    pub fn validated(mut self) -> Result<Self, String> {
+        if self.bikes.len() > MAX_BIKES {
+            return Err(format!("at most {MAX_BIKES} motorcycles"));
+        }
+        if self.gear.len() > MAX_GEAR {
+            return Err(format!("at most {MAX_GEAR} pieces of gear"));
+        }
+        let mut seen = std::collections::HashSet::new();
+        let mut bikes = Vec::with_capacity(self.bikes.len());
+        for mut bike in self.bikes {
+            if !valid_id(&bike.id) || !seen.insert(bike.id.clone()) {
+                return Err("motorcycle id is invalid or repeated".to_owned());
+            }
+            if bike.year != 0 && !(1900..=2100).contains(&bike.year) {
+                return Err("model year is out of range".to_owned());
+            }
+            bike.make = clean(&bike.make, MAX_NAME_CHARS);
+            bike.model = clean(&bike.model, MAX_NAME_CHARS);
+            bike.trim = clean(&bike.trim, MAX_NAME_CHARS);
+            bike.nickname = clean(&bike.nickname, MAX_NAME_CHARS);
+            bike.log = bike.log.validated()?;
+            bikes.push(bike);
+        }
+        self.bikes = bikes;
+        if self.active_bike.as_ref().is_some_and(|id| !self.bikes.iter().any(|bike| &bike.id == id)) {
+            self.active_bike = None;
+        }
+        let mut seen = std::collections::HashSet::new();
+        for item in &mut self.gear {
+            if !valid_id(&item.id) || !seen.insert(item.id.clone()) {
+                return Err("gear id is invalid or repeated".to_owned());
+            }
+            if !GEAR_CATEGORIES.contains(&item.category.as_str()) {
+                return Err(format!("unknown gear category '{}'", clean(&item.category, 30)));
+            }
+            item.brand = clean(&item.brand, MAX_NAME_CHARS);
+            item.model = clean(&item.model, MAX_TITLE_CHARS);
+            item.size = clean(&item.size, 20);
+            item.note = clean(&item.note, MAX_NOTE_CHARS);
+            if item.model.is_empty() && item.brand.is_empty() {
+                return Err("gear needs a brand or a name".to_owned());
+            }
+            if item.purchased.as_deref().is_some_and(|date| !is_date(date)) {
+                return Err("dates must be YYYY-MM-DD".to_owned());
+            }
+        }
+        Ok(self)
+    }
+
+    /// The bike in use: the chosen one, or the first.
+    pub fn active(&self) -> Option<&Bike> {
+        self.active_bike.as_ref().and_then(|id| self.bikes.iter().find(|bike| &bike.id == id)).or_else(|| self.bikes.first())
+    }
+
+    fn is_empty(&self) -> bool {
+        self.gear.is_empty() && self.bikes.iter().all(|bike| bike.year == 0 && bike.make.is_empty() && bike.log.odometer.is_none() && bike.log.records.is_empty())
+    }
+
+    /// What Marie is told: the bikes, the active bike's log, and the gear.
+    pub fn summary(&self, today: &str) -> Value {
+        let active_id = self.active().map(|bike| bike.id.as_str());
+        let bikes: Vec<Value> = self
+            .bikes
+            .iter()
+            .map(|bike| {
+                let active = Some(bike.id.as_str()) == active_id;
+                let mut entry = json!({
+                    "name": bike.name(), "nickname": bike.nickname, "year": bike.year, "make": bike.make,
+                    "model": bike.model_with_trim(),
+                    "active": active,
+                });
+                // Every bike's log, so "what's due on the Ducati?" works too.
+                if bike.log.odometer.is_some() || !bike.log.records.is_empty() {
+                    entry["maintenance"] = bike.log.summary(today);
+                }
+                entry
+            })
+            .collect();
+        let gear: Vec<Value> = self
+            .gear
+            .iter()
+            .map(|item| json!({"kind": item.category.replace('_', " "), "brand": item.brand, "name": item.model, "size": item.size, "purchased": item.purchased, "note": item.note}))
+            .collect();
+        json!({"motorcycles": bikes, "gear": gear})
+    }
+}
+
+/// Reads one rider's stored entry. Entries written before the paddock
+/// existed are a bare maintenance log; that becomes one bike with no details.
+fn paddock_from_stored(value: Value) -> Paddock {
+    if value.get("bikes").is_some() || value.get("gear").is_some() {
+        return serde_json::from_value(value).unwrap_or_default();
+    }
+    match serde_json::from_value::<BikeLog>(value) {
+        Ok(log) if log.odometer.is_some() || !log.records.is_empty() => {
+            let updated_at_unix = log.updated_at_unix;
+            Paddock { bikes: vec![Bike { id: "bike-1".to_owned(), log, ..Default::default() }], active_bike: None, gear: Vec::new(), updated_at_unix }
+        }
+        _ => Paddock::default(),
+    }
+}
+
 pub struct GarageStore {
     path: Option<PathBuf>,
-    riders: RwLock<HashMap<String, BikeLog>>,
+    riders: RwLock<HashMap<String, Paddock>>,
 }
 
 impl GarageStore {
     /// Loads the store; a missing or unreadable file starts empty.
     pub async fn load(path: PathBuf) -> Self {
         let riders = match tokio::fs::read(&path).await {
-            Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|error| {
-                eprintln!("Garage file {} could not be read ({error}); starting empty.", path.display());
-                HashMap::new()
-            }),
+            Ok(bytes) => match serde_json::from_slice::<HashMap<String, Value>>(&bytes) {
+                Ok(stored) => stored.into_iter().map(|(email, value)| (email, paddock_from_stored(value))).collect(),
+                Err(error) => {
+                    eprintln!("Garage file {} could not be read ({error}); starting empty.", path.display());
+                    HashMap::new()
+                }
+            },
             Err(_) => HashMap::new(),
         };
         Self { path: Some(path), riders: RwLock::new(riders) }
@@ -242,23 +428,30 @@ impl GarageStore {
         Self { path: None, riders: RwLock::new(HashMap::new()) }
     }
 
-    pub async fn get(&self, email: &str) -> BikeLog {
+    pub async fn get(&self, email: &str) -> Paddock {
         self.riders.read().await.get(&email.to_lowercase()).cloned().unwrap_or_default()
     }
 
-    /// Replaces the rider's log with a validated one and returns what was stored.
-    pub async fn replace(&self, email: &str, log: BikeLog) -> Result<BikeLog, String> {
-        let mut log = log.validated()?;
-        log.updated_at_unix = SystemTime::now().duration_since(UNIX_EPOCH).map(|elapsed| elapsed.as_secs() as i64).unwrap_or(0);
-        self.riders.write().await.insert(email.to_lowercase(), log.clone());
+    /// Replaces the rider's paddock with a validated one and returns what was stored.
+    pub async fn replace(&self, email: &str, paddock: Paddock) -> Result<Paddock, String> {
+        let mut paddock = paddock.validated()?;
+        paddock.updated_at_unix = SystemTime::now().duration_since(UNIX_EPOCH).map(|elapsed| elapsed.as_secs() as i64).unwrap_or(0);
+        self.riders.write().await.insert(email.to_lowercase(), paddock.clone());
         self.save().await;
-        Ok(log)
+        Ok(paddock)
     }
 
-    /// The summary for Marie, or `None` when the rider has logged nothing.
+    /// The summary for Marie, or `None` when the rider has saved nothing.
     pub async fn summary(&self, email: &str) -> Option<Value> {
-        let log = self.get(email).await;
-        (log.odometer.is_some() || !log.records.is_empty()).then(|| log.summary(&today()))
+        let paddock = self.get(email).await;
+        (!paddock.is_empty()).then(|| paddock.summary(&today()))
+    }
+
+    /// The active bike as (make, model with trim), for manual and rider-aid lookups.
+    pub async fn active_bike(&self, email: &str) -> Option<(String, String)> {
+        let paddock = self.get(email).await;
+        let bike = paddock.active()?;
+        (!bike.make.is_empty()).then(|| (bike.make.clone(), bike.model_with_trim()))
     }
 
     async fn save(&self) {
@@ -372,16 +565,85 @@ mod tests {
         assert_eq!(summary["unit"], "miles");
     }
 
+    fn bike(id: &str, records: Vec<Record>) -> Bike {
+        Bike { id: id.to_owned(), year: 2025, make: "Yamaha".to_owned(), model: "MT-10".to_owned(), trim: "SP".to_owned(), nickname: String::new(), log: log(records) }
+    }
+
+    fn gear(id: &str, category: &str) -> GearItem {
+        GearItem { id: id.to_owned(), category: category.to_owned(), brand: "Acme".to_owned(), model: "Roadster".to_owned(), size: "M".to_owned(), purchased: None, note: String::new() }
+    }
+
+    fn paddock(bikes: Vec<Bike>, gear: Vec<GearItem>) -> Paddock {
+        Paddock { bikes, active_bike: None, gear, updated_at_unix: 0 }
+    }
+
+    #[test]
+    fn paddock_refuses_bad_bikes_and_gear() {
+        assert!(paddock(vec![bike("a", vec![]), bike("a", vec![])], vec![]).validated().is_err(), "repeated bike id");
+        let mut old = bike("a", vec![]);
+        old.year = 1492;
+        assert!(paddock(vec![old], vec![]).validated().is_err());
+        assert!(paddock(vec![bike("a", vec![record("r", "warp_core", Kind::Repair, "x")])], vec![]).validated().is_err(), "the bike's log is checked too");
+        assert!(paddock(vec![], vec![gear("g", "cape")]).validated().is_err());
+        let mut nameless = gear("g", "helmet");
+        nameless.brand.clear();
+        nameless.model = "  ".to_owned();
+        assert!(paddock(vec![], vec![nameless]).validated().is_err());
+        assert!(paddock((0..13).map(|n| bike(&format!("b{n}"), vec![])).collect(), vec![]).validated().is_err());
+    }
+
+    #[test]
+    fn the_active_bike_is_the_chosen_one_or_the_first() {
+        let mut two = paddock(vec![bike("a", vec![]), bike("b", vec![])], vec![]);
+        assert_eq!(two.active().unwrap().id, "a");
+        two.active_bike = Some("b".to_owned());
+        assert_eq!(two.clone().validated().unwrap().active().unwrap().id, "b");
+        two.active_bike = Some("sold".to_owned());
+        assert_eq!(two.validated().unwrap().active().unwrap().id, "a", "a removed bike can't stay active");
+        assert_eq!(bike("a", vec![]).name(), "2025 Yamaha MT-10 SP");
+        assert_eq!(Bike::default().name(), "Motorcycle");
+    }
+
+    #[test]
+    fn paddock_summary_names_bikes_logs_and_gear() {
+        let mut second = bike("b", vec![]);
+        second.make = "Ducati".to_owned();
+        second.model = "Monster".to_owned();
+        second.trim.clear();
+        second.log = BikeLog::default();
+        let summary = paddock(vec![bike("a", vec![record("r1", "chain", Kind::Repair, "Tight spot")]), second], vec![gear("g", "airbag_vest")]).validated().unwrap().summary("2026-12-01");
+        assert_eq!(summary["motorcycles"][0]["name"], "2025 Yamaha MT-10 SP");
+        assert_eq!(summary["motorcycles"][0]["active"], true);
+        assert_eq!(summary["motorcycles"][0]["maintenance"]["repairs_needed"][0]["what"], "Tight spot");
+        assert_eq!(summary["motorcycles"][1]["active"], false);
+        assert!(summary["motorcycles"][1].get("maintenance").is_none(), "nothing logged on the second bike");
+        assert_eq!(summary["gear"][0]["kind"], "airbag vest");
+    }
+
+    #[test]
+    fn a_log_saved_before_the_paddock_becomes_one_bike() {
+        let old = serde_json::to_value(log(vec![record("r1", "chain", Kind::Repair, "Tight spot")])).unwrap();
+        let converted = paddock_from_stored(old);
+        assert_eq!(converted.bikes.len(), 1);
+        assert_eq!(converted.bikes[0].log.records[0].title, "Tight spot");
+        assert!(converted.validated().is_ok());
+        assert!(paddock_from_stored(json!({"unit": "mi", "records": []})).bikes.is_empty());
+        let current = serde_json::to_value(paddock(vec![bike("a", vec![])], vec![gear("g", "helmet")])).unwrap();
+        assert_eq!(paddock_from_stored(current).gear.len(), 1);
+    }
+
     #[tokio::test]
-    async fn each_rider_has_their_own_log() {
+    async fn each_rider_has_their_own_paddock() {
         let store = GarageStore::in_memory();
         assert!(store.summary("a@example.com").await.is_none());
-        let saved = store.replace("A@example.com", log(vec![record("r1", "chain", Kind::Repair, "Tight spot")])).await.unwrap();
+        let saved = store.replace("A@example.com", paddock(vec![bike("a", vec![record("r1", "chain", Kind::Repair, "Tight spot")])], vec![])).await.unwrap();
         assert!(saved.updated_at_unix > 0);
-        assert_eq!(store.get("a@example.com").await.records.len(), 1);
-        assert!(store.get("b@example.com").await.records.is_empty());
-        assert!(store.replace("b@example.com", log(vec![record("x", "nope", Kind::Repair, "x")])).await.is_err());
+        assert_eq!(store.get("a@example.com").await.bikes.len(), 1);
+        assert!(store.get("b@example.com").await.bikes.is_empty());
+        assert!(store.replace("b@example.com", paddock(vec![], vec![gear("g", "cape")])).await.is_err());
         assert!(store.summary("a@example.com").await.is_some());
+        assert_eq!(store.active_bike("a@example.com").await, Some(("Yamaha".to_owned(), "MT-10 SP".to_owned())));
+        assert_eq!(store.active_bike("b@example.com").await, None);
     }
 
     #[tokio::test]
@@ -389,9 +651,11 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("surface-garage-test-{}", std::process::id()));
         let path = dir.join("garage.json");
         let store = GarageStore::load(path.clone()).await;
-        store.replace("a@example.com", log(vec![record("r1", "chain", Kind::Repair, "Tight spot")])).await.unwrap();
+        store.replace("a@example.com", paddock(vec![bike("a", vec![record("r1", "chain", Kind::Repair, "Tight spot")])], vec![gear("g", "boots")])).await.unwrap();
         let reloaded = GarageStore::load(path).await;
-        assert_eq!(reloaded.get("a@example.com").await.records[0].title, "Tight spot");
+        let back = reloaded.get("a@example.com").await;
+        assert_eq!(back.bikes[0].log.records[0].title, "Tight spot");
+        assert_eq!(back.gear[0].category, "boots");
         let _ = std::fs::remove_dir_all(dir);
     }
 }

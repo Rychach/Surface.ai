@@ -1,5 +1,6 @@
 mod alert_audio;
 mod auth;
+mod bike_catalog;
 mod build_info;
 mod community;
 mod coyote;
@@ -611,8 +612,38 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                             ("200 OK", "application/json", listing.to_string())
                         }
                     }
-                } else if request_line.starts_with("POST /api/garage/log") {
-                    // The Garage page: read the rider's maintenance log, or save it.
+                } else if request_line.starts_with("GET /api/bikes/") {
+                    // Year -> make -> model dropdowns for adding a motorcycle.
+                    let target = request_line.split_whitespace().nth(1).unwrap_or("");
+                    let (path, query) = target.split_once('?').unwrap_or((target, ""));
+                    let params: std::collections::HashMap<String, String> = query
+                        .split('&')
+                        .filter_map(|pair| pair.split_once('='))
+                        .map(|(key, value)| (key.to_owned(), urlencoding::decode(&value.replace('+', " ")).map(|text| text.into_owned()).unwrap_or_default()))
+                        .collect();
+                    let year = params.get("year").and_then(|value| value.parse::<u16>().ok());
+                    let unavailable = |reason: String| {
+                        tracing::warn!(error = %reason, "bike_catalog_unavailable");
+                        ("502 Bad Gateway", "application/json", serde_json::json!({"error": "The motorcycle list isn't available right now. Type the make and model instead."}).to_string())
+                    };
+                    match (path, year, params.get("make")) {
+                        ("/api/bikes/years", _, _) => {
+                            let years: Vec<u16> = (bike_catalog::FIRST_YEAR..=bike_catalog::last_year()).rev().collect();
+                            ("200 OK", "application/json", serde_json::json!({"years": years}).to_string())
+                        }
+                        ("/api/bikes/makes", Some(year), _) if bike_catalog::year_is_offered(year) => match bike_catalog::makes(year).await {
+                            Ok(makes) => ("200 OK", "application/json", serde_json::json!({"year": year, "makes": makes}).to_string()),
+                            Err(reason) => unavailable(reason),
+                        },
+                        ("/api/bikes/models", Some(year), Some(make)) if bike_catalog::year_is_offered(year) => match bike_catalog::models(year, make).await {
+                            Ok(models) => ("200 OK", "application/json", serde_json::json!({"year": year, "make": make, "models": models}).to_string()),
+                            Err(reason) if reason.contains("vPIC") => unavailable(reason),
+                            Err(reason) => ("400 Bad Request", "application/json", serde_json::json!({"error": reason}).to_string()),
+                        },
+                        _ => ("400 Bad Request", "application/json", r#"{"error":"Use /api/bikes/years, /api/bikes/makes?year=, or /api/bikes/models?year=&make=."}"#.to_owned()),
+                    }
+                } else if request_line.starts_with("POST /api/garage") {
+                    // The Garage page: read the rider's paddock (bikes, logs, gear), or save it.
                     let account = match bearer.as_deref() {
                         Some(token) => accounts.authenticate(token).await,
                         None => None,
@@ -620,24 +651,24 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                     match (account, vapi_agent_state.garage.as_deref()) {
                         (None, _) => ("401 Unauthorized", "application/json", r#"{"error":"Sign in to save your garage."}"#.to_owned()),
                         (Some(_), None) => ("503 Service Unavailable", "application/json", r#"{"error":"The garage is turned off on this server."}"#.to_owned()),
-                        (Some(account), Some(store)) if request_line.starts_with("POST /api/garage/log/save") => {
-                            let log = serde_json::from_slice::<serde_json::Value>(&body)
+                        (Some(account), Some(store)) if request_line.starts_with("POST /api/garage/save") => {
+                            let paddock = serde_json::from_slice::<serde_json::Value>(&body)
                                 .ok()
-                                .and_then(|payload| payload.get("log").cloned())
-                                .and_then(|log| serde_json::from_value::<garage::BikeLog>(log).ok());
-                            match log {
-                                None => ("400 Bad Request", "application/json", r#"{"error":"Send {\"log\": ...}."}"#.to_owned()),
-                                Some(log) => match store.replace(&account.email, log).await {
+                                .and_then(|payload| payload.get("paddock").cloned())
+                                .and_then(|paddock| serde_json::from_value::<garage::Paddock>(paddock).ok());
+                            match paddock {
+                                None => ("400 Bad Request", "application/json", r#"{"error":"Send {\"paddock\": ...}."}"#.to_owned()),
+                                Some(paddock) => match store.replace(&account.email, paddock).await {
                                     Ok(saved) => {
-                                        tracing::info!(records = saved.records.len(), "garage_log_saved");
-                                        ("200 OK", "application/json", serde_json::json!({"log": saved}).to_string())
+                                        tracing::info!(bikes = saved.bikes.len(), gear = saved.gear.len(), "paddock_saved");
+                                        ("200 OK", "application/json", serde_json::json!({"paddock": saved}).to_string())
                                     }
                                     Err(reason) => ("400 Bad Request", "application/json", serde_json::json!({"error": reason}).to_string()),
                                 },
                             }
                         }
                         (Some(account), Some(store)) => {
-                            ("200 OK", "application/json", serde_json::json!({"log": store.get(&account.email).await}).to_string())
+                            ("200 OK", "application/json", serde_json::json!({"paddock": store.get(&account.email).await}).to_string())
                         }
                     }
                 } else if request_line.starts_with("POST /api/voice/vapi/") {

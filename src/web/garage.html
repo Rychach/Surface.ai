@@ -85,6 +85,24 @@
   .sync { font-size: 13px; color: var(--muted); }
   .sync a { color: var(--text); }
   .error { color: #ff8a80; font-size: 14px; min-height: 1em; margin-top: 8px; }
+  .view { display: flex; flex-direction: column; gap: 14px; }
+  .tabs { display: flex; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 4px; }
+  .tabs button { flex: 1; border: 0; background: transparent; padding: 10px 6px; border-radius: 10px; color: var(--muted); font-weight: 600; }
+  .tabs button[aria-selected=true] { background: var(--accent-soft); color: var(--text); }
+  .items { list-style: none; margin: 0 0 4px; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+  .item { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 11px 12px; }
+  .item.active { border-color: var(--ok); }
+  .item .title { font-weight: 600; }
+  .item .meta { font-size: 13px; color: var(--muted); }
+  .item .note { font-size: 14px; margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .item .tag { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); }
+  .item.active .tag { color: var(--ok); }
+  .item .btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  .item .btns button { font-size: 13px; padding: 6px 10px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line); }
+  select:disabled { opacity: .5; }
+  .link { background: none; border: 0; padding: 0; color: var(--muted); font-size: 13px; text-decoration: underline; margin-top: 10px; }
+  .step { display: grid; grid-template-columns: 1fr; gap: 0; }
+  @media (min-width: 520px) { .step { grid-template-columns: 110px 1fr 1fr; gap: 10px; } }
 </style>
 </head>
 <body>
@@ -111,16 +129,28 @@
   </div>
 
   <div class="panel">
-    <div class="card">
+    <div class="tabs" role="tablist" aria-label="Garage sections">
+      <button type="button" role="tab" id="tabMaint" aria-selected="true">Maintenance</button>
+      <button type="button" role="tab" id="tabPaddock" aria-selected="false">Paddock</button>
+      <button type="button" role="tab" id="tabGear" aria-selected="false">Gear</button>
+    </div>
+
+    <div class="view" id="viewMaint">
+    <div class="card hidden" id="noBike">
+      <h2>Add your motorcycle</h2>
+      <p class="sub">Put a bike in your paddock to start its maintenance and repair log.</p>
+      <button class="primary" type="button" id="goPaddock">Add a motorcycle</button>
+    </div>
+    <div class="card" id="summaryCard">
+      <div id="switchWrap" class="hidden"><label for="bikeSwitch" style="margin-top:0">Motorcycle</label><select id="bikeSwitch" style="margin-bottom:12px"></select></div>
       <div class="summary" id="summary"></div>
       <div class="odo">
         <div><label for="odometer">Odometer now</label><input id="odometer" type="number" inputmode="numeric" min="0" max="2000000" placeholder="e.g. 5200"></div>
         <div><label for="unit">Unit</label><select id="unit"><option value="mi">miles</option><option value="km">km</option></select></div>
       </div>
-      <p class="sync" id="sync"></p>
     </div>
 
-    <div class="card">
+    <div class="card" id="partsCard">
       <h2>Parts</h2>
       <p class="sub">Pick a part here or on the model.</p>
       <div class="parts" id="parts"></div>
@@ -161,6 +191,76 @@
         <button class="ghost" type="button" id="cancelForm">Cancel</button>
       </div>
     </form>
+    </div>
+
+    <!-- Paddock: the rider's motorcycles -->
+    <div class="view hidden" id="viewPaddock">
+      <div class="card">
+        <h2>Paddock</h2>
+        <p class="sub">Your motorcycles. The active one is the bike Marie answers for, and its log is the one shown.</p>
+        <ul class="items" id="bikes"></ul>
+        <div class="actions" id="bikeActions"><button class="primary" type="button" id="addBike">Add a motorcycle</button></div>
+      </div>
+      <form class="card hidden" id="bikeForm">
+        <h2 id="bikeFormTitle">Add a motorcycle</h2>
+        <p class="sub">Pick the year first; makes and models follow from it.</p>
+        <div id="pickFields" class="step">
+          <div><label for="bYear">Year</label><select id="bYear"></select></div>
+          <div><label for="bMake">Make</label><select id="bMake" disabled></select></div>
+          <div><label for="bModel">Model</label><select id="bModel" disabled></select></div>
+        </div>
+        <div id="typeFields" class="hidden">
+          <div class="row" style="grid-template-columns:110px 1fr">
+            <div><label for="bYearText">Year</label><input id="bYearText" type="number" inputmode="numeric" min="1900" max="2100"></div>
+            <div><label for="bMakeText">Make</label><input id="bMakeText" type="text" maxlength="60" autocomplete="off"></div>
+          </div>
+          <label for="bModelText">Model</label><input id="bModelText" type="text" maxlength="60" autocomplete="off">
+        </div>
+        <button class="link" type="button" id="toggleType">My bike isn't listed: type it in</button>
+        <div class="row">
+          <div><label for="bTrim">Version (optional)</label><input id="bTrim" type="text" maxlength="60" placeholder="e.g. SP, ABS" autocomplete="off"></div>
+          <div><label for="bNick">Nickname (optional)</label><input id="bNick" type="text" maxlength="60" autocomplete="off"></div>
+        </div>
+        <div class="error" id="bikeError" role="status"></div>
+        <div class="actions">
+          <button class="primary" type="submit">Save</button>
+          <button class="ghost" type="button" id="cancelBike">Cancel</button>
+        </div>
+        <p class="sub" style="margin:12px 0 0">Makes and models come from the US NHTSA vehicle database, which also lists quads under motorcycles and leaves out versions such as SP.</p>
+      </form>
+    </div>
+
+    <!-- Gear -->
+    <div class="view hidden" id="viewGear">
+      <div class="card">
+        <h2>Gear</h2>
+        <p class="sub">What you ride in. Filter by kind.</p>
+        <div class="parts" id="gearFilter" style="margin-bottom:12px"></div>
+        <ul class="items" id="gearList"></ul>
+        <p class="empty hidden" id="gearEmpty"></p>
+        <div class="actions" id="gearActions"><button class="primary" type="button" id="addGear">Add gear</button></div>
+      </div>
+      <form class="card hidden" id="gearForm">
+        <h2 id="gearFormTitle">Add gear</h2>
+        <label for="gCategory">Kind</label><select id="gCategory"></select>
+        <div class="row">
+          <div><label for="gBrand">Brand</label><input id="gBrand" type="text" maxlength="60" autocomplete="off"></div>
+          <div><label for="gModel">Name or model</label><input id="gModel" type="text" maxlength="80" autocomplete="off"></div>
+        </div>
+        <div class="row">
+          <div><label for="gSize">Size (optional)</label><input id="gSize" type="text" maxlength="20" autocomplete="off"></div>
+          <div><label for="gPurchased">Bought on (optional)</label><input id="gPurchased" type="date"></div>
+        </div>
+        <label for="gNote">Notes</label><textarea id="gNote" maxlength="500"></textarea>
+        <div class="error" id="gearError" role="status"></div>
+        <div class="actions">
+          <button class="primary" type="submit">Save</button>
+          <button class="ghost" type="button" id="cancelGear">Cancel</button>
+        </div>
+      </form>
+    </div>
+
+    <p class="sync" id="sync" style="margin:0 4px"></p>
   </div>
 </div>
 
@@ -204,17 +304,51 @@ const PARTS = [
 const partName = (id) => PARTS.find((part) => part.id === id)?.name || id;
 
 // ---- State -----------------------------------------------------------------
+const GEAR = [
+  { id: "helmet", name: "Helmets", one: "Helmet" }, { id: "jacket", name: "Jackets", one: "Jacket" },
+  { id: "airbag_vest", name: "Airbag vests", one: "Airbag vest" }, { id: "pants", name: "Riding pants", one: "Riding pants" },
+  { id: "boots", name: "Boots", one: "Boots" }, { id: "gloves", name: "Gloves", one: "Gloves" }, { id: "other", name: "Other", one: "Other" },
+];
+const newId = () => (crypto.randomUUID ? crypto.randomUUID() : `i-${Date.now()}-${Math.floor(Math.random() * 1e9)}`);
 const token = store.get("marie.token", null);
-const bike = store.get("marie.bike", { make: "", model: "", year: "" });
-let log = normalise(store.get("marie.garage", null));
+// The paddock: every motorcycle (each with its own log) and the rider's gear.
+let paddock = normalisePaddock(store.get("marie.paddock", null));
+let log = normalise(null); // the active bike's log; set by useActiveBike()
 let selected = null;      // part id, or null for the overview
 let formKind = null;      // "maintenance" | "repair" while the form is open
 let saveTimer = null;
+let tab = "maint";        // maint | paddock | gear
+let gearFilter = "all";
+let editingBike = null, editingGear = null;
 
 function normalise(value) {
   const base = { odometer: null, unit: "mi", records: [], updated_at_unix: 0 };
   if (!value || typeof value !== "object") return base;
   return { ...base, ...value, records: Array.isArray(value.records) ? value.records : [] };
+}
+function normalisePaddock(value) {
+  const base = { bikes: [], active_bike: null, gear: [], updated_at_unix: 0 };
+  if (!value || typeof value !== "object") return base;
+  const bikes = (Array.isArray(value.bikes) ? value.bikes : []).map((bike) => ({ year: 0, make: "", model: "", trim: "", nickname: "", ...bike, log: normalise(bike.log) }));
+  return { ...base, ...value, bikes, gear: Array.isArray(value.gear) ? value.gear : [] };
+}
+const activeBike = () => paddock.bikes.find((bike) => bike.id === paddock.active_bike) || paddock.bikes[0] || null;
+const bikeName = (bike) => [bike.year || "", bike.make, bike.model, bike.trim].filter(Boolean).join(" ") || "Motorcycle (details not set)";
+function useActiveBike() {
+  const bike = activeBike();
+  log = bike ? bike.log : normalise(null);
+  return bike;
+}
+// Before the paddock existed there was one bike (set on the Marie page) and
+// one log saved on this device. Carry both over, once.
+function adoptEarlierBike() {
+  if (paddock.bikes.length) return false;
+  const earlier = store.get("marie.bike", null), earlierLog = store.get("marie.garage", null);
+  if (!earlier?.make && !earlierLog) return false;
+  const year = parseInt(earlier?.year, 10);
+  paddock.bikes.push({ id: newId(), year: Number.isFinite(year) ? year : 0, make: earlier?.make || "", model: earlier?.model || "", trim: "", nickname: "", log: normalise(earlierLog) });
+  paddock.active_bike = paddock.bikes[0].id;
+  return true;
 }
 
 // Mirrors BikeLog::due in src/garage.rs: only the newest record of a job on a
@@ -259,9 +393,15 @@ async function post(path, body) {
   return reply;
 }
 const signInLink = { text: "Sign in", href: "/marie/" };
+function remember() {
+  store.set("marie.paddock", paddock);
+  // The Marie page shows and talks about the active bike.
+  const bike = activeBike();
+  if (bike && bike.make) store.set("marie.bike", { make: bike.make, model: [bike.model, bike.trim].filter(Boolean).join(" "), year: bike.year ? String(bike.year) : "" });
+}
 function changed() {
-  log.updated_at_unix = Math.floor(Date.now() / 1000);
-  store.set("marie.garage", log);
+  paddock.updated_at_unix = Math.floor(Date.now() / 1000);
+  remember();
   render();
   if (!token) return setSync("Saved on this device only. Sign in so Marie knows and your other devices match.", signInLink);
   clearTimeout(saveTimer);
@@ -270,26 +410,33 @@ function changed() {
 }
 async function push() {
   try {
-    const reply = await post("/api/garage/log/save", { log });
-    log.updated_at_unix = reply.log.updated_at_unix; store.set("marie.garage", log);
+    const reply = await post("/api/garage/save", { paddock });
+    paddock.updated_at_unix = reply.paddock.updated_at_unix; remember();
     setSync("Saved to your account. Marie can answer questions about it.");
   } catch (error) {
-    if (error.status === 401) setSync("Saved on this device only: your sign-in has expired.", signInLink);
+    if (error.status === 400) setSync(`Saved on this device, but the server refused it: ${error.message}.`);
+    else if (error.status === 401) setSync("Saved on this device only: your sign-in has expired.", signInLink);
     else setSync(`Saved on this device; couldn't reach the server (${error.message}). It will retry on your next change.`);
   }
 }
 async function pull() {
-  if (!token) return setSync("Saved on this device only. Sign in so Marie knows and your other devices match.", signInLink);
+  if (!token) {
+    if (adoptEarlierBike()) { remember(); render(); }
+    return setSync("Saved on this device only. Sign in so Marie knows and your other devices match.", signInLink);
+  }
   try {
-    const remote = normalise((await post("/api/garage/log", {})).log);
-    const localHasData = log.records.length || log.odometer != null;
-    if (remote.updated_at_unix >= log.updated_at_unix || !localHasData) {
-      log = remote; store.set("marie.garage", log); render();
+    const remote = normalisePaddock((await post("/api/garage", {})).paddock);
+    const localHasData = paddock.bikes.length || paddock.gear.length;
+    if (remote.updated_at_unix >= paddock.updated_at_unix || !localHasData) {
+      paddock = remote;
+      if (adoptEarlierBike()) return changed();
+      remember(); render();
       setSync("Synced with your account. Marie can answer questions about it.");
     } else {
       await push();   // this device has newer changes
     }
   } catch (error) {
+    if (adoptEarlierBike()) { remember(); render(); }
     if (error.status === 401) setSync("Showing what's saved on this device: your sign-in has expired.", signInLink);
     else setSync("Showing what's saved on this device; couldn't reach the server.");
   }
@@ -297,6 +444,20 @@ async function pull() {
 
 // ---- Panel -----------------------------------------------------------------
 function render() {
+  const bike = useActiveBike();
+  $("bikeName").textContent = bike ? (bike.nickname ? `${bike.nickname} · ${bikeName(bike)}` : bikeName(bike)) : "No motorcycle yet";
+  for (const [name, id] of [["maint", "Maint"], ["paddock", "Paddock"], ["gear", "Gear"]]) {
+    $(`tab${id}`).setAttribute("aria-selected", String(tab === name));
+    $(`view${id}`).classList.toggle("hidden", tab !== name);
+  }
+  $("noBike").classList.toggle("hidden", Boolean(bike));
+  for (const id of ["summaryCard", "partsCard", "detail"]) $(id).classList.toggle("hidden", !bike);
+  if (!bike) closeForm();
+  const picker = $("bikeSwitch"); picker.replaceChildren();
+  for (const each of paddock.bikes) { const option = el("option", "", each.nickname || bikeName(each)); option.value = each.id; picker.append(option); }
+  if (bike) picker.value = bike.id;
+  $("switchWrap").classList.toggle("hidden", paddock.bikes.length < 2);
+  renderPaddock(); renderGear();
   const due = dueIds();
   const statuses = Object.fromEntries(PARTS.map((part) => [part.id, partStatus(part.id, due)]));
 
@@ -339,7 +500,7 @@ function render() {
     $("detailSub").textContent = records.length ? "Repairs to do and maintenance that's due, across the bike."
       : "Nothing right now. Pick a part to log maintenance or report a repair.";
   }
-  $("detailActions").classList.toggle("hidden", !selected);
+  $("detailActions").classList.toggle("hidden", !selected || formKind !== null);
   records.sort((a, b) => (b.date + String(b.odometer ?? 0).padStart(8, "0")).localeCompare(a.date + String(a.odometer ?? 0).padStart(8, "0")));
   const unit = log.unit;
   for (const record of records) {
@@ -412,7 +573,7 @@ $("form").onsubmit = (event) => {
   const repair = formKind === "repair";
   const odometer = number($("fOdo").value);
   log.records.push({
-    id: (crypto.randomUUID ? crypto.randomUUID() : `r-${Date.now()}-${Math.floor(Math.random() * 1e9)}`),
+    id: newId(),
     part: selected, kind: formKind, title, note: $("fNote").value.trim(), done: !repair,
     date: $("fDate").value || todayText(), odometer,
     due_odometer: repair ? null : number($("fDueOdo").value), due_date: repair ? null : ($("fDueDate").value || null),
@@ -423,6 +584,221 @@ $("form").onsubmit = (event) => {
 };
 $("odometer").onchange = () => { log.odometer = number($("odometer").value); changed(); };
 $("unit").onchange = () => { log.unit = $("unit").value === "km" ? "km" : "mi"; changed(); };
+
+// ---- Tabs ------------------------------------------------------------------
+function showTab(name) { tab = name; closeBikeForm(); closeGearForm(); render(); }
+$("tabMaint").onclick = () => showTab("maint");
+$("tabPaddock").onclick = () => showTab("paddock");
+$("tabGear").onclick = () => showTab("gear");
+$("goPaddock").onclick = () => { showTab("paddock"); openBikeForm(null); };
+$("bikeSwitch").onchange = () => { paddock.active_bike = $("bikeSwitch").value; selected = null; closeForm(); changed(); viewer?.focus(null); };
+
+// ---- Paddock ---------------------------------------------------------------
+function renderPaddock() {
+  const list = $("bikes"); list.replaceChildren();
+  const active = activeBike();
+  if (!paddock.bikes.length) list.append(el("li", "empty", "No motorcycles yet."));
+  for (const bike of paddock.bikes) {
+    const isActive = bike === active;
+    const item = el("li", `item${isActive ? " active" : ""}`);
+    item.append(el("div", "tag", isActive ? "Active" : "In the paddock"), el("div", "title", bike.nickname || bikeName(bike)));
+    const open = bike.log.records.filter((record) => record.kind === "repair" && !record.done).length;
+    const meta = [];
+    if (bike.nickname) meta.push(bikeName(bike));
+    if (bike.log.odometer != null) meta.push(`${bike.log.odometer.toLocaleString()} ${bike.log.unit}`);
+    meta.push(`${bike.log.records.length} log entr${bike.log.records.length === 1 ? "y" : "ies"}`);
+    if (open) meta.push(`${open} repair${open === 1 ? "" : "s"} needed`);
+    item.append(el("div", "meta", meta.join(" · ")));
+    const buttons = el("div", "btns");
+    const add = (text, action) => { const button = el("button", "", text); button.type = "button"; button.onclick = action; buttons.append(button); };
+    if (!isActive) add("Make active", () => { paddock.active_bike = bike.id; selected = null; changed(); });
+    add("Open log", () => { paddock.active_bike = bike.id; selected = null; tab = "maint"; changed(); });
+    add("Edit", () => openBikeForm(bike));
+    add("Remove", () => {
+      const entries = bike.log.records.length;
+      if (!confirm(`Remove ${bikeName(bike)} from your paddock?${entries ? ` Its ${entries} log entr${entries === 1 ? "y" : "ies"} will be deleted too.` : ""}`)) return;
+      paddock.bikes = paddock.bikes.filter((other) => other !== bike);
+      if (paddock.active_bike === bike.id) paddock.active_bike = paddock.bikes[0]?.id || null;
+      selected = null; changed();
+    });
+    item.append(buttons); list.append(item);
+  }
+  $("bikeActions").classList.toggle("hidden", editingBike !== null);
+}
+
+// Cascading dropdowns: the year decides the makes, the make decides the models.
+const catalog = { years: null, request: 0 };
+const fillSelect = (select, placeholder, values) => {
+  select.replaceChildren();
+  const first = el("option", "", placeholder); first.value = ""; select.append(first);
+  for (const value of values) { const option = el("option", "", String(value)); option.value = String(value); select.append(option); }
+};
+async function getJson(path) {
+  const response = await fetch(path);
+  const reply = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(reply.error || `Server error ${response.status}`);
+  return reply;
+}
+function typeMode(on, message = "") {
+  $("pickFields").classList.toggle("hidden", on); $("typeFields").classList.toggle("hidden", !on);
+  $("toggleType").textContent = on ? "Pick from the lists instead" : "My bike isn't listed: type it in";
+  $("bikeError").textContent = message;
+  if (on) {
+    // Carry over whatever was already picked.
+    if (!$("bYearText").value) $("bYearText").value = $("bYear").value;
+    if (!$("bMakeText").value) $("bMakeText").value = $("bMake").value;
+    if (!$("bModelText").value) $("bModelText").value = $("bModel").value;
+  }
+}
+const typing = () => !$("typeFields").classList.contains("hidden");
+async function loadYears() {
+  if (!catalog.years) {
+    try { catalog.years = (await getJson("/api/bikes/years")).years; }
+    catch { const next = new Date().getFullYear() + 1; catalog.years = Array.from({ length: next - 1969 }, (_, index) => next - index); }
+  }
+  fillSelect($("bYear"), "Year", catalog.years);
+}
+async function loadMakes(year, choose = "") {
+  const request = ++catalog.request;
+  fillSelect($("bMake"), "Loading makes…", []); $("bMake").disabled = true;
+  fillSelect($("bModel"), "Pick a make first", []); $("bModel").disabled = true;
+  if (!year) return void fillSelect($("bMake"), "Pick a year first", []);
+  try {
+    const { makes } = await getJson(`/api/bikes/makes?year=${encodeURIComponent(year)}`);
+    if (request !== catalog.request) return;
+    fillSelect($("bMake"), makes.length ? "Make" : `No makes listed for ${year}`, makes); $("bMake").disabled = !makes.length;
+    if (choose && makes.includes(choose)) { $("bMake").value = choose; return true; }
+    return !choose;
+  } catch (error) {
+    if (request === catalog.request) typeMode(true, error.message);
+    return false;
+  }
+}
+async function loadModels(year, make, choose = "") {
+  const request = ++catalog.request;
+  fillSelect($("bModel"), "Loading models…", []); $("bModel").disabled = true;
+  if (!make) return void fillSelect($("bModel"), "Pick a make first", []);
+  try {
+    const { models } = await getJson(`/api/bikes/models?year=${encodeURIComponent(year)}&make=${encodeURIComponent(make)}`);
+    if (request !== catalog.request) return;
+    fillSelect($("bModel"), models.length ? "Model" : `No ${make} models listed for ${year}`, models); $("bModel").disabled = !models.length;
+    if (choose && models.includes(choose)) { $("bModel").value = choose; return true; }
+    return !choose;
+  } catch (error) {
+    if (request === catalog.request) typeMode(true, error.message);
+    return false;
+  }
+}
+$("bYear").onchange = () => { $("bikeError").textContent = ""; loadMakes($("bYear").value); };
+$("bMake").onchange = () => { $("bikeError").textContent = ""; loadModels($("bYear").value, $("bMake").value); };
+$("toggleType").onclick = () => typeMode(!typing());
+
+async function openBikeForm(bike) {
+  editingBike = bike || "new";
+  $("bikeFormTitle").textContent = bike ? "Edit motorcycle" : "Add a motorcycle";
+  for (const id of ["bYearText", "bMakeText", "bModelText"]) $(id).value = "";
+  $("bTrim").value = bike?.trim || ""; $("bNick").value = bike?.nickname || "";
+  typeMode(false);
+  $("bikeForm").classList.remove("hidden"); renderPaddock();
+  $("bikeForm").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  await loadYears();
+  fillSelect($("bMake"), "Pick a year first", []); $("bMake").disabled = true;
+  fillSelect($("bModel"), "Pick a make first", []); $("bModel").disabled = true;
+  if (!bike || !bike.year) return;
+  // Editing: walk the same three steps with the saved values; fall back to typing if one isn't listed.
+  const typed = () => { if (editingBike !== bike) return; $("bYearText").value = bike.year || ""; $("bMakeText").value = bike.make; $("bModelText").value = bike.model; typeMode(true); };
+  if (!catalog.years.includes(bike.year)) return typed();
+  $("bYear").value = String(bike.year);
+  if (!(await loadMakes(bike.year, bike.make))) return typed();
+  if (!(await loadModels(bike.year, bike.make, bike.model))) return typed();
+}
+function closeBikeForm() { editingBike = null; catalog.request++; $("bikeForm").classList.add("hidden"); }
+$("addBike").onclick = () => openBikeForm(null);
+$("cancelBike").onclick = () => { closeBikeForm(); renderPaddock(); };
+$("bikeForm").onsubmit = (event) => {
+  event.preventDefault();
+  const typed = typing();
+  const year = parseInt(typed ? $("bYearText").value : $("bYear").value, 10);
+  const make = (typed ? $("bMakeText").value : $("bMake").value).trim();
+  const model = (typed ? $("bModelText").value : $("bModel").value).trim();
+  if (!Number.isFinite(year) || year < 1900 || year > 2100) return void ($("bikeError").textContent = "Choose the year.");
+  if (!make) return void ($("bikeError").textContent = "Choose the make.");
+  if (!model) return void ($("bikeError").textContent = "Choose the model.");
+  const details = { year, make, model, trim: $("bTrim").value.trim(), nickname: $("bNick").value.trim() };
+  if (editingBike && editingBike !== "new") Object.assign(editingBike, details);
+  else {
+    if (paddock.bikes.length >= 12) return void ($("bikeError").textContent = "The paddock holds 12 motorcycles. Remove one first.");
+    const bike = { id: newId(), ...details, log: normalise(null) };
+    paddock.bikes.push(bike);
+    if (paddock.bikes.length === 1) paddock.active_bike = bike.id;
+  }
+  closeBikeForm(); changed();
+};
+
+// ---- Gear ------------------------------------------------------------------
+function renderGear() {
+  const filter = $("gearFilter"); filter.replaceChildren();
+  const chip = (id, text, count) => {
+    const button = el("button", "part-btn", `${text} (${count})`); button.type = "button";
+    button.setAttribute("aria-pressed", String(gearFilter === id));
+    button.onclick = () => { gearFilter = id; renderGear(); };
+    filter.append(button);
+  };
+  chip("all", "All", paddock.gear.length);
+  for (const kind of GEAR) {
+    const count = paddock.gear.filter((item) => item.category === kind.id).length;
+    // "Other" only appears once something is filed under it.
+    if (kind.id !== "other" || count) chip(kind.id, kind.name, count);
+  }
+  const list = $("gearList"); list.replaceChildren();
+  const shown = paddock.gear.filter((item) => gearFilter === "all" || item.category === gearFilter);
+  for (const item of shown) {
+    const row = el("li", "item");
+    row.append(el("div", "tag", GEAR.find((kind) => kind.id === item.category)?.one || item.category), el("div", "title", [item.brand, item.model].filter(Boolean).join(" ")));
+    const meta = [item.size ? `Size ${item.size}` : null, item.purchased ? `bought ${niceDate(item.purchased)}` : null].filter(Boolean);
+    if (meta.length) row.append(el("div", "meta", meta.join(" · ")));
+    if (item.note) row.append(el("div", "note", item.note));
+    const buttons = el("div", "btns");
+    const edit = el("button", "", "Edit"); edit.type = "button"; edit.onclick = () => openGearForm(item);
+    const remove = el("button", "", "Remove"); remove.type = "button";
+    remove.onclick = () => { if (confirm(`Remove ${[item.brand, item.model].filter(Boolean).join(" ")}?`)) { paddock.gear = paddock.gear.filter((other) => other !== item); changed(); } };
+    buttons.append(edit, remove); row.append(buttons); list.append(row);
+  }
+  const empty = $("gearEmpty");
+  empty.classList.toggle("hidden", shown.length > 0);
+  const kindName = GEAR.find((kind) => kind.id === gearFilter)?.name.toLowerCase();
+  empty.textContent = paddock.gear.length ? `No ${kindName} saved.` : "No gear saved yet.";
+  $("gearActions").classList.toggle("hidden", editingGear !== null);
+}
+function openGearForm(item) {
+  editingGear = item || "new";
+  $("gearFormTitle").textContent = item ? "Edit gear" : "Add gear";
+  const select = $("gCategory"); select.replaceChildren();
+  for (const kind of GEAR) { const option = el("option", "", kind.one); option.value = kind.id; select.append(option); }
+  select.value = item?.category || (gearFilter !== "all" ? gearFilter : "helmet");
+  $("gBrand").value = item?.brand || ""; $("gModel").value = item?.model || ""; $("gSize").value = item?.size || "";
+  $("gPurchased").value = item?.purchased || ""; $("gNote").value = item?.note || ""; $("gearError").textContent = "";
+  $("gearForm").classList.remove("hidden"); renderGear();
+  $("gearForm").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  $("gBrand").focus({ preventScroll: true });
+}
+function closeGearForm() { editingGear = null; $("gearForm").classList.add("hidden"); }
+$("addGear").onclick = () => openGearForm(null);
+$("cancelGear").onclick = () => { closeGearForm(); renderGear(); };
+$("gearForm").onsubmit = (event) => {
+  event.preventDefault();
+  const details = { category: $("gCategory").value, brand: $("gBrand").value.trim(), model: $("gModel").value.trim(), size: $("gSize").value.trim(),
+    purchased: $("gPurchased").value || null, note: $("gNote").value.trim() };
+  if (!details.brand && !details.model) return void ($("gearError").textContent = "Give the brand or the name.");
+  if (editingGear && editingGear !== "new") Object.assign(editingGear, details);
+  else {
+    if (paddock.gear.length >= 100) return void ($("gearError").textContent = "That's the limit of 100 pieces of gear. Remove one first.");
+    paddock.gear.push({ id: newId(), ...details });
+  }
+  // Show the kind just saved, unless everything is showing.
+  if (gearFilter !== "all") gearFilter = details.category;
+  closeGearForm(); changed();
+};
 
 // ---- 3D viewer -------------------------------------------------------------
 // An original, generic naked-bike model built from simple shapes. It isn't a
@@ -738,7 +1114,6 @@ async function startViewer() {
 }
 
 // ---- Start -----------------------------------------------------------------
-$("bikeName").textContent = [bike.year, bike.make, bike.model].filter(Boolean).join(" ") || "Your motorcycle";
 render();
 pull();
 startViewer().then((made) => { viewer = made; render(); }).catch((error) => {

@@ -136,7 +136,7 @@ pub fn function_declarations() -> Value {
             },
             {
                 "name": "get_garage",
-                "description": "List the motorcycles saved in the rider's garage, with their maintenance and repair log: repairs still needed, maintenance that is due, recent work and the odometer. Call this for questions about their bikes, what needs fixing, what is due, or when something was last done.",
+                "description": "List the motorcycles saved in the rider's garage, each with its maintenance and repair log (repairs still needed, maintenance that is due, recent work, odometer), and their riding gear (helmets, jackets, airbag vests, pants, boots, gloves). The bike marked active is the one they are riding. Call this for questions about their bikes or gear, what needs fixing, what is due, or when something was last done.",
                 "parameters": {"type": "OBJECT", "properties": {}}
             },
             {
@@ -457,9 +457,9 @@ async fn dispatch_tool(state: &VoiceAgentState, session: &SessionContext, name: 
         }
         "lookup_traffic_law" => crate::rider_law::lookup(args),
         "riding_coach" => crate::riding_coach::lookup(args),
-        "lookup_rider_aid" => crate::rider_aids::lookup(args, garage_bike(session).await),
+        "lookup_rider_aid" => crate::rider_aids::lookup(args, garage_bike(state, session).await),
         "lookup_owner_manual" => match &state.manuals {
-            Some(manuals) => manuals.lookup(args, garage_bike(session).await),
+            Some(manuals) => manuals.lookup(args, garage_bike(state, session).await),
             None => json!({"status": "no_manual", "message": "No owner's manuals are loaded on this server."}),
         },
         "get_ride_status" => get_ride_status(state).await,
@@ -562,9 +562,14 @@ async fn rider_fix(state: &VoiceAgentState, session: &SessionContext) -> Option<
     .filter(is_fresh)
 }
 
-/// The rider's first saved motorcycle as (make, model), from the garage the
-/// phone shares with the voice session.
-async fn garage_bike(session: &SessionContext) -> Option<(String, String)> {
+/// The rider's motorcycle as (make, model): the active bike in their paddock,
+/// or else the first one in the garage the phone shares with the voice session.
+async fn garage_bike(state: &VoiceAgentState, session: &SessionContext) -> Option<(String, String)> {
+    if let (Some(store), Some(account)) = (&state.garage, &session.account) {
+        if let Some(bike) = store.active_bike(&account.email).await {
+            return Some(bike);
+        }
+    }
     let context = session.device_context.read().await;
     let bike = context.get("garage")?.as_array()?.first()?;
     let make = bike.get("make").and_then(Value::as_str).unwrap_or("").trim().to_owned();
@@ -831,9 +836,9 @@ async fn save_place(session: &SessionContext, args: &Value) -> Value {
 }
 
 async fn get_garage(state: &VoiceAgentState, session: &SessionContext) -> Value {
-    // The maintenance and repair log lives on the server, so it is available
-    // even before the phone has shared its garage.
-    let maintenance = match (&state.garage, &session.account) {
+    // The paddock (bikes, their maintenance logs, gear) lives on the server,
+    // so it is available even before the phone has shared anything.
+    let paddock = match (&state.garage, &session.account) {
         (Some(store), Some(account)) => store.summary(&account.email).await,
         _ => None,
     };
@@ -842,11 +847,13 @@ async fn get_garage(state: &VoiceAgentState, session: &SessionContext) -> Value 
         Some(garage) if !garage.is_null() => {
             json!({"status": "ok", "garage": garage, "helmets": context.get("helmets").cloned().unwrap_or(Value::Null)})
         }
-        _ if maintenance.is_some() => json!({"status": "ok"}),
+        _ if paddock.is_some() => json!({"status": "ok"}),
         _ => json!({"status": "no_data", "message": "The phone hasn't shared the garage yet."}),
     };
-    if let Some(maintenance) = maintenance {
-        result["maintenance"] = maintenance;
+    if let Some(paddock) = paddock {
+        // The paddock is the fuller record: it replaces the phone's short list.
+        result["garage"] = paddock["motorcycles"].clone();
+        result["gear"] = paddock["gear"].clone();
     }
     result
 }
@@ -1065,21 +1072,25 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn get_garage_includes_the_riders_own_maintenance_log() {
+    async fn get_garage_includes_the_riders_own_paddock() {
         let store = Arc::new(crate::garage::GarageStore::in_memory());
-        let log: crate::garage::BikeLog = serde_json::from_value(json!({"odometer": 5200, "unit": "mi", "records": [
-            {"id": "r1", "part": "front_brake", "kind": "repair", "title": "Pads nearly worn", "date": "2026-12-01"}
-        ]})).unwrap();
-        store.replace("rider@example.com", log).await.unwrap();
-        store.replace("other@example.com", crate::garage::BikeLog { odometer: Some(9), ..Default::default() }.validated_for_test()).await.unwrap();
+        let paddock: crate::garage::Paddock = serde_json::from_value(json!({
+            "bikes": [{"id": "b1", "year": 2025, "make": "Yamaha", "model": "MT-10", "trim": "SP", "log": {"odometer": 5200, "unit": "mi", "records": [
+                {"id": "r1", "part": "front_brake", "kind": "repair", "title": "Pads nearly worn", "date": "2026-12-01"}
+            ]}}],
+            "gear": [{"id": "g1", "category": "helmet", "brand": "Acme", "model": "Roadster", "size": "M"}]
+        })).unwrap();
+        store.replace("rider@example.com", paddock).await.unwrap();
         let state = empty_state().with_garage(store);
         let (ctx, _rx) = session();
         let result = dispatch(&state, &ctx, "get_garage", &json!({})).await;
-        assert_eq!(result["status"], "ok", "the log is on the server, so the phone needn't have shared anything");
-        assert_eq!(result["maintenance"]["repairs_needed"][0]["what"], "Pads nearly worn");
-        assert_eq!(result["maintenance"]["odometer"], 5200);
+        assert_eq!(result["status"], "ok", "the paddock is on the server, so the phone needn't have shared anything");
+        assert_eq!(result["garage"][0]["name"], "2025 Yamaha MT-10 SP");
+        assert_eq!(result["garage"][0]["maintenance"]["repairs_needed"][0]["what"], "Pads nearly worn");
+        assert_eq!(result["gear"][0]["kind"], "helmet");
+        assert_eq!(garage_bike(&state, &ctx).await, Some(("Yamaha".to_owned(), "MT-10 SP".to_owned())));
         let (stranger, _rx) = SessionContext::new(None);
-        assert!(dispatch(&state, &stranger, "get_garage", &json!({})).await.get("maintenance").is_none());
+        assert!(dispatch(&state, &stranger, "get_garage", &json!({})).await.get("gear").is_none());
     }
 
     #[tokio::test]
