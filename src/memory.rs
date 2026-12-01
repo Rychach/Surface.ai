@@ -269,11 +269,11 @@ mod tests {
     #[tokio::test]
     async fn remembers_without_duplicates_and_forgets() {
         let memory = RiderMemory::in_memory();
-        assert!(memory.remember("a@x.com", "Prefers Shell stations.", FactSource::Rider).await);
-        assert!(!memory.remember("a@x.com", "prefers   shell stations", FactSource::Learned).await);
+        assert!(memory.remember("a@x.com", "Prefers  Chevron stations.", FactSource::Rider).await);
+        assert!(!memory.remember("a@x.com", "prefers   chevron stations", FactSource::Learned).await);
         assert!(memory.remember("a@x.com", "Rides a Yamaha MT-10", FactSource::Learned).await);
         assert_eq!(memory.profile("a@x.com").await.facts.len(), 2);
-        assert_eq!(memory.forget("a@x.com", "shell").await, 1);
+        assert_eq!(memory.forget("a@x.com", "chevron").await, 1);
         assert_eq!(memory.forget("a@x.com", "everything").await, 1);
         assert!(memory.profile("a@x.com").await.facts.is_empty());
         // Riders never see each other's memory.
@@ -290,13 +290,13 @@ mod tests {
     #[tokio::test]
     async fn rider_facts_outlive_learned_ones_when_full() {
         let memory = RiderMemory::in_memory();
-        memory.remember("a@x.com", "Home is in Croydon", FactSource::Rider).await;
+        memory.remember("a@x.com", "Home is in Fresno", FactSource::Rider).await;
         for index in 0..MAX_FACTS {
             memory.remember("a@x.com", &format!("learned fact {index}"), FactSource::Learned).await;
         }
         let facts = memory.profile("a@x.com").await.facts;
         assert_eq!(facts.len(), MAX_FACTS);
-        assert!(facts.iter().any(|fact| fact.text == "Home is in Croydon"));
+        assert!(facts.iter().any(|fact| fact.text == "Home is in Fresno"));
     }
 
     #[tokio::test]
@@ -320,10 +320,10 @@ mod tests {
         let path = dir.join("rider_memory.json");
         {
             let memory = RiderMemory::load(path.clone()).await;
-            memory.remember("a@x.com", "Commutes to Shoreditch", FactSource::Learned).await;
+            memory.remember("a@x.com", "Commutes to Bakersfield", FactSource::Learned).await;
         }
         let reloaded = RiderMemory::load(path).await;
-        assert_eq!(reloaded.profile("a@x.com").await.facts[0].text, "Commutes to Shoreditch");
+        assert_eq!(reloaded.profile("a@x.com").await.facts[0].text, "Commutes to Bakersfield");
         let _ = std::fs::remove_dir_all(dir);
     }
 }

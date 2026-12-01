@@ -1,5 +1,5 @@
 {
-  "notes": "Riding technique coaching for California riders: lane splitting (UC Berkeley SafeTREC 2015, CHP, DMV), machine control (MSF Motorcycle Operator Manual, Cycle World, owner's manuals) and traffic strategy (NHTSA 2023 data, FHWA Motorcycle Crash Causation Study, DMV handbook). CHP's 2013 lane-splitting guidelines were withdrawn in 2014 and are marked medium confidence.",
+  "notes": "Riding technique coaching for California riders: lane splitting (UC Berkeley SafeTREC 2015, CHP, DMV), machine control (MSF Motorcycle Operator Manual, Cycle World, owner's manuals) and traffic strategy (NHTSA 2023 data, FHWA Motorcycle Crash Causation Study, DMV handbook) and wheelies for closed-course practice (Cycle World, Motorcyclist, Bennetts, Visordown, RideApart, Yamaha MT-10 manual, CVC 23109/23103). CHP's 2013 lane-splitting guidelines were withdrawn in 2014 and are marked medium confidence.",
   "entries": [
     {
       "category": "lane_splitting",
@@ -1075,6 +1075,350 @@
       "caution": "",
       "quote": "Experienced riders seldom ride more than about six hours a day… Stop and get off the motorcycle at least every two hours.",
       "source_url": "https://www.dmv.ca.gov/portal/file/motorcycle-driver-handbook-pdf/",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "wheelies",
+      "topic": "Start with the power wheelie",
+      "keywords": [
+        "how do i wheelie",
+        "how do i pop a wheelie",
+        "pop a wheelie",
+        "teach me to wheelie",
+        "power wheelie",
+        "throttle wheelie",
+        "which wheelie should i learn first",
+        "easiest way to wheelie"
+      ],
+      "coaching": "Learn the power wheelie first. Roll along in gear with the clutch fully out, then open the throttle quickly until the front comes up. The wheelie schools start here too, because it builds throttle control before you add the clutch.",
+      "caution": "",
+      "quote": "Perfect for beginners. Sit back on the bike. Take off in first gear. When you're moving and the clutch is out, open the throttle quickly until the front comes up.",
+      "source_url": "https://www.cycleworld.com/2014/02/17/how-to-pop-a-wheelie-the-right-way/",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "wheelies",
+      "topic": "Power wheelie timing: dive and rebound",
+      "keywords": [
+        "front won't come up",
+        "how do i get the front up",
+        "fork dive",
+        "bounce the front",
+        "timing the wheelie",
+        "chop the throttle",
+        "can't lift the front"
+      ],
+      "coaching": "Timing matters more than horsepower. Roll on, snap the throttle shut so the fork dives, then open it again just as the front rebounds. Get that rhythm right and the front lifts with less power.",
+      "caution": "",
+      "quote": "Steeves’ focus is on power wheelies: accelerate, cut throttle so the fork dives, and whack the throttle back open as the suspension rebounds upward.",
+      "source_url": "https://www.motorcyclistonline.com/class-is-in-session-at-wheelie-university",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "wheelies",
+      "topic": "Clutch-up wheelie",
+      "keywords": [
+        "clutch up",
+        "clutch wheelie",
+        "pop the clutch",
+        "clutch it up",
+        "dump the clutch",
+        "slip the clutch",
+        "clutch up wheelie"
+      ],
+      "coaching": "Rolling in gear, pull the clutch in just enough to slip, rev it, then let the clutch out so the front lofts. It's the most precise way to lift and also the riskiest, so get your power wheelies solid first. You can feed the clutch out smoothly but quickly instead of popping it.",
+      "caution": "Popping the clutch sends a sudden surge of power to the rear wheel.",
+      "quote": "When you're moving, pull the clutch in enough so that it slips. Rev the engine and let the clutch out until the front wheel lofts.",
+      "source_url": "https://www.cycleworld.com/2014/02/17/how-to-pop-a-wheelie-the-right-way/",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "wheelies",
+      "topic": "Gear choice on the MT-10",
+      "keywords": [
+        "what gear",
+        "first or second gear",
+        "which gear to wheelie",
+        "wheelie in first",
+        "wheelie in second",
+        "second gear wheelie",
+        "gear for wheelies"
+      ],
+      "coaching": "The schools teach in first gear, but on Fazer 600s, MT-07s and MT-09s. On your MT-10, first gear is the one testers specifically warn about. While you learn, use a softer power mode and a high lift-control level, and keep lifts to a few inches.",
+      "caution": "No source here gives a safe wheelie gear for the MT-10; build up slowly whatever gear you pick.",
+      "quote": "For example, do not attempt if you have a Tuono V4 1100, SuperDuke 1290 or MT-10, especially in first gear. You will hurt yourself and your bank balance.",
+      "source_url": "https://www.bennetts.co.uk/bikesocial/reviews/products/motorcycle-courses-training-and-events/tested-i-want-to-wheelie-school-review",
+      "confidence": "medium",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "wheelies",
+      "topic": "Throttle control and rpm",
+      "keywords": [
+        "what rpm",
+        "how many revs",
+        "throttle control",
+        "how much throttle",
+        "rev limiter",
+        "too much gas",
+        "wheelie rpm"
+      ],
+      "coaching": "Be in the torquey part of the rev range, not lugging. Once the front is up, a little twist goes a long way, so keep throttle changes small and smooth. Watch the tach: if you hit the rev limiter, power cuts and the front drops abruptly.",
+      "caution": "Too much power too fast spins the rear tyre instead of lifting the front.",
+      "quote": "First, you get the bike into the torquey part of the rev range, usually around 8000rpm on most modern 600 and a couple grand less on a modern 1000.",
+      "source_url": "https://www.rideapart.com/features/245763/how-to-wheelie-like-a-starboy-in-three-years-or-less/",
+      "confidence": "medium",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "wheelies",
+      "topic": "Cover the rear brake, always",
+      "keywords": [
+        "rear brake",
+        "cover the brake",
+        "foot on the brake",
+        "back brake",
+        "where's my foot",
+        "brake pedal wheelie"
+      ],
+      "coaching": "Keep your right foot over the rear brake pedal on every lift, before the front leaves the ground. Once you're on the back wheel, that pedal is the only thing that gets you out of trouble. Pro stunt rider Rok Bagoros has riders practise the rear brake before they lift at all.",
+      "caution": "Never try a wheelie without your foot covering the rear brake.",
+      "quote": "Always have your foot ready to hit that rear brake pedal by keeping your foot constantly positioned over it. This is called covering the rear brake",
+      "source_url": "https://www.rideapart.com/features/245763/how-to-wheelie-like-a-starboy-in-three-years-or-less/",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "wheelies",
+      "topic": "Stop a loop: rear brake",
+      "keywords": [
+        "loop it",
+        "looping",
+        "going over backwards",
+        "flip it",
+        "too high",
+        "12 o'clock",
+        "twelve o'clock",
+        "bring the front down",
+        "it's going over"
+      ],
+      "coaching": "If it's coming up too far or starting to loop, hit the rear brake. That brings the front down. As you get better it becomes a measured press rather than a stomp, because a heavy foot slams the front down. Twelve o'clock is the edge of looping; there's no need to go near it while you're learning.",
+      "caution": "",
+      "quote": "If the bike’s starting to loop out, stab the rear brake and the front end will drop back down.",
+      "source_url": "https://www.cycleworld.com/2014/02/17/how-to-pop-a-wheelie-the-right-way/",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "wheelies",
+      "topic": "Finding and holding the balance point",
+      "keywords": [
+        "balance point",
+        "hold a wheelie",
+        "longer wheelies",
+        "how do i keep it up",
+        "sweet spot",
+        "ride it out",
+        "hold it up"
+      ],
+      "coaching": "The balance point is where the bike stops wanting to fall forward or keep rising. Hold the throttle steady and trim height with the rear brake. The Yamaha-backed Extreme Wheelie school teaches the brake as the main control. Learning it takes weeks or months, so creep up on it.",
+      "caution": "",
+      "quote": "The idea with the wheelie machine is to help you to learn how to balance bike, although not with the throttle, with the rear brake",
+      "source_url": "https://www.visordown.com/reviews/product/extreme-wheelie-school",
+      "confidence": "medium",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "wheelies",
+      "topic": "Body position, grip and eyes",
+      "keywords": [
+        "body position",
+        "where do i sit",
+        "how should i sit",
+        "grip",
+        "lean back",
+        "eyes",
+        "where do i look",
+        "posture"
+      ],
+      "coaching": "Lean slightly forward, not tucked. Upright means you're too far back. Clamp the tank with your knees, keep your arms loose and your grip light, and let the bike's power lift the front instead of pulling back. Keep your eyes up and ahead, looking past the dash.",
+      "caution": "",
+      "quote": "You should be leaning forward without being in the race tuck position. A normal upright riding position means you’re leaning too far back.",
+      "source_url": "https://www.rideapart.com/features/245763/how-to-wheelie-like-a-starboy-in-three-years-or-less/",
+      "confidence": "medium",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "wheelies",
+      "topic": "Steering in a wheelie",
+      "keywords": [
+        "steering",
+        "going sideways",
+        "veering",
+        "drifting left",
+        "drifting right",
+        "keep it straight",
+        "wheelie pulling to the side"
+      ],
+      "coaching": "Line the bike up straight before you lift. If it drifts to one side, shift your upper body the other way and gently pull the bars with it, knees still planted on the tank. If it gets out of shape, set it down and go again.",
+      "caution": "A wheelie that's bending off line is your cue to bring it down.",
+      "quote": "Lean in the opposite direction that the bikes going in, using your arms to pull the bike back gently, following your weight’s movement.",
+      "source_url": "https://www.rideapart.com/features/245763/how-to-wheelie-like-a-starboy-in-three-years-or-less/",
+      "confidence": "medium",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "wheelies",
+      "topic": "Setting the front down",
+      "keywords": [
+        "landing",
+        "set it down",
+        "bring it down",
+        "coming down",
+        "front slams down",
+        "how to land a wheelie",
+        "touch down"
+      ],
+      "coaching": "Bring it down by easing off the throttle or with a gentle touch of rear brake, bars straight so the front lands pointing where you're going. Don't grab the front brake or jab the throttle as it touches down. A good landing doesn't bottom out the forks.",
+      "caution": "",
+      "quote": "When you land back on the front tire you will want to get in the habit of not squeezing the front brake too hard and not accidentally set off the throttle.",
+      "source_url": "https://www.rideapart.com/features/299166/3-steps-to-wheelie-success/",
+      "confidence": "medium",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "wheelies",
+      "topic": "Common mistakes",
+      "keywords": [
+        "what am i doing wrong",
+        "mistakes",
+        "why does it veer",
+        "pulling on the bars",
+        "yank the bars",
+        "rushing",
+        "wheelie tips"
+      ],
+      "coaching": "The classic mistakes are lining up off centre, rushing the sequence, and yanking the bars to pull the front up, which twists the bike off line. Others are too much throttle too fast, which spins the tyre instead of lifting, and slamming the front down.",
+      "caution": "",
+      "quote": "The second is that I’m trying to shorten the sequence too much, basically I’m rushing. And the third – and probably the most severe error I’m making – is I’m trying to physically pull the bike up by the handlebars.",
+      "source_url": "https://www.visordown.com/reviews/product/extreme-wheelie-school",
+      "confidence": "medium",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "wheelies",
+      "topic": "Progression: small lifts first",
+      "keywords": [
+        "how do i learn",
+        "first wheelie",
+        "learning to wheelie",
+        "how high",
+        "small wheelies",
+        "progression",
+        "beginner wheelie"
+      ],
+      "coaching": "Lift a few inches first. When that feels normal, try about a foot. Advance in small steps and get each one solid before adding height or distance.",
+      "caution": "",
+      "quote": "Start by trying to get the front wheel to come off the ground just a few inches at first. Once you get used to that feeling then you can try to get the front wheel up about a foot.",
+      "source_url": "https://www.rideapart.com/features/245763/how-to-wheelie-like-a-starboy-in-three-years-or-less/",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "wheelies",
+      "topic": "Where to practise and what to wear",
+      "keywords": [
+        "where can i practice",
+        "where to wheelie",
+        "practice spot",
+        "parking lot",
+        "wheelie school",
+        "what gear should i wear",
+        "protective gear"
+      ],
+      "coaching": "Practise on a closed course or on private land you have permission to use, on a smooth surface you've checked for gravel and potholes. Wear full gear: helmet, armoured jacket, gloves, armoured pants and boots. A school is the quickest route; Wheelie University runs on a dragstrip in Barona, California.",
+      "caution": "In California, lots open to the public count as offstreet parking facilities under the exhibition-of-speed law.",
+      "quote": "Once you find a suitable and safe location, make sure that your machine is in proper operating condition and wear the appropriate riding gear",
+      "source_url": "https://www.rideapart.com/news/485958/how-to-wheelie-a-big-bike/",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "wheelies",
+      "topic": "Yamaha Lift Control (LIF) settings",
+      "keywords": [
+        "lift control",
+        "wheelie control",
+        "lif",
+        "lif setting",
+        "what does lift control do",
+        "anti wheelie",
+        "wheelie control level"
+      ],
+      "coaching": "Lift control spots the front rising and trims engine power to slow the lift while still accelerating. You set it to 1, 2, 3 or OFF in the YRC Setting menu for each mode. Level 3 holds the front down hardest and level 1 the least, so start high and step down as you learn. If power fades as the front rises, that's the system working.",
+      "caution": "LIF slows a wheelie; it doesn't replace your rear brake.",
+      "quote": "LIF can be set to 1, 2, 3, or OFF. Setting level 3 most strongly reduces wheel lift, and setting level 1 provides the least system intervention. OFF turns LIF off.",
+      "source_url": "https://cdn2.yamaha-motor.eu/prod/owner-manuals/Motorcycles/PB5Y28199E0E.pdf",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "wheelies",
+      "topic": "Turning traction control or LIF off",
+      "keywords": [
+        "turn off lift control",
+        "turn off wheelie control",
+        "lif off",
+        "traction control off",
+        "tcs off",
+        "disable wheelie control"
+      ],
+      "coaching": "Turning traction control off also turns off LIF and slide control in every mode. With LIF off, nothing electronic slows a loop, so it's down to your throttle and rear brake. Only go to OFF once you can save a wheelie with the brake every time.",
+      "caution": "With lift control off, the rear brake is your only protection against looping.",
+      "quote": "When the traction control system has been turned off, the SCS and LIF systems are also turned off for all YRC modes.",
+      "source_url": "https://cdn2.yamaha-motor.eu/prod/owner-manuals/Motorcycles/PB5Y28199E0E.pdf",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "wheelies",
+      "topic": "Bike checks before a wheelie session",
+      "keywords": [
+        "chain",
+        "chain slack",
+        "tyre pressure",
+        "tire pressure",
+        "steering damper",
+        "bike setup",
+        "pre ride check wheelie"
+      ],
+      "coaching": "Before a session, check chain slack is within spec. The base MT-10 manual gives 20 to 30 millimetres, measured on the sidestand with no weight on the bike, and your SP manual says to have a Yamaha dealer adjust it. Set tyres cold to 36 psi front and 42 rear, as both manuals give, and check the steering damper works and isn't leaking. Wheelies are hard on the chain, clutch and fork seals, so check them more often.",
+      "caution": "",
+      "quote": "The drive chain slack should be checked before each ride and adjusted if necessary.",
+      "source_url": "https://cdn2.yamaha-motor.eu/prod/owner-manuals/Motorcycles/PB5Y28199E0E.pdf",
+      "confidence": "high",
+      "verified": "2026-11-25"
+    },
+    {
+      "category": "wheelies",
+      "topic": "Are wheelies legal in California?",
+      "keywords": [
+        "is it legal to wheelie",
+        "wheelie on the street",
+        "wheelie ticket",
+        "can i get arrested for a wheelie",
+        "exhibition of speed",
+        "reckless driving",
+        "wheelie law"
+      ],
+      "coaching": "Not on public roads. California has no wheelie-specific law, but Vehicle Code 23109(c) bans any exhibition of speed on a highway or in an offstreet parking facility. Reckless driving, meaning willful or wanton disregard for safety, falls under 23103. Reckless driving carries 5 to 90 days in county jail, a $145 to $1,000 fine, or both. Keep wheelies to a closed course or private land.",
+      "caution": "",
+      "quote": "A person shall not engage in a motor vehicle exhibition of speed on a highway or in an offstreet parking facility",
+      "source_url": "https://california.public.law/codes/vehicle_code_section_23109",
       "confidence": "high",
       "verified": "2026-11-25"
     }

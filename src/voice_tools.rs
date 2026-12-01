@@ -195,7 +195,7 @@ pub fn function_declarations() -> Value {
             },
             {
                 "name": "riding_coach",
-                "description": "Riding technique coaching with sources: lane splitting and filtering done efficiently and safely (speed limits from the evidence, which lanes, gaps, large vehicles), rev matching and downshifting, gear choice in traffic, engine braking, throttle and brake control, cornering, emergency stops, slow-speed clutch control, and traffic strategy (scanning, lane position, escape paths, intersections, being seen, assertive versus aggressive riding). Use it whenever the rider asks how to ride better or get through traffic.",
+                "description": "Riding technique coaching with sources: lane splitting and filtering done efficiently and safely (speed limits from the evidence, which lanes, gaps, large vehicles), rev matching and downshifting, gear choice in traffic, engine braking, throttle and brake control, cornering, emergency stops, slow-speed clutch control, traffic strategy (scanning, lane position, escape paths, intersections, being seen, assertive versus aggressive riding), and wheelies (power and clutch-up technique, rear-brake control, balance point, Yamaha lift control, where it's legal). Use it whenever the rider asks how to ride better or get through traffic.",
                 "parameters": {
                     "type": "OBJECT",
                     "properties": {"question": {"type": "STRING", "description": "The rider's question in plain words, e.g. 'how do I rev match' or 'how fast should I split lanes'."}},

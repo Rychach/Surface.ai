@@ -7,6 +7,7 @@ mod hud;
 mod hud_transport;
 mod knowledge;
 mod live;
+mod marie_llm;
 mod memory;
 mod navigation;
 mod owner_manual;
@@ -220,6 +221,25 @@ async fn main() {
             println!("{}", serde_json::to_string_pretty(&definition).unwrap_or_default());
         }
         // Creates the Vapi assistant, or updates VAPI_ASSISTANT_ID, using VAPI_PRIVATE_KEY.
+        Some("reset-code") => {
+            // Support: a one-time code for a rider who lost their password and authenticator.
+            let Some(email) = args.next() else {
+                eprintln!("Usage: cloud_surf reset-code <email>");
+                std::process::exit(2);
+            };
+            let path = env::var("HUD_ACCOUNTS_PATH").unwrap_or_else(|_| "data/accounts.json".to_owned());
+            match auth::issue_support_reset_code(std::path::Path::new(&path), &email) {
+                Ok(code) => {
+                    println!("Support reset code for {email}: {code}");
+                    println!("Works once, for 30 minutes, in Forgot password? on the sign-in screen.");
+                    println!("After the reset the rider sets up their authenticator again.");
+                }
+                Err(error) => {
+                    eprintln!("{error}");
+                    std::process::exit(1);
+                }
+            }
+        }
         Some("vapi-sync") => {
             let Some(public_url) = args.next() else {
                 eprintln!("Usage: VAPI_PRIVATE_KEY=... cloud_surf vapi-sync <public-https-url>");
@@ -228,6 +248,13 @@ async fn main() {
             match vapi::sync_assistant(&public_url).await {
                 Ok(outcome) => {
                     println!("Vapi assistant ready: {}", outcome.assistant_id);
+                    println!(
+                        "Marie's model: {}",
+                        if outcome.proxy { "this server's proxy (Claude API)" } else { "Vapi calls Claude directly" }
+                    );
+                    if let Some(id) = outcome.new_llm_credential_id {
+                        println!("Created the model-proxy credential. Add VAPI_LLM_CREDENTIAL_ID={id} to .env.vapi so it is reused.");
+                    }
                     if let Some(id) = outcome.new_learnings_output_id {
                         println!("Created the learning extraction. Add VAPI_LEARNINGS_OUTPUT_ID={id} to .env.vapi so it is reused.");
                     }
@@ -494,6 +521,28 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                     })
                 };
                 let bearer = header("Authorization").and_then(|value| value.strip_prefix("Bearer ").map(str::to_owned));
+                // Marie's model proxy: Vapi's custom-LLM calls, streamed back.
+                if request_line.starts_with("POST /vapi/llm") || request_line.starts_with("GET /vapi/llm/ready") {
+                    if !marie_llm::authorized(header("Authorization").as_deref(), header("X-Vapi-Secret").as_deref()) {
+                        let reply = r#"{"error":"invalid secret"}"#;
+                        let head = format!("HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", reply.len());
+                        socket.write_all(head.as_bytes()).await?;
+                        socket.write_all(reply.as_bytes()).await?;
+                        return Ok(());
+                    }
+                    if request_line.starts_with("GET ") {
+                        let reply = serde_json::json!({"ready": marie_llm::ready()}).to_string();
+                        let head = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", reply.len());
+                        socket.write_all(head.as_bytes()).await?;
+                        socket.write_all(reply.as_bytes()).await?;
+                        return Ok(());
+                    }
+                    let payload = serde_json::from_slice::<serde_json::Value>(&body).unwrap_or(serde_json::Value::Null);
+                    // `X-Marie-Thinking` (behind the same secret) lets timing tests compare thinking modes.
+                    let thinking = header("X-Marie-Thinking");
+                    marie_llm::respond(&mut socket, &vapi_sessions, &vapi_agent_state, &payload, thinking.as_deref()).await?;
+                    return Ok(());
+                }
                 let (status, content_type, response_body) = if request_line.starts_with("POST /vapi/tools")
                     || request_line.starts_with("POST /vapi/events")
                 {
@@ -576,6 +625,8 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                                 Some(memory) => memory.prompt_text(&account.email).await,
                                 None => String::new(),
                             };
+                            // The rider is about to talk: warm Marie's prompt cache.
+                            marie_llm::prewarm();
                             tracing::info!("vapi_session_opened");
                             (
                                 "200 OK",
@@ -768,6 +819,21 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                             }
                         },
                         Err(_) => ("400 Bad Request", "application/json", r#"{"error":"invalid MFA verification request"}"#.to_owned()),
+                    }
+                } else if request_line.starts_with("POST /api/auth/password/reset") {
+                    match serde_json::from_slice::<auth::ResetPasswordRequest>(&body) {
+                        Ok(payload) => match accounts.reset_password(payload).await {
+                            Ok(response) => {
+                                tracing::info!(setup_required = response.setup_required, "auth_password_reset");
+                                ("200 OK", "application/json", serde_json::to_string(&response)?)
+                            }
+                            Err(error) => {
+                                tracing::info!("auth_password_reset_refused");
+                                let (status, message) = error.status_and_message();
+                                (status, "application/json", serde_json::json!({"error": message}).to_string())
+                            }
+                        },
+                        Err(_) => ("400 Bad Request", "application/json", r#"{"error":"invalid password reset request"}"#.to_owned()),
                     }
                 } else if request_line.starts_with("POST /api/auth/logout") {
                     let token = headers.lines().find_map(|line| {

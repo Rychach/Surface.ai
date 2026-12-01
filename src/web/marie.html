@@ -93,6 +93,7 @@
   .row > div { flex: 1; }
   .toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%);
     background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; padding: 10px 16px; font-size: 14px; z-index: 20; max-width: 90%; }
+  .text-link { background: none; border: 0; color: inherit; opacity: .75; text-decoration: underline; padding: 10px 0 0; font: inherit; font-size: 14px; cursor: pointer; }
 </style>
 </head>
 <body>
@@ -110,7 +111,7 @@
     <form id="authForm" autocomplete="on">
       <div id="nameField" class="hidden"><label for="name">Your name</label><input id="name" type="text" autocomplete="name"></div>
       <label for="email">Email</label><input id="email" type="email" autocomplete="email" required>
-      <label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required>
+      <label for="password" id="passwordLabel">Password</label><input id="password" type="password" autocomplete="current-password" required>
       <div id="setup" class="setup hidden">
         <h2>Set up two-factor sign-in</h2>
         <p>Add Surface to an authenticator app (Google Authenticator, Authy, 1Password…). You only do this once.</p>
@@ -122,6 +123,7 @@
       <div id="codeField" class="hidden"><label for="code" id="codeLabel">6-digit code from your authenticator app</label><input id="code" type="text" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="16"></div>
       <button class="primary" id="authSubmit" type="submit">Sign in</button>
       <div class="error" id="authError" role="alert"></div>
+      <button type="button" class="text-link" id="forgot">Forgot password?</button>
     </form>
     <div id="recovery" class="hidden">
       <h1>Save your recovery codes</h1>
@@ -228,14 +230,23 @@ function showTalk() {
 }
 function setMode(mode) {
   state.mode = mode; state.pendingToken = null; state.needsCode = false;
+  const reset = mode === "reset";
   $("tabSignIn").classList.toggle("active", mode === "signin");
   $("tabCreate").classList.toggle("active", mode === "create");
   $("nameField").classList.toggle("hidden", mode !== "create");
-  $("codeField").classList.add("hidden"); $("setup").classList.add("hidden");
-  $("password").autocomplete = mode === "create" ? "new-password" : "current-password";
-  $("authSubmit").textContent = mode === "create" ? "Create account" : "Sign in";
+  $("setup").classList.add("hidden");
+  // Forgot password: email, a code proving it's you, and a new password.
+  $("codeField").classList.toggle("hidden", !reset);
+  $("codeLabel").textContent = "6-digit code from your authenticator app, or a recovery code";
+  $("code").value = "";
+  $("passwordLabel").textContent = reset ? "New password (10+ characters, a letter and a number)" : "Password";
+  $("password").value = reset ? "" : $("password").value;
+  $("password").autocomplete = mode === "signin" ? "current-password" : "new-password";
+  $("authSubmit").textContent = { create: "Create account", reset: "Reset password" }[mode] || "Sign in";
+  $("forgot").textContent = reset ? "Back to sign in" : "Forgot password?";
   $("authError").textContent = "";
 }
+$("forgot").onclick = () => setMode(state.mode === "reset" ? "signin" : "reset");
 $("tabSignIn").onclick = () => setMode("signin");
 $("tabCreate").onclick = () => setMode("create");
 
@@ -250,6 +261,13 @@ $("authForm").onsubmit = async (event) => {
       return;
     }
     const email = $("email").value.trim(), password = $("password").value;
+    if (state.mode === "reset") {
+      const reply = await api("/api/auth/password/reset", { email, code: $("code").value.trim(), new_password: password }, false);
+      if (reply.token) { setMode("signin"); finishSignIn(reply); toast("Password changed"); return; }
+      setMode("signin"); $("password").value = "";
+      $("authError").textContent = "Password changed. Sign in with your new password, then set up your authenticator app again.";
+      return;
+    }
     if (state.mode === "create") {
       const reply = await api("/api/auth/register", { name: $("name").value.trim() || "Rider", email, password }, false);
       state.pendingToken = reply.pending_token;

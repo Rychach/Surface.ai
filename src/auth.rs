@@ -59,6 +59,8 @@ const SESSION_TTL_SECONDS: i64 = 30 * 24 * 60 * 60;
 const MAX_PENDING_ATTEMPTS: u32 = 5;
 const RECOVERY_CODE_COUNT: usize = 10;
 const TOTP_ISSUER: &str = "Surface";
+/// How long a support reset code (issued with `cloud_surf reset-code`) works.
+const SUPPORT_RESET_CODE_TTL_SECONDS: i64 = 30 * 60;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct StoredAccount {
@@ -80,6 +82,35 @@ struct StoredAccount {
     failed_attempts: u32,
     #[serde(default)]
     locked_until_unix: i64,
+}
+
+/// A one-time code support issued for a rider who lost both their password
+/// and their authenticator (`cloud_surf reset-code <email>`). Only its hash
+/// is stored, in `<accounts>.reset-codes.json`, keyed by email.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct SupportResetCode {
+    code_hash: String,
+    expires_at_unix: i64,
+}
+
+/// "Forgot password": email, a second-factor code and the new password.
+#[derive(Deserialize)]
+pub struct ResetPasswordRequest {
+    pub email: String,
+    pub code: String,
+    pub new_password: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ResetPasswordResponse {
+    /// A new session, so the rider is signed in straight away. Absent when
+    /// the authenticator must be set up again first (support code resets).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub account: Option<AccountPublic>,
+    /// Sign in with the new password and set up the authenticator again.
+    pub setup_required: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -110,6 +141,7 @@ pub enum AuthError {
     MfaNotConfirmed,
     InvalidOrExpiredChallenge,
     InvalidCode,
+    ResetRejected,
     AccountLocked { retry_after_seconds: i64 },
     Storage(String),
 }
@@ -133,6 +165,10 @@ impl AuthError {
                 "This verification session has expired. Start again.".to_owned(),
             ),
             AuthError::InvalidCode => ("401 Unauthorized", "That code is incorrect.".to_owned()),
+            AuthError::ResetRejected => (
+                "401 Unauthorized",
+                "That email and code don't match. Use the 6-digit code from your authenticator app or one of your recovery codes.".to_owned(),
+            ),
             AuthError::AccountLocked { retry_after_seconds } => (
                 "423 Locked",
                 format!("Too many failed attempts. Try again in {retry_after_seconds} seconds."),
@@ -456,6 +492,99 @@ impl AccountStore {
         Ok(AuthResponse { token, account: AccountPublic { name, email } })
     }
 
+    /// "Forgot password". The rider proves it's them with what they still
+    /// hold: the authenticator code, a recovery code (used up), or a support
+    /// reset code. Failures count towards the same lockout as sign-in, and
+    /// the reply never reveals whether the email has an account. On success
+    /// every other device is signed out.
+    pub async fn reset_password(&self, request: ResetPasswordRequest) -> Result<ResetPasswordResponse, AuthError> {
+        validate_password_strength(&request.new_password)?;
+        let email = normalize_email(&request.email).ok_or(AuthError::ResetRejected)?;
+        let code = request.code.trim().to_owned();
+
+        let mut accounts = self.accounts.write().await;
+        let Some(account) = accounts.get_mut(&email) else {
+            return Err(AuthError::ResetRejected);
+        };
+        let now = now_unix();
+        if account.locked_until_unix > now {
+            return Err(AuthError::AccountLocked { retry_after_seconds: account.locked_until_unix - now });
+        }
+        if !account.mfa_confirmed {
+            // Unfinished sign-ups just register again.
+            return Err(AuthError::ResetRejected);
+        }
+
+        let totp_valid = account.totp_verified
+            && !code.is_empty()
+            && build_totp(&account.totp_secret_base32, &email)
+                .map_err(|error| AuthError::Storage(error.to_string()))?
+                .check_current(&code)
+                .unwrap_or(false);
+        let recovery_index = (!code.is_empty())
+            .then(|| sha256_hex(&code.to_uppercase()))
+            .and_then(|hash| account.recovery_code_hashes.iter().position(|stored| stored == &hash));
+        let support_code = !totp_valid && recovery_index.is_none() && self.take_support_reset_code(&email, &code, now);
+
+        if !totp_valid && recovery_index.is_none() && !support_code {
+            self.register_failure(account, now);
+            let locked_until = account.locked_until_unix;
+            self.persist(&accounts).await?;
+            if locked_until > now {
+                return Err(AuthError::AccountLocked { retry_after_seconds: locked_until - now });
+            }
+            return Err(AuthError::ResetRejected);
+        }
+
+        if let Some(index) = recovery_index {
+            account.recovery_code_hashes.remove(index);
+        }
+        account.password_hash = hash_password(&request.new_password);
+        account.failed_attempts = 0;
+        account.locked_until_unix = 0;
+        if support_code {
+            // They lost their authenticator: a fresh key, set up at next sign-in.
+            account.totp_secret_base32 = match Secret::generate_secret().to_encoded() {
+                Secret::Encoded(value) => value,
+                Secret::Raw(_) => unreachable!("to_encoded always returns Secret::Encoded"),
+            };
+            account.totp_verified = false;
+        }
+        let name = account.name.clone();
+        self.persist(&accounts).await?;
+        drop(accounts);
+
+        self.revoke_sessions(&email).await;
+        if support_code && self.mfa_required {
+            return Ok(ResetPasswordResponse { token: None, account: None, setup_required: true });
+        }
+        let token = self.issue_session(&email).await;
+        Ok(ResetPasswordResponse { token: Some(token), account: Some(AccountPublic { name, email }), setup_required: false })
+    }
+
+    /// Uses up a matching, unexpired support reset code for `email`.
+    fn take_support_reset_code(&self, email: &str, code: &str, now: i64) -> bool {
+        if code.is_empty() {
+            return false;
+        }
+        let path = support_codes_path(&self.storage_path);
+        let mut codes = read_support_codes(&path);
+        let matched = codes
+            .get(email)
+            .is_some_and(|entry| entry.expires_at_unix > now && entry.code_hash == sha256_hex(&code.to_uppercase()));
+        if matched {
+            codes.remove(email);
+            let _ = write_support_codes(&path, &codes);
+        }
+        matched
+    }
+
+    /// Signs the rider out everywhere (after a password reset).
+    async fn revoke_sessions(&self, email: &str) {
+        self.sessions.write().await.retain(|_, session| session.email != email);
+        self.persist_sessions().await;
+    }
+
     pub async fn authenticate(&self, token: &str) -> Option<AccountPublic> {
         let digest = sha256_hex(token);
         let sessions = self.sessions.read().await;
@@ -596,6 +725,54 @@ impl AccountStore {
 
 /// Remembered sign-ins live beside the accounts file (`accounts.json` ->
 /// `accounts.sessions.json`).
+fn support_codes_path(accounts_path: &std::path::Path) -> PathBuf {
+    accounts_path.with_extension("reset-codes.json")
+}
+
+fn read_support_codes(path: &std::path::Path) -> HashMap<String, SupportResetCode> {
+    std::fs::read(path).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default()
+}
+
+/// Writes the support codes owner-only, owned like the accounts file (the
+/// `reset-code` command runs as root over SSH; the server runs as appuser).
+fn write_support_codes(path: &std::path::Path, codes: &HashMap<String, SupportResetCode>) -> std::io::Result<()> {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let temp = path.with_extension("tmp");
+    std::fs::write(&temp, serde_json::to_vec_pretty(codes)?)?;
+    std::fs::set_permissions(&temp, std::fs::Permissions::from_mode(0o600))?;
+    if let Some(owner) = path.parent().and_then(|dir| std::fs::metadata(dir).ok()) {
+        let _ = std::os::unix::fs::chown(&temp, Some(owner.uid()), Some(owner.gid()));
+    }
+    std::fs::rename(&temp, path)
+}
+
+/// Support's last resort for a rider who lost their password *and* their
+/// authenticator and recovery codes: a one-time code (30 minutes) they type
+/// into "Forgot password" instead of an authenticator code. Run on the
+/// server: `fly ssh console -C "/bin/server reset-code <email>"`.
+pub fn issue_support_reset_code(accounts_path: &std::path::Path, email: &str) -> Result<String, String> {
+    let email = normalize_email(email).ok_or("That isn't a valid email address.")?;
+    let accounts: HashMap<String, StoredAccount> = std::fs::read(accounts_path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .ok_or("Couldn't read the accounts file.")?;
+    if !accounts.contains_key(&email) {
+        return Err("No account has that email.".to_owned());
+    }
+    const CHARSET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let mut rng = rand::rngs::OsRng;
+    let code: String = (0..12).map(|_| CHARSET[rng.gen_range(0..CHARSET.len())] as char).collect();
+    let path = support_codes_path(accounts_path);
+    let mut codes = read_support_codes(&path);
+    codes.retain(|_, entry| entry.expires_at_unix > now_unix());
+    codes.insert(
+        email,
+        SupportResetCode { code_hash: sha256_hex(&code), expires_at_unix: now_unix() + SUPPORT_RESET_CODE_TTL_SECONDS },
+    );
+    write_support_codes(&path, &codes).map_err(|error| format!("Couldn't save the code: {error}"))?;
+    Ok(code)
+}
+
 fn sessions_path(accounts_path: &std::path::Path) -> PathBuf {
     accounts_path.with_extension("sessions.json")
 }
@@ -937,4 +1114,75 @@ mod tests {
         assert_eq!(normalize_email("not-an-email"), None);
         assert_eq!(normalize_email("@example.com"), None);
     }
+
+    async fn current_code(store: &AccountStore, email: &str) -> String {
+        let secret = store.accounts.read().await.get(email).unwrap().totp_secret_base32.clone();
+        build_totp(&secret, email).unwrap().generate_current().unwrap()
+    }
+
+    fn reset(email: &str, code: &str, new_password: &str) -> ResetPasswordRequest {
+        ResetPasswordRequest { email: email.into(), code: code.into(), new_password: new_password.into() }
+    }
+
+    #[tokio::test]
+    async fn authenticator_code_resets_the_password_and_signs_out_other_devices() {
+        let store = AccountStore::load_with_mfa_required(temp_path("reset_totp"), true).await;
+        let completed = register_and_confirm(&store, "reset@example.com", "old-password-1").await;
+        let old_session = completed.token.clone();
+        let code = current_code(&store, "reset@example.com").await;
+        let reply = store.reset_password(reset("Reset@Example.com", &code, "new-password-2")).await.unwrap();
+        assert!(!reply.setup_required);
+        let token = reply.token.expect("signed in after reset");
+        assert!(store.authenticate(&token).await.is_some());
+        assert!(store.authenticate(&old_session).await.is_none(), "other devices are signed out");
+        let old = store.login(LoginRequest { email: "reset@example.com".into(), password: "old-password-1".into() }).await;
+        assert!(matches!(old, Err(AuthError::InvalidCredentials)));
+        assert!(store.login(LoginRequest { email: "reset@example.com".into(), password: "new-password-2".into() }).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_recovery_code_resets_the_password_once() {
+        let store = AccountStore::load_with_mfa_required(temp_path("reset_recovery"), true).await;
+        let completed = register_and_confirm(&store, "rec@example.com", "old-password-1").await;
+        let recovery = completed.recovery_codes[0].clone();
+        assert!(store.reset_password(reset("rec@example.com", &recovery.to_lowercase(), "new-password-2")).await.is_ok());
+        let again = store.reset_password(reset("rec@example.com", &recovery, "new-password-3")).await;
+        assert!(matches!(again, Err(AuthError::ResetRejected)));
+    }
+
+    #[tokio::test]
+    async fn wrong_codes_and_unknown_emails_get_the_same_answer_and_lock_out() {
+        let store = AccountStore::load_with_mfa_required(temp_path("reset_wrong"), true).await;
+        register_and_confirm(&store, "lock@example.com", "old-password-1").await;
+        let unknown = store.reset_password(reset("nobody@example.com", "123456", "new-password-2")).await;
+        assert!(matches!(unknown, Err(AuthError::ResetRejected)));
+        let empty = store.reset_password(reset("lock@example.com", "", "new-password-2")).await;
+        assert!(matches!(empty, Err(AuthError::ResetRejected)));
+        let mut last = None;
+        for _ in 0..MAX_FAILED_ATTEMPTS {
+            last = Some(store.reset_password(reset("lock@example.com", "000000", "new-password-2")).await);
+        }
+        assert!(matches!(last, Some(Err(AuthError::AccountLocked { .. }))));
+        let weak = store.reset_password(reset("lock@example.com", "000000", "short")).await;
+        assert!(matches!(weak, Err(AuthError::WeakPassword)));
+    }
+
+    #[tokio::test]
+    async fn a_support_code_resets_the_password_and_requires_a_new_authenticator() {
+        let path = temp_path("reset_support");
+        let store = AccountStore::load_with_mfa_required(path.clone(), true).await;
+        register_and_confirm(&store, "lost@example.com", "old-password-1").await;
+        let old_secret = store.accounts.read().await["lost@example.com"].totp_secret_base32.clone();
+        assert!(issue_support_reset_code(&path, "missing@example.com").is_err());
+        let code = issue_support_reset_code(&path, "lost@example.com").unwrap();
+        let reply = store.reset_password(reset("lost@example.com", &code, "new-password-2")).await.unwrap();
+        assert!(reply.setup_required);
+        assert!(reply.token.is_none());
+        let login = store.login(LoginRequest { email: "lost@example.com".into(), password: "new-password-2".into() }).await.unwrap();
+        assert!(login.setup_required);
+        assert_ne!(login.totp_secret.as_deref(), Some(old_secret.as_str()), "a fresh authenticator key");
+        let reused = store.reset_password(reset("lost@example.com", &code, "new-password-3")).await;
+        assert!(matches!(reused, Err(AuthError::ResetRejected)), "support codes work once");
+    }
+
 }

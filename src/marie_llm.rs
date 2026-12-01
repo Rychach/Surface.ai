@@ -1,0 +1,693 @@
+//! Marie's model proxy: Vapi's "custom LLM" endpoint.
+//!
+//! Vapi still handles the microphone, Krisp denoising, speech-to-text and the
+//! voice, but sends each turn here (`POST /vapi/llm/chat/completions`,
+//! OpenAI chat-completions format) instead of calling Claude itself. This
+//! server then calls the Claude API and streams the reply back as OpenAI
+//! chunks, so Vapi can start speaking on the first words.
+//!
+//! Why it is faster than Vapi calling Claude directly:
+//! - Prompt caching: Marie's instructions and tool list are identical bytes
+//!   on every turn and are marked for caching, so Claude doesn't re-read them.
+//! - Tools run in this process. A tool call no longer goes Claude → Vapi →
+//!   `/vapi/tools` → Vapi → Claude; the result goes straight back to Claude.
+//! - One kept-alive connection to the Claude API is reused for every turn.
+//! - Every turn logs its timings (first words, tools, total, cache hits).
+//!
+//! Vapi authenticates with the custom-LLM credential (`VAPI_SERVER_SECRET`
+//! sent as `Authorization: Bearer ...`). `ANTHROPIC_API_KEY` stays on the
+//! server; nothing here is ever sent to the apps.
+
+use crate::vapi::{self, VapiSessions};
+use crate::voice_tools::{self, VoiceAgentState};
+use futures_util::StreamExt;
+use serde_json::{json, Value};
+use std::env;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use tokio::io::{AsyncWrite, AsyncWriteExt};
+
+const API_URL: &str = "https://api.anthropic.com/v1/messages";
+const API_VERSION: &str = "2026-10-21";
+pub const DEFAULT_MODEL: &str = "claude-sonnet-5-5";
+/// Low effort keeps thinking short and skips it on simple turns: a voice
+/// reply should start fast. Override with `MARIE_EFFORT`.
+const DEFAULT_EFFORT: &str = "low";
+const MAX_TOKENS: u32 = 4096;
+/// Tool rounds per rider turn before Marie answers with what she has.
+const MAX_TOOL_ROUNDS: usize = 6;
+const TROUBLE: &str = "Sorry, I'm having trouble thinking right now. Try me again in a moment.";
+const REFUSED: &str = "I can't help with that one.";
+const NOT_LINKED: &str =
+    "This voice call isn't linked to a signed-in Surface rider. Ask the rider to restart the conversation from the app.";
+
+/// Tools that work without a signed-in rider (no profile, memory or phone actions).
+const KNOWLEDGE_TOOLS: [&str; 4] = ["lookup_traffic_law", "lookup_rider_aid", "riding_coach", "web_search"];
+
+/// Tools slow enough (seconds) that Marie says a few words before running them.
+const SLOW_TOOLS: [&str; 2] = ["web_search", "read_webpage"];
+const SLOW_TOOL_CUES: [&str; 3] = ["Let me look that up.", "Checking on that now.", "One moment while I look."];
+/// Vapi often cancels a request and re-sends it a moment later (the rider
+/// was still talking). A tool that already ran for the cancelled request
+/// isn't run again: its result is reused for this long.
+const TOOL_RESULT_REUSE: Duration = Duration::from_secs(20);
+/// The prompt cache lasts five minutes; warm it at most this often.
+const PREWARM_INTERVAL: Duration = Duration::from_secs(240);
+
+static RECENT_TOOL_RESULTS: LazyLock<Mutex<HashMap<String, (Instant, Value)>>> = LazyLock::new(Default::default);
+static LAST_PREWARM: LazyLock<Mutex<Option<Instant>>> = LazyLock::new(Default::default);
+static CUE_COUNTER: AtomicUsize = AtomicUsize::new(0);
+
+/// One client for the whole server, so turns reuse a warm TLS connection.
+static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
+    reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(5))
+        .read_timeout(Duration::from_secs(30))
+        .pool_idle_timeout(Duration::from_secs(300))
+        .build()
+        .expect("HTTP client")
+});
+
+/// Tools and the stable part of Marie's instructions, built once so the bytes
+/// are identical on every request (prompt caching matches exact bytes).
+static TOOLS: LazyLock<Value> = LazyLock::new(claude_tools);
+static SYSTEM_CORE: LazyLock<String> = LazyLock::new(vapi::system_prompt_core);
+
+fn api_key() -> Option<String> {
+    env::var("ANTHROPIC_API_KEY").ok().filter(|key| !key.trim().is_empty())
+}
+
+fn model() -> String {
+    env::var("MARIE_MODEL").ok().filter(|value| !value.is_empty()).unwrap_or_else(|| DEFAULT_MODEL.to_owned())
+}
+
+/// Whether this server can answer for Marie (the Claude API key is set).
+pub fn ready() -> bool {
+    api_key().is_some()
+}
+
+/// Vapi's custom-LLM credential arrives as `Authorization: Bearer <secret>`;
+/// `X-Vapi-Secret` is accepted too. Both are compared in constant time.
+pub fn authorized(authorization: Option<&str>, vapi_secret: Option<&str>) -> bool {
+    let expected = env::var("VAPI_SERVER_SECRET").unwrap_or_default();
+    let bearer = authorization.map(|value| value.strip_prefix("Bearer ").unwrap_or(value).trim());
+    [bearer, vapi_secret].into_iter().flatten().any(|presented| vapi::secret_matches(presented, &expected))
+}
+
+/// Every Surface tool in Claude's format, sorted by name so the order never changes.
+fn claude_tools() -> Value {
+    let declarations = voice_tools::function_declarations();
+    let mut tools: Vec<Value> = declarations
+        .get(0)
+        .and_then(|group| group.get("functionDeclarations"))
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default()
+        .iter()
+        .map(|function| {
+            let mut schema =
+                function.get("parameters").map(vapi::to_json_schema).unwrap_or_else(|| json!({"type": "object"}));
+            if schema.get("properties").is_none() {
+                schema["properties"] = json!({});
+            }
+            json!({"name": function.get("name"), "description": function.get("description"), "input_schema": schema})
+        })
+        .collect();
+    tools.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
+    Value::Array(tools)
+}
+
+/// Text of an OpenAI message's `content` (a string or a list of text parts).
+fn message_text(message: &Value) -> String {
+    match message.get("content") {
+        Some(Value::String(text)) => text.clone(),
+        Some(Value::Array(parts)) => {
+            parts.iter().filter_map(|part| part.get("text").and_then(Value::as_str)).collect::<Vec<_>>().join(" ")
+        }
+        _ => String::new(),
+    }
+}
+
+/// Vapi's conversation (OpenAI format) as Claude messages: user and assistant
+/// text only, consecutive same-role turns merged, starting and ending with the
+/// rider. Vapi's system message is ignored; this server builds its own.
+pub fn to_claude_messages(openai: &[Value]) -> Vec<Value> {
+    let mut turns: Vec<(&str, String)> = Vec::new();
+    for message in openai {
+        let role = match message.get("role").and_then(Value::as_str) {
+            Some("user") => "user",
+            Some("assistant") | Some("bot") => "assistant",
+            _ => continue,
+        };
+        let text = message_text(message);
+        let text = text.trim();
+        if text.is_empty() {
+            continue;
+        }
+        match turns.last_mut() {
+            Some((last_role, last_text)) if *last_role == role => {
+                last_text.push('\n');
+                last_text.push_str(text);
+            }
+            _ => turns.push((role, text.to_owned())),
+        }
+    }
+    if turns.first().is_none_or(|(role, _)| *role == "assistant") {
+        turns.insert(0, ("user", "(The rider started a voice call.)".to_owned()));
+    }
+    if turns.last().is_some_and(|(role, _)| *role == "assistant") {
+        turns.push(("user", "(The rider is listening.)".to_owned()));
+    }
+    let count = turns.len();
+    turns
+        .into_iter()
+        .enumerate()
+        .map(|(index, (role, text))| {
+            let mut block = json!({"type": "text", "text": text});
+            // Cache the conversation so far; the next turn reads it back.
+            if index + 1 == count {
+                block["cache_control"] = json!({"type": "ephemeral"});
+            }
+            json!({"role": role, "content": [block]})
+        })
+        .collect()
+}
+
+/// The request body for one round. Tools and the instruction core come first
+/// and never change, so they are cached together; the rider's memory follows.
+/// `MARIE_THINKING`: "adaptive" (default) lets Claude think briefly when a
+/// question needs it; "between_tools" never thinks before answering.
+fn thinking_mode(override_mode: Option<&str>) -> Value {
+    let configured = env::var("MARIE_THINKING").unwrap_or_default();
+    match override_mode.unwrap_or(&configured) {
+        "between_tools" => json!({"type": "between_tools"}),
+        _ => json!({"type": "adaptive"}),
+    }
+}
+
+fn request_body(model: &str, rider_memory: &str, messages: &[Value], thinking: &Value) -> Value {
+    let effort = env::var("MARIE_EFFORT").ok().filter(|value| !value.is_empty()).unwrap_or_else(|| DEFAULT_EFFORT.to_owned());
+    let memory = if rider_memory.trim().is_empty() { "Nothing yet." } else { rider_memory };
+    json!({
+        "model": model,
+        "max_tokens": MAX_TOKENS,
+        "stream": true,
+        "thinking": thinking,
+        "output_config": {"effort": effort},
+        "tools": *TOOLS,
+        "system": [
+            {"type": "text", "text": *SYSTEM_CORE, "cache_control": {"type": "ephemeral"}},
+            {"type": "text", "text": format!("What you remember about this rider:\n{memory}")},
+        ],
+        "messages": messages,
+    })
+}
+
+/// Streams OpenAI `chat.completion.chunk` events to Vapi over HTTP/1.1 chunked encoding.
+struct Sse<'a, W: AsyncWrite + Unpin> {
+    out: &'a mut W,
+    id: String,
+    model: String,
+    created: u64,
+    spoken: String,
+}
+
+impl<'a, W: AsyncWrite + Unpin> Sse<'a, W> {
+    async fn start(out: &'a mut W, model: String) -> std::io::Result<Self> {
+        out.write_all(
+            b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nTransfer-Encoding: chunked\r\nX-Accel-Buffering: no\r\nConnection: close\r\n\r\n",
+        )
+        .await?;
+        let created = SystemTime::now().duration_since(UNIX_EPOCH).map(|time| time.as_secs()).unwrap_or(0);
+        Ok(Self { out, id: format!("chatcmpl-{created}"), model, created, spoken: String::new() })
+    }
+
+    async fn event(&mut self, data: &str) -> std::io::Result<()> {
+        let payload = format!("data: {data}\n\n");
+        let framed = format!("{:x}\r\n{payload}\r\n", payload.len());
+        self.out.write_all(framed.as_bytes()).await?;
+        self.out.flush().await
+    }
+
+    fn chunk(&self, delta: Value, finish_reason: Value) -> String {
+        json!({
+            "id": self.id,
+            "object": "chat.completion.chunk",
+            "created": self.created,
+            "model": self.model,
+            "choices": [{"index": 0, "delta": delta, "finish_reason": finish_reason}],
+        })
+        .to_string()
+    }
+
+    async fn say(&mut self, text: &str) -> std::io::Result<()> {
+        if text.is_empty() {
+            return Ok(());
+        }
+        let mut delta = json!({"content": text});
+        if self.spoken.is_empty() {
+            delta["role"] = json!("assistant");
+        }
+        self.spoken.push_str(text);
+        let chunk = self.chunk(delta, Value::Null);
+        self.event(&chunk).await
+    }
+
+    /// An SSE comment: tells us whether Vapi is still listening.
+    async fn ping(&mut self) -> std::io::Result<()> {
+        let payload = ": ping\n\n";
+        let framed = format!("{:x}\r\n{payload}\r\n", payload.len());
+        self.out.write_all(framed.as_bytes()).await?;
+        self.out.flush().await
+    }
+
+    async fn finish(mut self) -> std::io::Result<()> {
+        let chunk = self.chunk(json!({}), json!("stop"));
+        self.event(&chunk).await?;
+        self.event("[DONE]").await?;
+        self.out.write_all(b"0\r\n\r\n").await?;
+        self.out.flush().await
+    }
+}
+
+/// What one streamed round produced.
+struct Round {
+    /// The assistant's content blocks, rebuilt from the stream (thinking
+    /// blocks included, so they can be passed back unchanged).
+    blocks: Vec<Value>,
+    stop_reason: String,
+    cache_read: u64,
+    cache_write: u64,
+    output_tokens: u64,
+}
+
+/// Why a round stopped early.
+enum RoundError {
+    /// Vapi closed the connection (it re-sends when the rider keeps talking).
+    Cancelled,
+    Failed(String),
+}
+
+/// Applies one Messages API stream event to the blocks being rebuilt, and
+/// returns any text the rider should hear.
+fn apply_event(event: &Value, blocks: &mut Vec<Value>, partial_json: &mut Vec<String>, round: &mut Round) -> Option<String> {
+    match event.get("type").and_then(Value::as_str)? {
+        "message_start" => {
+            let usage = event.pointer("/message/usage");
+            round.cache_read = usage.and_then(|usage| usage["cache_read_input_tokens"].as_u64()).unwrap_or(0);
+            round.cache_write = usage.and_then(|usage| usage["cache_creation_input_tokens"].as_u64()).unwrap_or(0);
+            None
+        }
+        "content_block_start" => {
+            blocks.push(event.get("content_block").cloned().unwrap_or(Value::Null));
+            partial_json.push(String::new());
+            None
+        }
+        "content_block_delta" => {
+            let index = event.get("index").and_then(Value::as_u64)? as usize;
+            let block = blocks.get_mut(index)?;
+            let delta = event.get("delta")?;
+            let append = |block: &mut Value, field: &str, text: &str| {
+                let current = block.get(field).and_then(Value::as_str).unwrap_or("").to_owned();
+                block[field] = json!(current + text);
+            };
+            match delta.get("type").and_then(Value::as_str)? {
+                "text_delta" => {
+                    let text = delta.get("text").and_then(Value::as_str)?;
+                    append(block, "text", text);
+                    Some(text.to_owned())
+                }
+                "thinking_delta" => {
+                    append(block, "thinking", delta.get("thinking").and_then(Value::as_str).unwrap_or(""));
+                    None
+                }
+                "signature_delta" => {
+                    block["signature"] = delta.get("signature").cloned().unwrap_or(Value::Null);
+                    None
+                }
+                "input_json_delta" => {
+                    partial_json.get_mut(index)?.push_str(delta.get("partial_json").and_then(Value::as_str).unwrap_or(""));
+                    None
+                }
+                _ => None,
+            }
+        }
+        "content_block_stop" => {
+            let index = event.get("index").and_then(Value::as_u64)? as usize;
+            let block = blocks.get_mut(index)?;
+            if block.get("type").and_then(Value::as_str) == Some("tool_use") {
+                let raw = partial_json.get(index).map(String::as_str).unwrap_or("");
+                block["input"] = if raw.trim().is_empty() { json!({}) } else { serde_json::from_str(raw).unwrap_or(json!({})) };
+            }
+            None
+        }
+        "message_delta" => {
+            if let Some(reason) = event.pointer("/delta/stop_reason").and_then(Value::as_str) {
+                round.stop_reason = reason.to_owned();
+            }
+            if let Some(tokens) = event.pointer("/usage/output_tokens").and_then(Value::as_u64) {
+                round.output_tokens = tokens;
+            }
+            None
+        }
+        _ => None,
+    }
+}
+
+/// Runs one streamed request, speaking text as it arrives.
+async fn stream_round<W: AsyncWrite + Unpin>(
+    key: &str,
+    body: &Value,
+    sse: &mut Sse<'_, W>,
+    first_words: &mut Option<Duration>,
+    started: Instant,
+) -> Result<Round, RoundError> {
+    let response = CLIENT
+        .post(API_URL)
+        .header("x-api-key", key)
+        .header("anthropic-version", API_VERSION)
+        .json(body)
+        .send()
+        .await
+        .map_err(|error| RoundError::Failed(format!("request failed: {error}")))?;
+    let status = response.status();
+    if !status.is_success() {
+        let reply: Value = response.json().await.unwrap_or(Value::Null);
+        let kind = reply.pointer("/error/type").and_then(Value::as_str).unwrap_or("unknown");
+        let message = reply.pointer("/error/message").and_then(Value::as_str).unwrap_or("");
+        return Err(RoundError::Failed(format!("Claude API {status} {kind}: {message}")));
+    }
+    let mut round = Round { blocks: Vec::new(), stop_reason: String::new(), cache_read: 0, cache_write: 0, output_tokens: 0 };
+    let mut blocks = Vec::new();
+    let mut partial_json = Vec::new();
+    let mut buffer = String::new();
+    let mut stream = response.bytes_stream();
+    // Separate this round's speech from the previous round's.
+    let mut needs_space = sse.spoken.chars().last().is_some_and(|last| !last.is_whitespace());
+    while let Some(bytes) = stream.next().await {
+        let bytes = bytes.map_err(|error| RoundError::Failed(format!("stream failed: {error}")))?;
+        buffer.push_str(&String::from_utf8_lossy(&bytes));
+        while let Some(end) = buffer.find("\n\n") {
+            let raw: String = buffer.drain(..end + 2).collect();
+            let Some(data) = raw.lines().find_map(|line| line.strip_prefix("data:")) else { continue };
+            let Ok(event) = serde_json::from_str::<Value>(data.trim()) else { continue };
+            if event.get("type").and_then(Value::as_str) == Some("error") {
+                let kind = event.pointer("/error/type").and_then(Value::as_str).unwrap_or("unknown");
+                return Err(RoundError::Failed(format!("Claude API stream error: {kind}")));
+            }
+            if let Some(text) = apply_event(&event, &mut blocks, &mut partial_json, &mut round) {
+                if first_words.is_none() {
+                    *first_words = Some(started.elapsed());
+                }
+                if needs_space && !text.starts_with(char::is_whitespace) {
+                    sse.say(" ").await.map_err(|_| RoundError::Cancelled)?;
+                }
+                needs_space = false;
+                sse.say(&text).await.map_err(|_| RoundError::Cancelled)?;
+            }
+        }
+    }
+    round.blocks = blocks;
+    Ok(round)
+}
+
+fn recent_tool_result(key: &str) -> Option<Value> {
+    let results = RECENT_TOOL_RESULTS.lock().ok()?;
+    results.get(key).filter(|(at, _)| at.elapsed() < TOOL_RESULT_REUSE).map(|(_, result)| result.clone())
+}
+
+fn remember_tool_result(key: &str, result: &Value) {
+    if let Ok(mut results) = RECENT_TOOL_RESULTS.lock() {
+        results.retain(|_, (at, _)| at.elapsed() < TOOL_RESULT_REUSE);
+        results.insert(key.to_owned(), (Instant::now(), result.clone()));
+    }
+}
+
+/// Warms the prompt cache (and the connection to the Claude API) when a
+/// rider opens a voice session, so the first turn of the call doesn't pay
+/// for reading Marie's whole prompt. Runs in the background.
+pub fn prewarm() {
+    let Some(key) = api_key() else { return };
+    {
+        let Ok(mut last) = LAST_PREWARM.lock() else { return };
+        if last.is_some_and(|at| at.elapsed() < PREWARM_INTERVAL) {
+            return;
+        }
+        *last = Some(Instant::now());
+    }
+    tokio::spawn(async move {
+        let started = Instant::now();
+        let mut body = request_body(&model(), "", &to_claude_messages(&[]), &thinking_mode(None));
+        body["stream"] = json!(false);
+        body["max_tokens"] = json!(16);
+        let outcome = CLIENT.post(API_URL).header("x-api-key", key).header("anthropic-version", API_VERSION).json(&body).send().await;
+        let status = outcome.map(|response| response.status().as_u16()).unwrap_or(0);
+        tracing::info!(status, ms = started.elapsed().as_millis() as u64, "marie_prewarm");
+    });
+}
+
+/// Answers one Vapi turn: streams Marie's reply, running tools in between.
+pub async fn respond<W: AsyncWrite + Unpin>(
+    out: &mut W,
+    sessions: &VapiSessions,
+    state: &VoiceAgentState,
+    payload: &Value,
+    thinking_override: Option<&str>,
+) -> std::io::Result<()> {
+    let started = Instant::now();
+    let thinking = thinking_mode(thinking_override);
+    let model = model();
+    let mut sse = Sse::start(out, model.clone()).await?;
+    let Some(key) = api_key() else {
+        tracing::warn!("marie_llm: ANTHROPIC_API_KEY is not set");
+        sse.say(TROUBLE).await?;
+        return sse.finish().await;
+    };
+    let session_id = vapi::find_session_id(payload);
+    let owner = match &session_id {
+        Some(id) => sessions.owner(id).await,
+        None => None,
+    };
+    let rider_memory = match (&state.memory, &owner) {
+        (Some(memory), Some(email)) => memory.prompt_text(email).await,
+        _ => String::new(),
+    };
+    let history = payload.get("messages").and_then(Value::as_array).cloned().unwrap_or_default();
+    let mut messages = to_claude_messages(&history);
+    let mut first_words = None;
+    let mut tools_used: Vec<String> = Vec::new();
+    let mut tool_time = Duration::ZERO;
+    let mut cache = (0, 0);
+    let mut output_tokens = 0;
+    let mut cancelled = false;
+    for round_number in 0..MAX_TOOL_ROUNDS {
+        let body = request_body(&model, &rider_memory, &messages, &thinking);
+        let round = match stream_round(&key, &body, &mut sse, &mut first_words, started).await {
+            Ok(round) => round,
+            Err(RoundError::Cancelled) => {
+                cancelled = true;
+                break;
+            }
+            Err(RoundError::Failed(error)) => {
+                tracing::warn!(%error, "marie_llm_failed");
+                if sse.spoken.is_empty() {
+                    sse.say(TROUBLE).await?;
+                }
+                break;
+            }
+        };
+        if round_number == 0 {
+            cache = (round.cache_read, round.cache_write);
+        }
+        output_tokens += round.output_tokens;
+        match round.stop_reason.as_str() {
+            "tool_use" => {
+                let calls: Vec<Value> =
+                    round.blocks.iter().filter(|block| block["type"] == "tool_use").cloned().collect();
+                messages.push(json!({"role": "assistant", "content": round.blocks}));
+                // Vapi may have hung up on this request already; don't run tools for nobody.
+                if sse.ping().await.is_err() {
+                    cancelled = true;
+                    break;
+                }
+                // A slow lookup: say so rather than leave seconds of silence.
+                if sse.spoken.is_empty() && calls.iter().any(|call| SLOW_TOOLS.contains(&call["name"].as_str().unwrap_or(""))) {
+                    let cue = SLOW_TOOL_CUES[CUE_COUNTER.fetch_add(1, Ordering::Relaxed) % SLOW_TOOL_CUES.len()];
+                    if sse.say(cue).await.is_err() {
+                        cancelled = true;
+                        break;
+                    }
+                    first_words.get_or_insert(started.elapsed());
+                }
+                let tool_started = Instant::now();
+                let mut results = Vec::with_capacity(calls.len());
+                for call in calls {
+                    let name = call["name"].as_str().unwrap_or("");
+                    tools_used.push(name.to_owned());
+                    let reuse_key = session_id.as_ref().map(|id| format!("{id}|{name}|{}", call["input"]));
+                    let reused = reuse_key.as_ref().and_then(|key| recent_tool_result(key));
+                    let linked_result = match (&reused, &session_id) {
+                        (Some(result), _) => Some(result.clone()),
+                        (None, Some(id)) => sessions.run_tool(state, id, name, &call["input"]).await,
+                        (None, None) => None,
+                    };
+                    if let (None, Some(key), Some(result)) = (&reused, &reuse_key, &linked_result) {
+                        remember_tool_result(key, result);
+                    }
+                    let result = match linked_result {
+                        Some(result) => result,
+                        // Knowledge lookups don't depend on who the rider is.
+                        None if KNOWLEDGE_TOOLS.contains(&name) => {
+                            let (session, _commands) = voice_tools::SessionContext::new(None);
+                            voice_tools::dispatch(state, &session, name, &call["input"]).await
+                        }
+                        None => json!({"error": NOT_LINKED}),
+                    };
+                    let is_error = result.as_object().is_some_and(|map| map.len() == 1 && map.contains_key("error"));
+                    results.push(json!({
+                        "type": "tool_result",
+                        "tool_use_id": call["id"],
+                        "content": result.to_string(),
+                        "is_error": is_error,
+                    }));
+                }
+                tool_time += tool_started.elapsed();
+                messages.push(json!({"role": "user", "content": results}));
+            }
+            "refusal" => {
+                if sse.spoken.is_empty() {
+                    sse.say(REFUSED).await?;
+                }
+                break;
+            }
+            _ => break,
+        }
+    }
+    if cancelled {
+        tracing::info!(
+            total_ms = started.elapsed().as_millis() as u64,
+            tools = ?tools_used,
+            "marie_turn_cancelled"
+        );
+        return Ok(());
+    }
+    tracing::info!(
+        model = %model,
+        linked = owner.is_some(),
+        thinking = thinking["type"].as_str().unwrap_or(""),
+        output_tokens,
+        first_words_ms = first_words.map(|time| time.as_millis() as u64),
+        total_ms = started.elapsed().as_millis() as u64,
+        tool_ms = tool_time.as_millis() as u64,
+        tools = ?tools_used,
+        cache_read_tokens = cache.0,
+        cache_write_tokens = cache.1,
+        "marie_turn"
+    );
+    sse.finish().await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn vapi_history_becomes_alternating_claude_turns() {
+        let history = vec![
+            json!({"role": "system", "content": "ignored"}),
+            json!({"role": "assistant", "content": "Hello Ryan! What can I do for you?"}),
+            json!({"role": "user", "content": "how do I rev match"}),
+            json!({"role": "user", "content": [{"type": "text", "text": "on my MT-10"}]}),
+            json!({"role": "assistant", "content": ""}),
+        ];
+        let messages = to_claude_messages(&history);
+        let roles: Vec<&str> = messages.iter().map(|message| message["role"].as_str().unwrap()).collect();
+        assert_eq!(roles, ["user", "assistant", "user"]);
+        assert_eq!(messages[2]["content"][0]["text"], "how do I rev match\non my MT-10");
+        assert_eq!(messages[2]["content"][0]["cache_control"]["type"], "ephemeral");
+        assert!(messages[0]["content"][0].get("cache_control").is_none());
+    }
+
+    #[test]
+    fn request_keeps_the_cached_prefix_identical_across_riders() {
+        let thinking = thinking_mode(Some("adaptive"));
+        let a = request_body("m", "Rides an MT-10 SP.", &[], &thinking);
+        let b = request_body("m", "", &[], &thinking);
+        assert_eq!(request_body("m", "", &[], &thinking_mode(Some("between_tools")))["thinking"]["type"], "between_tools");
+        assert_eq!(a["tools"], b["tools"]);
+        assert_eq!(a["system"][0], b["system"][0]);
+        assert_eq!(a["system"][0]["cache_control"]["type"], "ephemeral");
+        assert_ne!(a["system"][1], b["system"][1]);
+        let names: Vec<&str> = a["tools"].as_array().unwrap().iter().map(|tool| tool["name"].as_str().unwrap()).collect();
+        let mut sorted = names.clone();
+        sorted.sort();
+        assert_eq!(names, sorted);
+        assert!(names.contains(&"riding_coach"));
+        assert_eq!(a["tools"][0]["input_schema"]["type"], "object");
+    }
+
+    #[test]
+    fn stream_events_rebuild_text_thinking_and_tool_calls() {
+        let mut round = Round { blocks: Vec::new(), stop_reason: String::new(), cache_read: 0, cache_write: 0, output_tokens: 0 };
+        let (mut blocks, mut partial) = (Vec::new(), Vec::new());
+        let events = [
+            json!({"type": "message_start", "message": {"usage": {"cache_read_input_tokens": 5000, "cache_creation_input_tokens": 0}}}),
+            json!({"type": "content_block_start", "index": 0, "content_block": {"type": "thinking", "thinking": ""}}),
+            json!({"type": "content_block_delta", "index": 0, "delta": {"type": "signature_delta", "signature": "sig"}}),
+            json!({"type": "content_block_start", "index": 1, "content_block": {"type": "text", "text": ""}}),
+            json!({"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": "Checking."}}),
+            json!({"type": "content_block_start", "index": 2, "content_block": {"type": "tool_use", "id": "t1", "name": "riding_coach", "input": {}}}),
+            json!({"type": "content_block_delta", "index": 2, "delta": {"type": "input_json_delta", "partial_json": "{\"question\": \"rev"}}),
+            json!({"type": "content_block_delta", "index": 2, "delta": {"type": "input_json_delta", "partial_json": " match\"}"}}),
+            json!({"type": "content_block_stop", "index": 2}),
+            json!({"type": "message_delta", "delta": {"stop_reason": "tool_use"}}),
+        ];
+        let spoken: Vec<String> =
+            events.iter().filter_map(|event| apply_event(event, &mut blocks, &mut partial, &mut round)).collect();
+        assert_eq!(spoken, ["Checking."]);
+        assert_eq!(blocks[0]["signature"], "sig");
+        assert_eq!(blocks[2]["input"]["question"], "rev match");
+        assert_eq!(round.stop_reason, "tool_use");
+        assert_eq!(round.cache_read, 5000);
+    }
+
+    #[test]
+    fn a_tool_result_is_reused_briefly_for_a_resent_request() {
+        let key = "session|search_in_maps|{\"query\":\"gas\"}";
+        assert!(recent_tool_result(key).is_none());
+        remember_tool_result(key, &json!({"status": "opened"}));
+        assert_eq!(recent_tool_result(key).unwrap()["status"], "opened");
+        assert!(recent_tool_result("session|search_in_maps|{\"query\":\"food\"}").is_none());
+    }
+
+    #[test]
+    fn only_the_server_secret_is_accepted() {
+        // SAFETY: tests in this module don't read this variable concurrently.
+        unsafe { env::set_var("VAPI_SERVER_SECRET", "test-secret-value") };
+        assert!(authorized(Some("Bearer test-secret-value"), None));
+        assert!(authorized(None, Some("test-secret-value")));
+        assert!(!authorized(Some("Bearer wrong-secret-valu"), None));
+        assert!(!authorized(None, None));
+    }
+
+    #[tokio::test]
+    async fn without_a_key_marie_says_she_is_having_trouble() {
+        // SAFETY: as above.
+        unsafe { env::remove_var("ANTHROPIC_API_KEY") };
+        let sessions = VapiSessions::new();
+        let state = VoiceAgentState::new(
+            std::sync::Arc::new(tokio::sync::RwLock::new(None)),
+            std::sync::Arc::new(tokio::sync::RwLock::new(crate::route_safety::HazardMap::new())),
+        );
+        let mut out = Vec::new();
+        respond(&mut out, &sessions, &state, &json!({"messages": [{"role": "user", "content": "hi"}]}), None).await.unwrap();
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.starts_with("HTTP/1.1 200 OK"));
+        assert!(text.contains("chat.completion.chunk"));
+        assert!(text.contains("having trouble"));
+        assert!(text.contains("data: [DONE]"));
+        assert!(text.ends_with("0\r\n\r\n"));
+    }
+}
