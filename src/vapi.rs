@@ -142,6 +142,18 @@ impl VapiSessions {
         closed.get(id).filter(|(_, at)| at.elapsed() < CLOSED_SESSION_MEMORY).map(|(email, _)| email.clone())
     }
 
+    /// The rider of an open session (for the model proxy).
+    pub async fn owner(&self, id: &str) -> Option<String> {
+        self.entries.read().await.get(id).map(|entry| entry.owner_email.clone())
+    }
+
+    /// Runs one tool for the rider of an open session; `None` if the session isn't open.
+    pub async fn run_tool(&self, state: &VoiceAgentState, id: &str, name: &str, args: &Value) -> Option<Value> {
+        let entry = self.get(id).await?;
+        tracing::info!(tool = name, "marie_tool_call");
+        Some(voice_tools::dispatch(state, &entry.session, name, args).await)
+    }
+
     /// Handles Vapi server messages. An `end-of-call-report` carrying the
     /// `rider_learnings` structured output adds those facts to the rider's memory.
     pub async fn handle_server_event(&self, memory: Option<&RiderMemory>, body: &Value) -> Value {
@@ -301,7 +313,7 @@ pub fn secret_matches(presented: &str, expected: &str) -> bool {
 
 /// Gemini's schema uses upper-case type names ("OBJECT"); Vapi and Claude
 /// use JSON Schema ("object").
-fn to_json_schema(value: &Value) -> Value {
+pub(crate) fn to_json_schema(value: &Value) -> Value {
     match value {
         Value::Object(map) => Value::Object(
             map.iter()
@@ -349,6 +361,10 @@ pub fn vapi_tools(public_base_url: &str, credential_id: Option<&str>) -> Vec<Val
                     "parameters": parameters,
                 },
                 "server": server,
+                // An empty request-start stops Vapi adding its own filler
+                // ("Hold on a sec") on top of Marie's, which stacked up as
+                // "Just a sec. Hold on a sec. Hold on a sec." on real calls.
+                "messages": [{"type": "request-start", "content": ""}],
             })
         })
         .collect()
@@ -359,10 +375,13 @@ pub fn vapi_tools(public_base_url: &str, credential_id: Option<&str>) -> Vec<Val
 /// can reuse it; only the last section (`{{rider_memory}}`, filled per call
 /// from the phone's session) differs.
 pub fn system_prompt() -> String {
-    format!(
-        "{IDENTITY} {} {MEMORY_GUIDANCE}\n\nWhat you remember about this rider:\n{{{{rider_memory}}}}",
-        crate::live::instructions(false)
-    )
+    format!("{}\n\nWhat you remember about this rider:\n{{{{rider_memory}}}}", system_prompt_core())
+}
+
+/// Marie's instructions without the per-rider memory section; identical for
+/// every rider and call (the model proxy caches it).
+pub fn system_prompt_core() -> String {
+    format!("{IDENTITY} {} {MEMORY_GUIDANCE}", crate::live::instructions(false))
 }
 
 /// The Vapi structured output that pulls lasting facts out of each call.
@@ -420,6 +439,10 @@ pub fn assistant_definition(public_base_url: &str, credential_id: Option<&str>, 
         // Krisp smart denoising is Vapi's default; stated here so it is never
         // turned off by accident (helmet wind noise is the main problem).
         "backgroundSpeechDenoisingPlan": {"smartDenoisingPlan": {"enabled": true}},
+        // Only real words interrupt Marie: with numWords 1, wind, engine and
+        // road noise that the voice detector mistakes for speech no longer
+        // cut her off mid-answer; a spoken "stop" still does.
+        "stopSpeakingPlan": {"numWords": 1, "voiceSeconds": 0.3, "backoffSeconds": 1},
     });
     if let Some(id) = learnings_output_id {
         definition["artifactPlan"] = json!({"structuredOutputIds": [id]});
@@ -448,6 +471,55 @@ pub struct SyncOutcome {
     pub assistant_id: String,
     /// Set when the learning extraction was created by this run.
     pub new_learnings_output_id: Option<String>,
+    /// Marie's turns go through this server's model proxy.
+    pub proxy: bool,
+    /// Set when the custom-LLM credential was created by this run.
+    pub new_llm_credential_id: Option<String>,
+}
+
+/// Asks the server whether its model proxy has a Claude API key.
+async fn proxy_ready(client: &reqwest::Client, public_base_url: &str) -> bool {
+    let secret = std::env::var("VAPI_SERVER_SECRET").unwrap_or_default();
+    let url = format!("{}/vapi/llm/ready", public_base_url.trim_end_matches('/'));
+    match client.get(url).header("X-Vapi-Secret", secret).timeout(Duration::from_secs(15)).send().await {
+        Ok(response) => response.json::<Value>().await.ok().is_some_and(|reply| reply["ready"] == true),
+        Err(_) => false,
+    }
+}
+
+/// Creates the Vapi credential Vapi sends to the model proxy
+/// (`Authorization: Bearer <VAPI_SERVER_SECRET>`).
+async fn create_llm_credential(client: &reqwest::Client, key: &str) -> Result<String, Box<dyn std::error::Error>> {
+    let secret = std::env::var("VAPI_SERVER_SECRET").map_err(|_| "VAPI_SERVER_SECRET is not set")?;
+    let response = client
+        .post("https://api.vapi.ai/credential")
+        .bearer_auth(key)
+        .json(&json!({"provider": "custom-llm", "apiKey": secret, "name": "Surface model proxy"}))
+        .send()
+        .await?;
+    let status = response.status();
+    let reply: Value = response.json().await.unwrap_or(Value::Null);
+    if !status.is_success() {
+        return Err(format!("Vapi refused the custom-LLM credential ({status})").into());
+    }
+    Ok(reply.get("id").and_then(Value::as_str).ok_or("Vapi's reply had no credential id")?.to_owned())
+}
+
+/// Points the assistant's model at this server's proxy. Vapi treats `url` as
+/// an OpenAI base URL and posts to `<url>/chat/completions`. Tools are left
+/// off: the proxy runs them itself.
+pub fn use_model_proxy(definition: &mut Value, public_base_url: &str) {
+    let messages = definition.pointer("/model/messages").cloned().unwrap_or(json!([]));
+    let model = std::env::var("MARIE_MODEL").ok().filter(|value| !value.is_empty())
+        .unwrap_or_else(|| crate::marie_llm::DEFAULT_MODEL.to_owned());
+    definition["model"] = json!({
+        "provider": "custom-llm",
+        "url": format!("{}/vapi/llm", public_base_url.trim_end_matches('/')),
+        "model": model,
+        "messages": messages,
+        "metadataSendMode": "variable",
+        "timeoutSeconds": 20,
+    });
 }
 
 /// Creates the assistant (or updates `VAPI_ASSISTANT_ID`). The learning
@@ -465,7 +537,17 @@ pub async fn sync_assistant(public_base_url: &str) -> Result<SyncOutcome, Box<dy
                 (id.clone(), Some(id))
             }
         };
-    let body = assistant_definition(public_base_url, credential_id.as_deref(), &model, Some(&learnings_output_id));
+    let mut body = assistant_definition(public_base_url, credential_id.as_deref(), &model, Some(&learnings_output_id));
+    // Route Marie's turns through this server's model proxy when it is ready.
+    let mut new_llm_credential_id = None;
+    let proxy = std::env::var("MARIE_PROXY").map(|value| value != "off").unwrap_or(true)
+        && proxy_ready(&client, public_base_url).await;
+    if proxy {
+        if std::env::var("VAPI_LLM_CREDENTIAL_ID").ok().filter(|value| !value.is_empty()).is_none() {
+            new_llm_credential_id = Some(create_llm_credential(&client, &key).await?);
+        }
+        use_model_proxy(&mut body, public_base_url);
+    }
     let request = match std::env::var("VAPI_ASSISTANT_ID").ok().filter(|value| !value.is_empty()) {
         Some(id) => client.patch(format!("https://api.vapi.ai/assistant/{id}")),
         None => client.post("https://api.vapi.ai/assistant"),
@@ -477,7 +559,7 @@ pub async fn sync_assistant(public_base_url: &str) -> Result<SyncOutcome, Box<dy
         return Err(format!("Vapi returned {status}: {reply}").into());
     }
     let assistant_id = reply.get("id").and_then(Value::as_str).map(str::to_owned).ok_or("Vapi's reply had no assistant id")?;
-    Ok(SyncOutcome { assistant_id, new_learnings_output_id })
+    Ok(SyncOutcome { assistant_id, new_learnings_output_id, proxy, new_llm_credential_id })
 }
 
 #[cfg(test)]
@@ -594,6 +676,8 @@ mod tests {
         assert_eq!(definition["name"], "Marie");
         assert_eq!(definition["firstMessage"], "Hello {{rider_name}}! What can I do for you?");
         assert_eq!(definition["server"]["url"], "https://x.example/vapi/events");
+        assert_eq!(definition["stopSpeakingPlan"]["numWords"], 1);
+        assert!(definition["model"]["tools"].as_array().unwrap().iter().all(|tool| tool["messages"][0]["content"] == ""));
         assert_eq!(definition["artifactPlan"]["structuredOutputIds"][0], "so_1");
     }
 

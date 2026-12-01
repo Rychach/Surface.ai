@@ -1,7 +1,8 @@
 //! Riding technique coaching Marie can give, with sources: lane splitting
 //! done efficiently within the evidence, machine control (rev matching, gear
 //! choice, engine braking, throttle and brakes) and traffic strategy
-//! (scanning, lane position, escape paths, being seen).
+//! (scanning, lane position, escape paths, being seen), and wheelies
+//! (technique, rear-brake control, Yamaha lift control, where it's legal).
 //!
 //! The knowledge lives in `src/knowledge/riding_coach.json`, compiled into
 //! the server. Every entry carries a short source quote and link (UC Berkeley
@@ -109,7 +110,7 @@ mod tests {
         assert!(COACH.entries.len() >= 50);
         for entry in &COACH.entries {
             assert!(entry.source_url.starts_with("https://"), "{}", entry.topic);
-            assert!(matches!(entry.category.as_str(), "lane_splitting" | "machine_control" | "traffic_strategy"), "{}", entry.topic);
+            assert!(matches!(entry.category.as_str(), "lane_splitting" | "machine_control" | "traffic_strategy" | "wheelies"), "{}", entry.topic);
         }
     }
 
@@ -122,6 +123,11 @@ mod tests {
         assert!(top_topic("what gear should I be in for traffic").contains("Gear choice"));
         assert!(top_topic("a car is waiting to turn left ahead").contains("left-turning"));
         assert!(top_topic("how do I ride more aggressively through traffic").contains("Assertive"));
+        assert!(top_topic("how do I pop a wheelie").contains("power wheelie"));
+        assert!(top_topic("what if I'm about to loop it").contains("loop"));
+        assert!(top_topic("what does lift control do on my bike").contains("Lift Control"));
+        assert!(top_topic("is it legal to wheelie on the street").contains("legal"));
+        assert!(top_topic("how do I clutch up").contains("Clutch-up"));
     }
 
     #[test]

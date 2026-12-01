@@ -7,6 +7,7 @@ mod hud;
 mod hud_transport;
 mod knowledge;
 mod live;
+mod marie_llm;
 mod memory;
 mod navigation;
 mod owner_manual;
@@ -228,6 +229,13 @@ async fn main() {
             match vapi::sync_assistant(&public_url).await {
                 Ok(outcome) => {
                     println!("Vapi assistant ready: {}", outcome.assistant_id);
+                    println!(
+                        "Marie's model: {}",
+                        if outcome.proxy { "this server's proxy (Claude API)" } else { "Vapi calls Claude directly" }
+                    );
+                    if let Some(id) = outcome.new_llm_credential_id {
+                        println!("Created the model-proxy credential. Add VAPI_LLM_CREDENTIAL_ID={id} to .env.vapi so it is reused.");
+                    }
                     if let Some(id) = outcome.new_learnings_output_id {
                         println!("Created the learning extraction. Add VAPI_LEARNINGS_OUTPUT_ID={id} to .env.vapi so it is reused.");
                     }
@@ -494,6 +502,26 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                     })
                 };
                 let bearer = header("Authorization").and_then(|value| value.strip_prefix("Bearer ").map(str::to_owned));
+                // Marie's model proxy: Vapi's custom-LLM calls, streamed back.
+                if request_line.starts_with("POST /vapi/llm") || request_line.starts_with("GET /vapi/llm/ready") {
+                    if !marie_llm::authorized(header("Authorization").as_deref(), header("X-Vapi-Secret").as_deref()) {
+                        let reply = r#"{"error":"invalid secret"}"#;
+                        let head = format!("HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", reply.len());
+                        socket.write_all(head.as_bytes()).await?;
+                        socket.write_all(reply.as_bytes()).await?;
+                        return Ok(());
+                    }
+                    if request_line.starts_with("GET ") {
+                        let reply = serde_json::json!({"ready": marie_llm::ready()}).to_string();
+                        let head = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", reply.len());
+                        socket.write_all(head.as_bytes()).await?;
+                        socket.write_all(reply.as_bytes()).await?;
+                        return Ok(());
+                    }
+                    let payload = serde_json::from_slice::<serde_json::Value>(&body).unwrap_or(serde_json::Value::Null);
+                    marie_llm::respond(&mut socket, &vapi_sessions, &vapi_agent_state, &payload).await?;
+                    return Ok(());
+                }
                 let (status, content_type, response_body) = if request_line.starts_with("POST /vapi/tools")
                     || request_line.starts_with("POST /vapi/events")
                 {
