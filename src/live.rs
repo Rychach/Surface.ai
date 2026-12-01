@@ -449,7 +449,7 @@ impl MicLevelMeter {
 }
 
 /// Legal questions are answered from verified sources, never from memory.
-const LAW_GUIDANCE: &str = "For any question about traffic or motorcycle law, tickets, fines, points or what police may do (lane splitting, helmets, speed, headsets, phones, passengers, licensing, DUI, being pulled over), call lookup_traffic_law and answer from what it returns: give the rule in a sentence or two, name the code section, and add once, in a few words, that it's general information, not legal advice. If it has no match, say you don't have verified information on that and suggest the DMV or CHP; never guess at the law.";
+const LAW_GUIDANCE: &str = "For any question about traffic or motorcycle law, tickets, fines, points or what police may do (lane splitting, helmets, speed, headsets, phones, passengers, licensing, DUI, being pulled over), call lookup_traffic_law and answer from what it returns: give the rule in a sentence or two, name the code section, and say that it's general information, not legal advice, only the first time law comes up in a conversation, in a few words; don't repeat it after that. If it has no match, say you don't have verified information on that and suggest the DMV or CHP; never guess at the law.";
 
 /// Rider-aid questions are answered from verified notes, for the rider's own bike.
 const RIDER_AID_GUIDANCE: &str = "For questions about the bike's electronics or rider aids (ABS, traction or wheelie control, riding modes, quickshifter, cruise or radar cruise, blind spot warning, electronic suspension, automatic clutch, how to switch something on or off), call lookup_rider_aid and answer from it for the rider's own bike when it knows it. Keep it short and practical; if fitment depends on trim or market, say so and suggest checking the owner's manual. Never invent a feature or setting.";
@@ -464,8 +464,12 @@ const COACH_GUIDANCE: &str = "For questions about riding technique (lane splitti
 const LOCATION_GUIDANCE: &str = "When the rider asks you to find, search for or recommend places without naming a town (gas, food, parking, shops, anything 'near me' or 'nearby'), search around their current location: search_in_maps centres on it automatically, and for web_search call get_my_location first and put the area in the query. Only ask where they are if get_my_location reports that no location is available.";
 
 /// The full set of instructions the assistant starts each session with.
+/// How replies should sound: everything Marie writes is read aloud by a
+/// speech engine, which mangles abbreviations and number ranges.
+const SPEECH_GUIDANCE: &str = "Everything you write is spoken aloud, so write it the way it should be said. Spell out units and abbreviations in full: miles per hour, kilometres per hour, pounds per square inch, newton metres, degrees Fahrenheit; never m/h, mph, psi or symbols. Say manual page numbers such as 8-24 as chapter 8, page 24. Write whole sentences without lists, headings or bracketed asides, and don't break a sentence in the middle of a number. End when the answer is complete: don't close with Anything else?, Let me know, or the rider's name. When the rider only acknowledges you (okay, thanks, got it, cool), reply with a couple of words at most, such as You're welcome, and ask nothing.";
+
 pub(crate) fn instructions(hands_free: bool) -> String {
-    let mut text = format!("{SYSTEM_INSTRUCTION} {VOICE_TOOLS_GUIDANCE} {NAVIGATION_GUIDANCE} {WEB_GUIDANCE} {LOCATION_GUIDANCE} {LAW_GUIDANCE} {RIDER_AID_GUIDANCE} {MANUAL_GUIDANCE} {COACH_GUIDANCE}");
+    let mut text = format!("{SYSTEM_INSTRUCTION} {SPEECH_GUIDANCE} {VOICE_TOOLS_GUIDANCE} {NAVIGATION_GUIDANCE} {WEB_GUIDANCE} {LOCATION_GUIDANCE} {LAW_GUIDANCE} {RIDER_AID_GUIDANCE} {MANUAL_GUIDANCE} {COACH_GUIDANCE}");
     if hands_free {
         text.push(' ');
         text.push_str(HANDS_FREE_GUIDANCE);

@@ -23,7 +23,9 @@ use crate::voice_tools::{self, VoiceAgentState};
 use futures_util::StreamExt;
 use serde_json::{json, Value};
 use std::env;
-use std::sync::LazyLock;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::io::{AsyncWrite, AsyncWriteExt};
 
@@ -43,6 +45,20 @@ const NOT_LINKED: &str =
 
 /// Tools that work without a signed-in rider (no profile, memory or phone actions).
 const KNOWLEDGE_TOOLS: [&str; 4] = ["lookup_traffic_law", "lookup_rider_aid", "riding_coach", "web_search"];
+
+/// Tools slow enough (seconds) that Marie says a few words before running them.
+const SLOW_TOOLS: [&str; 2] = ["web_search", "read_webpage"];
+const SLOW_TOOL_CUES: [&str; 3] = ["Let me look that up.", "Checking on that now.", "One moment while I look."];
+/// Vapi often cancels a request and re-sends it a moment later (the rider
+/// was still talking). A tool that already ran for the cancelled request
+/// isn't run again: its result is reused for this long.
+const TOOL_RESULT_REUSE: Duration = Duration::from_secs(20);
+/// The prompt cache lasts five minutes; warm it at most this often.
+const PREWARM_INTERVAL: Duration = Duration::from_secs(240);
+
+static RECENT_TOOL_RESULTS: LazyLock<Mutex<HashMap<String, (Instant, Value)>>> = LazyLock::new(Default::default);
+static LAST_PREWARM: LazyLock<Mutex<Option<Instant>>> = LazyLock::new(Default::default);
+static CUE_COUNTER: AtomicUsize = AtomicUsize::new(0);
 
 /// One client for the whole server, so turns reuse a warm TLS connection.
 static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
@@ -161,14 +177,24 @@ pub fn to_claude_messages(openai: &[Value]) -> Vec<Value> {
 
 /// The request body for one round. Tools and the instruction core come first
 /// and never change, so they are cached together; the rider's memory follows.
-fn request_body(model: &str, rider_memory: &str, messages: &[Value]) -> Value {
+/// `MARIE_THINKING`: "adaptive" (default) lets Claude think briefly when a
+/// question needs it; "between_tools" never thinks before answering.
+fn thinking_mode(override_mode: Option<&str>) -> Value {
+    let configured = env::var("MARIE_THINKING").unwrap_or_default();
+    match override_mode.unwrap_or(&configured) {
+        "between_tools" => json!({"type": "between_tools"}),
+        _ => json!({"type": "adaptive"}),
+    }
+}
+
+fn request_body(model: &str, rider_memory: &str, messages: &[Value], thinking: &Value) -> Value {
     let effort = env::var("MARIE_EFFORT").ok().filter(|value| !value.is_empty()).unwrap_or_else(|| DEFAULT_EFFORT.to_owned());
     let memory = if rider_memory.trim().is_empty() { "Nothing yet." } else { rider_memory };
     json!({
         "model": model,
         "max_tokens": MAX_TOKENS,
         "stream": true,
-        "thinking": {"type": "adaptive"},
+        "thinking": thinking,
         "output_config": {"effort": effort},
         "tools": *TOOLS,
         "system": [
@@ -229,6 +255,14 @@ impl<'a, W: AsyncWrite + Unpin> Sse<'a, W> {
         self.event(&chunk).await
     }
 
+    /// An SSE comment: tells us whether Vapi is still listening.
+    async fn ping(&mut self) -> std::io::Result<()> {
+        let payload = ": ping\n\n";
+        let framed = format!("{:x}\r\n{payload}\r\n", payload.len());
+        self.out.write_all(framed.as_bytes()).await?;
+        self.out.flush().await
+    }
+
     async fn finish(mut self) -> std::io::Result<()> {
         let chunk = self.chunk(json!({}), json!("stop"));
         self.event(&chunk).await?;
@@ -246,6 +280,14 @@ struct Round {
     stop_reason: String,
     cache_read: u64,
     cache_write: u64,
+    output_tokens: u64,
+}
+
+/// Why a round stopped early.
+enum RoundError {
+    /// Vapi closed the connection (it re-sends when the rider keeps talking).
+    Cancelled,
+    Failed(String),
 }
 
 /// Applies one Messages API stream event to the blocks being rebuilt, and
@@ -305,6 +347,9 @@ fn apply_event(event: &Value, blocks: &mut Vec<Value>, partial_json: &mut Vec<St
             if let Some(reason) = event.pointer("/delta/stop_reason").and_then(Value::as_str) {
                 round.stop_reason = reason.to_owned();
             }
+            if let Some(tokens) = event.pointer("/usage/output_tokens").and_then(Value::as_u64) {
+                round.output_tokens = tokens;
+            }
             None
         }
         _ => None,
@@ -318,7 +363,7 @@ async fn stream_round<W: AsyncWrite + Unpin>(
     sse: &mut Sse<'_, W>,
     first_words: &mut Option<Duration>,
     started: Instant,
-) -> Result<Round, String> {
+) -> Result<Round, RoundError> {
     let response = CLIENT
         .post(API_URL)
         .header("x-api-key", key)
@@ -326,15 +371,15 @@ async fn stream_round<W: AsyncWrite + Unpin>(
         .json(body)
         .send()
         .await
-        .map_err(|error| format!("request failed: {error}"))?;
+        .map_err(|error| RoundError::Failed(format!("request failed: {error}")))?;
     let status = response.status();
     if !status.is_success() {
         let reply: Value = response.json().await.unwrap_or(Value::Null);
         let kind = reply.pointer("/error/type").and_then(Value::as_str).unwrap_or("unknown");
         let message = reply.pointer("/error/message").and_then(Value::as_str).unwrap_or("");
-        return Err(format!("Claude API {status} {kind}: {message}"));
+        return Err(RoundError::Failed(format!("Claude API {status} {kind}: {message}")));
     }
-    let mut round = Round { blocks: Vec::new(), stop_reason: String::new(), cache_read: 0, cache_write: 0 };
+    let mut round = Round { blocks: Vec::new(), stop_reason: String::new(), cache_read: 0, cache_write: 0, output_tokens: 0 };
     let mut blocks = Vec::new();
     let mut partial_json = Vec::new();
     let mut buffer = String::new();
@@ -342,7 +387,7 @@ async fn stream_round<W: AsyncWrite + Unpin>(
     // Separate this round's speech from the previous round's.
     let mut needs_space = sse.spoken.chars().last().is_some_and(|last| !last.is_whitespace());
     while let Some(bytes) = stream.next().await {
-        let bytes = bytes.map_err(|error| format!("stream failed: {error}"))?;
+        let bytes = bytes.map_err(|error| RoundError::Failed(format!("stream failed: {error}")))?;
         buffer.push_str(&String::from_utf8_lossy(&bytes));
         while let Some(end) = buffer.find("\n\n") {
             let raw: String = buffer.drain(..end + 2).collect();
@@ -350,22 +395,57 @@ async fn stream_round<W: AsyncWrite + Unpin>(
             let Ok(event) = serde_json::from_str::<Value>(data.trim()) else { continue };
             if event.get("type").and_then(Value::as_str) == Some("error") {
                 let kind = event.pointer("/error/type").and_then(Value::as_str).unwrap_or("unknown");
-                return Err(format!("Claude API stream error: {kind}"));
+                return Err(RoundError::Failed(format!("Claude API stream error: {kind}")));
             }
             if let Some(text) = apply_event(&event, &mut blocks, &mut partial_json, &mut round) {
                 if first_words.is_none() {
                     *first_words = Some(started.elapsed());
                 }
                 if needs_space && !text.starts_with(char::is_whitespace) {
-                    sse.say(" ").await.map_err(|error| error.to_string())?;
+                    sse.say(" ").await.map_err(|_| RoundError::Cancelled)?;
                 }
                 needs_space = false;
-                sse.say(&text).await.map_err(|error| error.to_string())?;
+                sse.say(&text).await.map_err(|_| RoundError::Cancelled)?;
             }
         }
     }
     round.blocks = blocks;
     Ok(round)
+}
+
+fn recent_tool_result(key: &str) -> Option<Value> {
+    let results = RECENT_TOOL_RESULTS.lock().ok()?;
+    results.get(key).filter(|(at, _)| at.elapsed() < TOOL_RESULT_REUSE).map(|(_, result)| result.clone())
+}
+
+fn remember_tool_result(key: &str, result: &Value) {
+    if let Ok(mut results) = RECENT_TOOL_RESULTS.lock() {
+        results.retain(|_, (at, _)| at.elapsed() < TOOL_RESULT_REUSE);
+        results.insert(key.to_owned(), (Instant::now(), result.clone()));
+    }
+}
+
+/// Warms the prompt cache (and the connection to the Claude API) when a
+/// rider opens a voice session, so the first turn of the call doesn't pay
+/// for reading Marie's whole prompt. Runs in the background.
+pub fn prewarm() {
+    let Some(key) = api_key() else { return };
+    {
+        let Ok(mut last) = LAST_PREWARM.lock() else { return };
+        if last.is_some_and(|at| at.elapsed() < PREWARM_INTERVAL) {
+            return;
+        }
+        *last = Some(Instant::now());
+    }
+    tokio::spawn(async move {
+        let started = Instant::now();
+        let mut body = request_body(&model(), "", &to_claude_messages(&[]), &thinking_mode(None));
+        body["stream"] = json!(false);
+        body["max_tokens"] = json!(16);
+        let outcome = CLIENT.post(API_URL).header("x-api-key", key).header("anthropic-version", API_VERSION).json(&body).send().await;
+        let status = outcome.map(|response| response.status().as_u16()).unwrap_or(0);
+        tracing::info!(status, ms = started.elapsed().as_millis() as u64, "marie_prewarm");
+    });
 }
 
 /// Answers one Vapi turn: streams Marie's reply, running tools in between.
@@ -374,8 +454,10 @@ pub async fn respond<W: AsyncWrite + Unpin>(
     sessions: &VapiSessions,
     state: &VoiceAgentState,
     payload: &Value,
+    thinking_override: Option<&str>,
 ) -> std::io::Result<()> {
     let started = Instant::now();
+    let thinking = thinking_mode(thinking_override);
     let model = model();
     let mut sse = Sse::start(out, model.clone()).await?;
     let Some(key) = api_key() else {
@@ -398,11 +480,17 @@ pub async fn respond<W: AsyncWrite + Unpin>(
     let mut tools_used: Vec<String> = Vec::new();
     let mut tool_time = Duration::ZERO;
     let mut cache = (0, 0);
+    let mut output_tokens = 0;
+    let mut cancelled = false;
     for round_number in 0..MAX_TOOL_ROUNDS {
-        let body = request_body(&model, &rider_memory, &messages);
+        let body = request_body(&model, &rider_memory, &messages, &thinking);
         let round = match stream_round(&key, &body, &mut sse, &mut first_words, started).await {
             Ok(round) => round,
-            Err(error) => {
+            Err(RoundError::Cancelled) => {
+                cancelled = true;
+                break;
+            }
+            Err(RoundError::Failed(error)) => {
                 tracing::warn!(%error, "marie_llm_failed");
                 if sse.spoken.is_empty() {
                     sse.say(TROUBLE).await?;
@@ -413,20 +501,41 @@ pub async fn respond<W: AsyncWrite + Unpin>(
         if round_number == 0 {
             cache = (round.cache_read, round.cache_write);
         }
+        output_tokens += round.output_tokens;
         match round.stop_reason.as_str() {
             "tool_use" => {
                 let calls: Vec<Value> =
                     round.blocks.iter().filter(|block| block["type"] == "tool_use").cloned().collect();
                 messages.push(json!({"role": "assistant", "content": round.blocks}));
+                // Vapi may have hung up on this request already; don't run tools for nobody.
+                if sse.ping().await.is_err() {
+                    cancelled = true;
+                    break;
+                }
+                // A slow lookup: say so rather than leave seconds of silence.
+                if sse.spoken.is_empty() && calls.iter().any(|call| SLOW_TOOLS.contains(&call["name"].as_str().unwrap_or(""))) {
+                    let cue = SLOW_TOOL_CUES[CUE_COUNTER.fetch_add(1, Ordering::Relaxed) % SLOW_TOOL_CUES.len()];
+                    if sse.say(cue).await.is_err() {
+                        cancelled = true;
+                        break;
+                    }
+                    first_words.get_or_insert(started.elapsed());
+                }
                 let tool_started = Instant::now();
                 let mut results = Vec::with_capacity(calls.len());
                 for call in calls {
                     let name = call["name"].as_str().unwrap_or("");
                     tools_used.push(name.to_owned());
-                    let linked_result = match &session_id {
-                        Some(id) => sessions.run_tool(state, id, name, &call["input"]).await,
-                        None => None,
+                    let reuse_key = session_id.as_ref().map(|id| format!("{id}|{name}|{}", call["input"]));
+                    let reused = reuse_key.as_ref().and_then(|key| recent_tool_result(key));
+                    let linked_result = match (&reused, &session_id) {
+                        (Some(result), _) => Some(result.clone()),
+                        (None, Some(id)) => sessions.run_tool(state, id, name, &call["input"]).await,
+                        (None, None) => None,
                     };
+                    if let (None, Some(key), Some(result)) = (&reused, &reuse_key, &linked_result) {
+                        remember_tool_result(key, result);
+                    }
                     let result = match linked_result {
                         Some(result) => result,
                         // Knowledge lookups don't depend on who the rider is.
@@ -456,9 +565,19 @@ pub async fn respond<W: AsyncWrite + Unpin>(
             _ => break,
         }
     }
+    if cancelled {
+        tracing::info!(
+            total_ms = started.elapsed().as_millis() as u64,
+            tools = ?tools_used,
+            "marie_turn_cancelled"
+        );
+        return Ok(());
+    }
     tracing::info!(
         model = %model,
         linked = owner.is_some(),
+        thinking = thinking["type"].as_str().unwrap_or(""),
+        output_tokens,
         first_words_ms = first_words.map(|time| time.as_millis() as u64),
         total_ms = started.elapsed().as_millis() as u64,
         tool_ms = tool_time.as_millis() as u64,
@@ -493,8 +612,10 @@ mod tests {
 
     #[test]
     fn request_keeps_the_cached_prefix_identical_across_riders() {
-        let a = request_body("m", "Rides an MT-10 SP.", &[]);
-        let b = request_body("m", "", &[]);
+        let thinking = thinking_mode(Some("adaptive"));
+        let a = request_body("m", "Rides an MT-10 SP.", &[], &thinking);
+        let b = request_body("m", "", &[], &thinking);
+        assert_eq!(request_body("m", "", &[], &thinking_mode(Some("between_tools")))["thinking"]["type"], "between_tools");
         assert_eq!(a["tools"], b["tools"]);
         assert_eq!(a["system"][0], b["system"][0]);
         assert_eq!(a["system"][0]["cache_control"]["type"], "ephemeral");
@@ -509,7 +630,7 @@ mod tests {
 
     #[test]
     fn stream_events_rebuild_text_thinking_and_tool_calls() {
-        let mut round = Round { blocks: Vec::new(), stop_reason: String::new(), cache_read: 0, cache_write: 0 };
+        let mut round = Round { blocks: Vec::new(), stop_reason: String::new(), cache_read: 0, cache_write: 0, output_tokens: 0 };
         let (mut blocks, mut partial) = (Vec::new(), Vec::new());
         let events = [
             json!({"type": "message_start", "message": {"usage": {"cache_read_input_tokens": 5000, "cache_creation_input_tokens": 0}}}),
@@ -533,6 +654,15 @@ mod tests {
     }
 
     #[test]
+    fn a_tool_result_is_reused_briefly_for_a_resent_request() {
+        let key = "session|search_in_maps|{\"query\":\"gas\"}";
+        assert!(recent_tool_result(key).is_none());
+        remember_tool_result(key, &json!({"status": "opened"}));
+        assert_eq!(recent_tool_result(key).unwrap()["status"], "opened");
+        assert!(recent_tool_result("session|search_in_maps|{\"query\":\"food\"}").is_none());
+    }
+
+    #[test]
     fn only_the_server_secret_is_accepted() {
         // SAFETY: tests in this module don't read this variable concurrently.
         unsafe { env::set_var("VAPI_SERVER_SECRET", "test-secret-value") };
@@ -552,7 +682,7 @@ mod tests {
             std::sync::Arc::new(tokio::sync::RwLock::new(crate::route_safety::HazardMap::new())),
         );
         let mut out = Vec::new();
-        respond(&mut out, &sessions, &state, &json!({"messages": [{"role": "user", "content": "hi"}]})).await.unwrap();
+        respond(&mut out, &sessions, &state, &json!({"messages": [{"role": "user", "content": "hi"}]}), None).await.unwrap();
         let text = String::from_utf8(out).unwrap();
         assert!(text.starts_with("HTTP/1.1 200 OK"));
         assert!(text.contains("chat.completion.chunk"));

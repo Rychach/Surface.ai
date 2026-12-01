@@ -49,6 +49,16 @@ pub const ASSISTANT_NAME: &str = "Marie";
 const FIRST_MESSAGE: &str = "Hello {{rider_name}}! What can I do for you?";
 /// Name of the Vapi structured output that extracts lasting facts after a call.
 pub const LEARNINGS_OUTPUT_NAME: &str = "rider_learnings";
+/// Extra milliseconds Marie waits before answering, from LiveKit's estimate
+/// (x, 0 to 1) that the rider is still talking: 100 ms at x = 0, about 700 ms
+/// at x = 0.5, 2400 ms at x = 1. Added to `waitSeconds`.
+const END_OF_TURN_WAIT: &str = "100 + 2300 * x * x";
+/// Words that stop Marie at once, even though two words are normally needed.
+const INTERRUPTION_PHRASES: [&str; 10] =
+    ["stop", "wait", "no", "hold on", "cancel", "not now", "never mind", "quiet", "Marie", "hey Marie"];
+/// Words that never interrupt Marie: the rider is only showing they're listening.
+const ACKNOWLEDGEMENT_PHRASES: [&str; 10] =
+    ["okay", "ok", "yeah", "yep", "right", "uh-huh", "mm-hmm", "got it", "cool", "sure"];
 const IDENTITY: &str = "Your name is Marie. You are the voice assistant in the Surface app; introduce yourself as Marie if asked who you are.";
 const MEMORY_GUIDANCE: &str = "You get to know this rider over time. Use what you remember naturally, the way a friend would (suggest their usual fuel brand, assume their preferred units), without reciting it. When the rider tells you a lasting preference or asks you to remember something, call remember_about_rider. When they ask what you know about them, call recall_rider_memory. When they ask you to forget something, call forget_about_rider and confirm. Never remember passwords, card numbers or health details.";
 
@@ -435,14 +445,30 @@ pub fn assistant_definition(public_base_url: &str, credential_id: Option<&str>, 
             "languages": ["en"],
             "fallbackPlan": {"transcribers": [{"provider": "deepgram", "model": "flux-general-en", "language": "en"}]}
         },
-        "startSpeakingPlan": {"waitSeconds": 0.4, "smartEndpointingEnabled": "livekit"},
+        // When Marie starts answering. LiveKit's model estimates how likely the
+        // rider is to keep talking (x, 0 to 1) and waitFunction turns that into
+        // extra milliseconds: a finished-sounding sentence gets an answer after
+        // about half a second, an unfinished one ("tell me what the square
+        // root...") is given up to about 2.8 s to continue. Before this curve,
+        // 10 of 24 requests in a real call were cancelled because the rider was
+        // still mid-sentence.
+        "startSpeakingPlan": {
+            "waitSeconds": 0.4,
+            "smartEndpointingPlan": {"provider": "livekit", "waitFunction": END_OF_TURN_WAIT}
+        },
         // Krisp smart denoising is Vapi's default; stated here so it is never
         // turned off by accident (helmet wind noise is the main problem).
         "backgroundSpeechDenoisingPlan": {"smartDenoisingPlan": {"enabled": true}},
-        // Only real words interrupt Marie: with numWords 1, wind, engine and
-        // road noise that the voice detector mistakes for speech no longer
-        // cut her off mid-answer; a spoken "stop" still does.
-        "stopSpeakingPlan": {"numWords": 1, "voiceSeconds": 0.3, "backoffSeconds": 1},
+        // What interrupts Marie. Two transcribed words are needed, so wind,
+        // engine noise and a passing "okay" don't cut her off mid-answer; the
+        // interruption phrases still stop her on a single word. (voiceSeconds
+        // is ignored by Vapi while numWords is above 0, so it isn't set.)
+        "stopSpeakingPlan": {
+            "numWords": 2,
+            "backoffSeconds": 1,
+            "interruptionPhrases": INTERRUPTION_PHRASES,
+            "acknowledgementPhrases": ACKNOWLEDGEMENT_PHRASES
+        },
     });
     if let Some(id) = learnings_output_id {
         definition["artifactPlan"] = json!({"structuredOutputIds": [id]});
@@ -676,7 +702,10 @@ mod tests {
         assert_eq!(definition["name"], "Marie");
         assert_eq!(definition["firstMessage"], "Hello {{rider_name}}! What can I do for you?");
         assert_eq!(definition["server"]["url"], "https://x.example/vapi/events");
-        assert_eq!(definition["stopSpeakingPlan"]["numWords"], 1);
+        assert_eq!(definition["stopSpeakingPlan"]["numWords"], 2);
+        assert!(definition["stopSpeakingPlan"]["interruptionPhrases"].as_array().unwrap().contains(&json!("stop")));
+        assert_eq!(definition["startSpeakingPlan"]["smartEndpointingPlan"]["provider"], "livekit");
+        assert!(definition["startSpeakingPlan"]["smartEndpointingPlan"]["waitFunction"].as_str().unwrap().contains('x'));
         assert!(definition["model"]["tools"].as_array().unwrap().iter().all(|tool| tool["messages"][0]["content"] == ""));
         assert_eq!(definition["artifactPlan"]["structuredOutputIds"][0], "so_1");
     }
