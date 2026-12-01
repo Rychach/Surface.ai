@@ -290,13 +290,13 @@ mod tests {
     #[tokio::test]
     async fn rider_facts_outlive_learned_ones_when_full() {
         let memory = RiderMemory::in_memory();
-        memory.remember("a@x.com", "Home is in Richmond, California 94803", FactSource::Rider).await;
+        memory.remember("a@x.com", "Home is in Fresno", FactSource::Rider).await;
         for index in 0..MAX_FACTS {
             memory.remember("a@x.com", &format!("learned fact {index}"), FactSource::Learned).await;
         }
         let facts = memory.profile("a@x.com").await.facts;
         assert_eq!(facts.len(), MAX_FACTS);
-        assert!(facts.iter().any(|fact| fact.text == "Home is in Richmond, California 94803"));
+        assert!(facts.iter().any(|fact| fact.text == "Home is in Fresno"));
     }
 
     #[tokio::test]
@@ -320,10 +320,10 @@ mod tests {
         let path = dir.join("rider_memory.json");
         {
             let memory = RiderMemory::load(path.clone()).await;
-            memory.remember("a@x.com", "Commutes to San Francisco", FactSource::Learned).await;
+            memory.remember("a@x.com", "Commutes to Bakersfield", FactSource::Learned).await;
         }
         let reloaded = RiderMemory::load(path).await;
-        assert_eq!(reloaded.profile("a@x.com").await.facts[0].text, "Commutes to San Francisco");
+        assert_eq!(reloaded.profile("a@x.com").await.facts[0].text, "Commutes to Bakersfield");
         let _ = std::fs::remove_dir_all(dir);
     }
 }
