@@ -5,8 +5,14 @@
 //!
 //! Served at `/marie/`. The Vapi web SDK is vendored (pinned @vapi-ai/web
 //! 2.7.1, MIT) rather than loaded from a CDN.
+//!
+//! `/marie/garage` is the Garage page: a 3D motorcycle whose parts carry the
+//! rider's maintenance and repair log (see `garage.rs`).
 
 const PAGE: &str = include_str!("web/marie.html");
+const GARAGE_PAGE: &str = include_str!("web/garage.html");
+// three.js 0.169.0 (MIT), vendored like the Vapi SDK.
+const THREE_JS: &str = include_str!("web/vendor/three-0.169.0.module.min.js");
 const MANIFEST: &str = include_str!("web/marie.webmanifest");
 const SERVICE_WORKER: &str = include_str!("web/marie-sw.js");
 const VAPI_SDK: &str = include_str!("web/vendor/vapi-web-2.7.1.js");
@@ -29,6 +35,8 @@ pub fn asset(request_line: &str) -> Option<Asset> {
     let path = parts.next()?.split(['?', '#']).next().unwrap_or("");
     let (content_type, cache_control, body): (&str, &str, &[u8]) = match path {
         "/marie" | "/marie/" | "/marie/index.html" => ("text/html; charset=utf-8", "no-cache", PAGE.as_bytes()),
+        "/marie/garage" | "/marie/garage/" => ("text/html; charset=utf-8", "no-cache", GARAGE_PAGE.as_bytes()),
+        "/marie/three.js" => ("text/javascript; charset=utf-8", "public, max-age=86400", THREE_JS.as_bytes()),
         "/marie/manifest.webmanifest" => ("application/manifest+json", "no-cache", MANIFEST.as_bytes()),
         "/marie/sw.js" => ("text/javascript; charset=utf-8", "no-cache", SERVICE_WORKER.as_bytes()),
         "/marie/vapi.js" => ("text/javascript; charset=utf-8", "public, max-age=86400", VAPI_SDK.as_bytes()),
@@ -51,6 +59,9 @@ mod tests {
         assert_eq!(asset("GET /marie HTTP/1.1").unwrap().content_type, "text/html; charset=utf-8");
         assert_eq!(asset("GET /marie/icon-512.png HTTP/1.1").unwrap().body[..4], [0x89, b'P', b'N', b'G']);
         assert!(asset("GET /marie/manifest.webmanifest?v=2 HTTP/1.1").is_some());
+        let garage = asset("GET /marie/garage HTTP/1.1").expect("garage page");
+        assert!(std::str::from_utf8(garage.body).unwrap().contains("import(\"/marie/three.js\")"));
+        assert!(asset("GET /marie/three.js HTTP/1.1").unwrap().content_type.starts_with("text/javascript"));
     }
 
     #[test]

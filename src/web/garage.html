@@ -1,0 +1,751 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0b0f">
+<meta name="description" content="Your motorcycle in 3D, with its maintenance and repairs pinned to each part.">
+<title>Garage · Surface</title>
+<link rel="manifest" href="/marie/manifest.webmanifest">
+<link rel="icon" href="/marie/icon-192.png">
+<link rel="apple-touch-icon" href="/marie/icon-192.png">
+<style>
+  :root {
+    --bg: #0b0b0f; --surface: #16161c; --surface-2: #1f1f27; --line: #2a2a34;
+    --text: #f4f4f6; --muted: #a2a2b0; --accent: #e8453c; --accent-soft: rgba(232, 69, 60, 0.16);
+    --ok: #35c27a; --warn: #f0a63a; --radius: 18px;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { min-height: 100dvh;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  .hidden { display: none !important; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 18px 6px; max-width: 1180px; margin: 0 auto; }
+  .brand { font-weight: 700; font-size: 20px; }
+  .brand small { display: block; font-weight: 500; font-size: 13px; color: var(--muted); }
+  .icon-btn { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; font-size: 14px; text-decoration: none; color: inherit; white-space: nowrap; }
+  .layout { display: grid; grid-template-columns: 1fr; gap: 14px; padding: 8px 16px 28px; max-width: 1180px; margin: 0 auto; }
+  @media (min-width: 900px) {
+    .layout { grid-template-columns: minmax(0, 1.25fr) minmax(340px, 1fr); align-items: start; }
+    .viewer-col { position: sticky; top: 12px; }
+    .viewer { height: min(68vh, 640px) !important; }
+  }
+
+  /* 3D viewer */
+  .viewer { position: relative; height: 44vh; min-height: 280px; background: radial-gradient(ellipse at 50% 35%, #23232d 0%, #101016 62%, #0b0b0f 100%);
+    border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; touch-action: none; }
+  .viewer canvas { display: block; width: 100%; height: 100%; outline: none; }
+  .viewer .tip { position: absolute; left: 12px; bottom: 10px; font-size: 12px; color: var(--muted); pointer-events: none; }
+  .viewer .reset { position: absolute; right: 10px; top: 10px; }
+  .viewer .hover { position: absolute; top: 10px; left: 12px; font-size: 13px; font-weight: 600; background: rgba(11, 11, 15, .72); border: 1px solid var(--line);
+    border-radius: 10px; padding: 5px 9px; pointer-events: none; }
+  .viewer .fallback { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px; text-align: center; color: var(--muted); }
+  .legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 13px; color: var(--muted); padding: 10px 4px 0; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: baseline; }
+  .dot.repair { background: var(--accent); } .dot.due { background: var(--warn); } .dot.ok { background: var(--ok); } .dot.none { background: #4a4a58; }
+
+  /* Panel */
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
+  .panel { display: flex; flex-direction: column; gap: 14px; }
+  h2 { font-size: 18px; margin: 0 0 4px; }
+  .sub { color: var(--muted); font-size: 14px; margin: 0 0 10px; }
+  label { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 6px; }
+  input[type=text], input[type=number], input[type=date], select, textarea {
+    width: 100%; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 11px 12px; outline: none; color-scheme: dark; }
+  textarea { min-height: 70px; resize: vertical; }
+  input:focus, select:focus, textarea:focus { border-color: var(--accent); }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .odo { display: grid; grid-template-columns: 1fr 96px; gap: 10px; align-items: end; }
+  .primary { background: var(--accent); border: 0; border-radius: 12px; padding: 12px 14px; font-weight: 700; }
+  .ghost { background: transparent; border: 1px solid var(--line); border-radius: 12px; padding: 11px 14px; }
+  .actions { display: flex; gap: 10px; margin-top: 14px; }
+  .actions .primary { flex: 1; }
+  .summary { display: flex; flex-wrap: wrap; gap: 8px; }
+  .pill { border-radius: 999px; padding: 6px 12px; font-size: 14px; font-weight: 600; background: var(--surface-2); border: 1px solid var(--line); }
+  .pill.repair { background: var(--accent-soft); border-color: rgba(232, 69, 60, .5); }
+  .pill.due { background: rgba(240, 166, 58, .14); border-color: rgba(240, 166, 58, .5); }
+  .parts { display: flex; flex-wrap: wrap; gap: 8px; }
+  .part-btn { background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; padding: 8px 11px; font-size: 14px; }
+  .part-btn[aria-pressed=true] { border-color: var(--text); background: #2b2b36; }
+  .records { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+  .record { background: var(--bg); border: 1px solid var(--line); border-left: 4px solid #4a4a58; border-radius: 12px; padding: 11px 12px; }
+  .record.repair { border-left-color: var(--accent); } .record.due { border-left-color: var(--warn); } .record.ok { border-left-color: var(--ok); }
+  .record .title { font-weight: 600; }
+  .record .meta { font-size: 13px; color: var(--muted); }
+  .record .note { font-size: 14px; margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .record .tag { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; }
+  .record.repair .tag { color: #ff8a80; } .record.due .tag { color: var(--warn); } .record.ok .tag { color: var(--ok); }
+  .record .btns { display: flex; gap: 8px; margin-top: 8px; }
+  .record .btns button { font-size: 13px; padding: 6px 10px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line); }
+  .part-link { background: none; border: 0; padding: 0; color: var(--muted); font-size: 13px; text-decoration: underline; }
+  .empty { color: var(--muted); font-size: 14px; }
+  .sync { font-size: 13px; color: var(--muted); }
+  .sync a { color: var(--text); }
+  .error { color: #ff8a80; font-size: 14px; min-height: 1em; margin-top: 8px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">Garage<small id="bikeName"></small></div>
+  <a class="icon-btn" href="/marie/">Back to Marie</a>
+</header>
+
+<div class="layout">
+  <div class="viewer-col">
+    <div class="viewer" id="viewer">
+      <canvas id="canvas" tabindex="0" aria-label="3D model of your motorcycle. Use the part buttons to select a part."></canvas>
+      <div class="hover hidden" id="hover"></div>
+      <button class="icon-btn reset" id="resetView">Reset view</button>
+      <div class="tip">Drag to turn · pinch or scroll to zoom · tap a part</div>
+      <div class="fallback hidden" id="fallback">3D isn't available on this device. Use the part buttons to open each part's log.</div>
+    </div>
+    <div class="legend">
+      <span><span class="dot repair"></span>Repair needed</span>
+      <span><span class="dot due"></span>Maintenance due</span>
+      <span><span class="dot ok"></span>Up to date</span>
+      <span><span class="dot none"></span>Nothing logged</span>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="card">
+      <div class="summary" id="summary"></div>
+      <div class="odo">
+        <div><label for="odometer">Odometer now</label><input id="odometer" type="number" inputmode="numeric" min="0" max="2000000" placeholder="e.g. 5200"></div>
+        <div><label for="unit">Unit</label><select id="unit"><option value="mi">miles</option><option value="km">km</option></select></div>
+      </div>
+      <p class="sync" id="sync"></p>
+    </div>
+
+    <div class="card">
+      <h2>Parts</h2>
+      <p class="sub">Pick a part here or on the model.</p>
+      <div class="parts" id="parts"></div>
+    </div>
+
+    <div class="card" id="detail">
+      <h2 id="detailTitle">Needs attention</h2>
+      <p class="sub" id="detailSub"></p>
+      <ul class="records" id="records"></ul>
+      <div class="actions" id="detailActions">
+        <button class="primary" id="addMaintenance">Log maintenance</button>
+        <button class="ghost" id="addRepair">Report a repair</button>
+      </div>
+    </div>
+
+    <form class="card hidden" id="form">
+      <h2 id="formTitle">Log maintenance</h2>
+      <p class="sub" id="formSub"></p>
+      <label for="fTitle" id="fTitleLabel">What was done</label>
+      <input id="fTitle" type="text" maxlength="80" list="suggestions" required autocomplete="off">
+      <datalist id="suggestions"></datalist>
+      <div class="row">
+        <div><label for="fDate" id="fDateLabel">Date</label><input id="fDate" type="date" required></div>
+        <div><label for="fOdo">Odometer</label><input id="fOdo" type="number" inputmode="numeric" min="0" max="2000000"></div>
+      </div>
+      <div id="dueFields">
+        <div class="row">
+          <div><label for="fDueOdo">Next due at (odometer)</label><input id="fDueOdo" type="number" inputmode="numeric" min="0" max="2000000"></div>
+          <div><label for="fDueDate">Or next due on</label><input id="fDueDate" type="date"></div>
+        </div>
+        <p class="sub" style="margin:8px 0 0">Optional. Use the interval from your owner's manual; Surface doesn't guess it.</p>
+      </div>
+      <label for="fNote">Notes</label>
+      <textarea id="fNote" maxlength="500"></textarea>
+      <div class="error" id="formError"></div>
+      <div class="actions">
+        <button class="primary" type="submit">Save</button>
+        <button class="ghost" type="button" id="cancelForm">Cancel</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script type="module">
+// ---- Small helpers ---------------------------------------------------------
+const $ = (id) => document.getElementById(id);
+const store = {
+  get(key, fallback) { try { const v = localStorage.getItem(key); return v === null ? fallback : JSON.parse(v); } catch { return fallback; } },
+  set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch {} },
+};
+const el = (tag, className, text) => {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+};
+const todayText = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+const niceDate = (text) => { const d = new Date(`${text}T12:00:00`); return isNaN(d) ? text : d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }); };
+const number = (value) => { const n = parseInt(value, 10); return Number.isFinite(n) && n >= 0 ? Math.min(n, 2000000) : null; };
+
+// ---- Parts -----------------------------------------------------------------
+// Ids match the server (src/garage.rs). Suggestions are common jobs, without
+// intervals: those come from the rider's own manual.
+const PARTS = [
+  { id: "front_tire", name: "Front tire", jobs: ["Checked pressure", "New front tire", "Wheel balanced", "Checked wheel bearings"], faults: ["Puncture", "Worn tread", "Slow leak"] },
+  { id: "rear_tire", name: "Rear tire", jobs: ["Checked pressure", "New rear tire", "Wheel balanced", "Checked wheel bearings"], faults: ["Puncture", "Worn tread", "Slow leak"] },
+  { id: "front_brake", name: "Front brake", jobs: ["New front brake pads", "Brake fluid changed", "Checked pads and discs"], faults: ["Pads nearly worn", "Spongy lever", "Warped disc"] },
+  { id: "rear_brake", name: "Rear brake", jobs: ["New rear brake pads", "Brake fluid changed", "Checked pads and disc"], faults: ["Pads nearly worn", "Brake dragging"] },
+  { id: "fork", name: "Front suspension", jobs: ["Fork oil changed", "Fork seals replaced", "Adjusted fork settings", "Checked steering bearings"], faults: ["Fork seal leaking", "Notchy steering"] },
+  { id: "shock", name: "Rear suspension", jobs: ["Adjusted preload", "Shock serviced", "Greased linkage"], faults: ["Shock leaking", "Play in linkage"] },
+  { id: "chain", name: "Chain and sprockets", jobs: ["Cleaned and lubed chain", "Adjusted chain slack", "New chain and sprockets"], faults: ["Tight spot in chain", "Worn sprockets", "Chain too slack"] },
+  { id: "engine", name: "Engine", jobs: ["Oil and filter changed", "Oil changed", "New spark plugs", "Valve clearances checked"], faults: ["Oil leak", "Rough idle", "Warning light on"] },
+  { id: "radiator", name: "Cooling", jobs: ["Coolant changed", "Checked coolant level", "Checked hoses"], faults: ["Coolant leak", "Running hot"] },
+  { id: "exhaust", name: "Exhaust", jobs: ["Checked exhaust mounts", "Cleaned exhaust"], faults: ["Exhaust leak", "Loose heat shield"] },
+  { id: "electrics", name: "Battery and electrics", jobs: ["New battery", "Charged battery", "Checked terminals"], faults: ["Weak battery", "Blown fuse"] },
+  { id: "tank", name: "Fuel and air", jobs: ["New air filter", "Cleaned air filter", "Checked fuel hoses"], faults: ["Fuel smell", "Sticky fuel cap"] },
+  { id: "controls", name: "Controls", jobs: ["Adjusted levers", "Lubed cables and pivots", "Checked throttle free play", "Clutch adjusted"], faults: ["Sticky throttle", "Clutch slipping", "Bent lever"] },
+  { id: "lights", name: "Lights", jobs: ["Replaced bulb", "Checked all lights", "Aimed headlight"], faults: ["Bulb out", "Indicator not flashing", "Brake light stuck on"] },
+  { id: "body", name: "Frame and bodywork", jobs: ["Checked bolts and fasteners", "Washed and inspected", "Greased stand pivots"], faults: ["Cracked panel", "Loose mirror", "Scratched from a drop"] },
+];
+const partName = (id) => PARTS.find((part) => part.id === id)?.name || id;
+
+// ---- State -----------------------------------------------------------------
+const token = store.get("marie.token", null);
+const bike = store.get("marie.bike", { make: "", model: "", year: "" });
+let log = normalise(store.get("marie.garage", null));
+let selected = null;      // part id, or null for the overview
+let formKind = null;      // "maintenance" | "repair" while the form is open
+let saveTimer = null;
+
+function normalise(value) {
+  const base = { odometer: null, unit: "mi", records: [], updated_at_unix: 0 };
+  if (!value || typeof value !== "object") return base;
+  return { ...base, ...value, records: Array.isArray(value.records) ? value.records : [] };
+}
+
+// Mirrors BikeLog::due in src/garage.rs: only the newest record of a job on a
+// part counts, so logging the job again clears the reminder.
+function dueIds() {
+  const latest = new Map();
+  for (const record of log.records) {
+    if (record.kind !== "maintenance") continue;
+    const key = `${record.part}|${record.title.toLowerCase()}`;
+    const current = latest.get(key);
+    if (!current || record.date > current.date || (record.date === current.date && (record.odometer ?? -1) >= (current.odometer ?? -1))) latest.set(key, record);
+  }
+  const today = todayText(), ids = new Set();
+  for (const record of latest.values()) {
+    const byDistance = record.due_odometer != null && log.odometer != null && log.odometer >= record.due_odometer;
+    const byDate = record.due_date && record.due_date <= today;
+    if (byDistance || byDate) ids.add(record.id);
+  }
+  return ids;
+}
+function recordStatus(record, due) {
+  if (record.kind === "repair") return record.done ? "ok" : "repair";
+  return due.has(record.id) ? "due" : "ok";
+}
+function partStatus(id, due) {
+  const records = log.records.filter((record) => record.part === id);
+  if (records.some((record) => record.kind === "repair" && !record.done)) return "repair";
+  if (records.some((record) => due.has(record.id))) return "due";
+  return records.length ? "ok" : "none";
+}
+
+// ---- Saving ----------------------------------------------------------------
+function setSync(text, link) {
+  const node = $("sync"); node.textContent = text;
+  if (link) { node.append(" "); const a = el("a", "", link.text); a.href = link.href; node.append(a); }
+}
+async function post(path, body) {
+  const response = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
+  let reply = {};
+  try { reply = await response.json(); } catch {}
+  if (!response.ok) { const error = new Error(reply.error || `Server error ${response.status}`); error.status = response.status; throw error; }
+  return reply;
+}
+const signInLink = { text: "Sign in", href: "/marie/" };
+function changed() {
+  log.updated_at_unix = Math.floor(Date.now() / 1000);
+  store.set("marie.garage", log);
+  render();
+  if (!token) return setSync("Saved on this device only. Sign in so Marie knows and your other devices match.", signInLink);
+  clearTimeout(saveTimer);
+  setSync("Saving…");
+  saveTimer = setTimeout(push, 600);
+}
+async function push() {
+  try {
+    const reply = await post("/api/garage/log/save", { log });
+    log.updated_at_unix = reply.log.updated_at_unix; store.set("marie.garage", log);
+    setSync("Saved to your account. Marie can answer questions about it.");
+  } catch (error) {
+    if (error.status === 401) setSync("Saved on this device only: your sign-in has expired.", signInLink);
+    else setSync(`Saved on this device; couldn't reach the server (${error.message}). It will retry on your next change.`);
+  }
+}
+async function pull() {
+  if (!token) return setSync("Saved on this device only. Sign in so Marie knows and your other devices match.", signInLink);
+  try {
+    const remote = normalise((await post("/api/garage/log", {})).log);
+    const localHasData = log.records.length || log.odometer != null;
+    if (remote.updated_at_unix >= log.updated_at_unix || !localHasData) {
+      log = remote; store.set("marie.garage", log); render();
+      setSync("Synced with your account. Marie can answer questions about it.");
+    } else {
+      await push();   // this device has newer changes
+    }
+  } catch (error) {
+    if (error.status === 401) setSync("Showing what's saved on this device: your sign-in has expired.", signInLink);
+    else setSync("Showing what's saved on this device; couldn't reach the server.");
+  }
+}
+
+// ---- Panel -----------------------------------------------------------------
+function render() {
+  const due = dueIds();
+  const statuses = Object.fromEntries(PARTS.map((part) => [part.id, partStatus(part.id, due)]));
+
+  // Summary
+  const repairs = log.records.filter((record) => record.kind === "repair" && !record.done).length;
+  const summary = $("summary"); summary.replaceChildren();
+  if (repairs) summary.append(el("span", "pill repair", `${repairs} repair${repairs === 1 ? "" : "s"} needed`));
+  if (due.size) summary.append(el("span", "pill due", `${due.size} maintenance due`));
+  if (!repairs && !due.size) summary.append(el("span", "pill", log.records.length ? "Nothing needs attention" : "Nothing logged yet"));
+
+  if (document.activeElement !== $("odometer")) $("odometer").value = log.odometer ?? "";
+  $("unit").value = log.unit;
+
+  // Part buttons
+  const parts = $("parts"); parts.replaceChildren();
+  const all = el("button", "part-btn", "Overview"); all.type = "button";
+  all.setAttribute("aria-pressed", String(selected === null)); all.onclick = () => select(null);
+  parts.append(all);
+  for (const part of PARTS) {
+    const button = el("button", "part-btn"); button.type = "button";
+    const dot = el("span", `dot ${statuses[part.id]}`); dot.setAttribute("aria-hidden", "true");
+    button.append(dot, part.name);
+    const meaning = { repair: "repair needed", due: "maintenance due", ok: "up to date", none: "nothing logged" }[statuses[part.id]];
+    button.setAttribute("aria-label", `${part.name}: ${meaning}`);
+    button.setAttribute("aria-pressed", String(selected === part.id));
+    button.onclick = () => select(part.id);
+    parts.append(button);
+  }
+
+  // Records for the selected part, or everything needing attention
+  const list = $("records"); list.replaceChildren();
+  let records;
+  if (selected) {
+    $("detailTitle").textContent = partName(selected);
+    records = log.records.filter((record) => record.part === selected);
+    $("detailSub").textContent = records.length ? "Newest first." : "Nothing logged for this part yet.";
+  } else {
+    $("detailTitle").textContent = "Needs attention";
+    records = log.records.filter((record) => recordStatus(record, due) !== "ok");
+    $("detailSub").textContent = records.length ? "Repairs to do and maintenance that's due, across the bike."
+      : "Nothing right now. Pick a part to log maintenance or report a repair.";
+  }
+  $("detailActions").classList.toggle("hidden", !selected);
+  records.sort((a, b) => (b.date + String(b.odometer ?? 0).padStart(8, "0")).localeCompare(a.date + String(a.odometer ?? 0).padStart(8, "0")));
+  const unit = log.unit;
+  for (const record of records) {
+    const status = recordStatus(record, due);
+    const item = el("li", `record ${status}`);
+    const tag = { repair: "Repair needed", due: "Maintenance due", ok: record.kind === "repair" ? "Repaired" : "Done" }[status];
+    item.append(el("div", "tag", tag), el("div", "title", record.title));
+    const meta = [niceDate(record.date)];
+    if (record.odometer != null) meta.push(`${record.odometer.toLocaleString()} ${unit}`);
+    if (record.kind === "maintenance" && (record.due_odometer != null || record.due_date)) {
+      const next = [record.due_odometer != null ? `${record.due_odometer.toLocaleString()} ${unit}` : null, record.due_date ? niceDate(record.due_date) : null].filter(Boolean).join(" or ");
+      meta.push(`next due ${next}`);
+    }
+    item.append(el("div", "meta", meta.join(" · ")));
+    if (record.note) item.append(el("div", "note", record.note));
+    const buttons = el("div", "btns");
+    if (!selected) {
+      const go = el("button", "", `Show ${partName(record.part).toLowerCase()}`); go.type = "button"; go.onclick = () => select(record.part); buttons.append(go);
+    }
+    if (status === "repair") {
+      const fix = el("button", "", "Mark as fixed"); fix.type = "button";
+      fix.onclick = () => { record.done = true; changed(); }; buttons.append(fix);
+    }
+    if (status === "due") {
+      const again = el("button", "", "Done again"); again.type = "button";
+      again.onclick = () => { select(record.part); openForm("maintenance", record.title); }; buttons.append(again);
+    }
+    const remove = el("button", "", "Delete"); remove.type = "button";
+    remove.onclick = () => { if (confirm(`Delete "${record.title}"?`)) { log.records = log.records.filter((other) => other.id !== record.id); changed(); } };
+    buttons.append(remove);
+    item.append(buttons);
+    list.append(item);
+  }
+  viewer?.paint(statuses, selected);
+}
+
+function select(id) {
+  selected = id; closeForm(); render();
+  viewer?.focus(id);
+}
+
+function openForm(kind, title = "") {
+  if (!selected) return;
+  formKind = kind;
+  const part = PARTS.find((entry) => entry.id === selected);
+  const repair = kind === "repair";
+  $("formTitle").textContent = repair ? "Report a repair" : "Log maintenance";
+  $("formSub").textContent = part.name;
+  $("fTitleLabel").textContent = repair ? "What's wrong" : "What was done";
+  $("fDateLabel").textContent = repair ? "Noticed on" : "Date";
+  $("dueFields").classList.toggle("hidden", repair);
+  const options = $("suggestions"); options.replaceChildren();
+  for (const text of repair ? part.faults : part.jobs) { const option = document.createElement("option"); option.value = text; options.append(option); }
+  $("fTitle").value = title; $("fDate").value = todayText(); $("fOdo").value = log.odometer ?? "";
+  $("fDueOdo").value = ""; $("fDueDate").value = ""; $("fNote").value = ""; $("formError").textContent = "";
+  $("form").classList.remove("hidden"); $("detailActions").classList.add("hidden");
+  $("form").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  $("fTitle").focus({ preventScroll: true });
+}
+function closeForm() { formKind = null; $("form").classList.add("hidden"); }
+
+$("addMaintenance").onclick = () => openForm("maintenance");
+$("addRepair").onclick = () => openForm("repair");
+$("cancelForm").onclick = () => { closeForm(); render(); };
+$("form").onsubmit = (event) => {
+  event.preventDefault();
+  const title = $("fTitle").value.trim();
+  if (!title) return void ($("formError").textContent = "Say what it is first.");
+  if (log.records.length >= 300) return void ($("formError").textContent = "The log is full (300 entries). Delete old ones first.");
+  const repair = formKind === "repair";
+  const odometer = number($("fOdo").value);
+  log.records.push({
+    id: (crypto.randomUUID ? crypto.randomUUID() : `r-${Date.now()}-${Math.floor(Math.random() * 1e9)}`),
+    part: selected, kind: formKind, title, note: $("fNote").value.trim(), done: !repair,
+    date: $("fDate").value || todayText(), odometer,
+    due_odometer: repair ? null : number($("fDueOdo").value), due_date: repair ? null : ($("fDueDate").value || null),
+  });
+  // A newer reading than the bike's odometer moves the odometer forward.
+  if (odometer != null && (log.odometer == null || odometer > log.odometer)) log.odometer = odometer;
+  closeForm(); changed();
+};
+$("odometer").onchange = () => { log.odometer = number($("odometer").value); changed(); };
+$("unit").onchange = () => { log.unit = $("unit").value === "km" ? "km" : "mi"; changed(); };
+
+// ---- 3D viewer -------------------------------------------------------------
+// An original, generic naked-bike model built from simple shapes. It isn't a
+// replica of any maker's motorcycle; its job is to show where each part is.
+let viewer = null;
+async function startViewer() {
+  const THREE = await import("/marie/three.js");
+  const canvas = $("canvas"), box = $("viewer");
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(36, 1, 0.05, 50);
+  scene.add(new THREE.HemisphereLight(0xdfe6ff, 0x1a1a22, 1.15));
+  const key = new THREE.DirectionalLight(0xffffff, 1.9); key.position.set(2.5, 4, 3); scene.add(key);
+  const rim = new THREE.DirectionalLight(0x88aaff, 0.7); rim.position.set(-3, 2, -3); scene.add(rim);
+
+  const ground = new THREE.Mesh(new THREE.CircleGeometry(1.9, 64), new THREE.MeshStandardMaterial({ color: 0x15151c, roughness: 1 }));
+  ground.rotation.x = -Math.PI / 2; scene.add(ground);
+  const ringMark = new THREE.Mesh(new THREE.RingGeometry(1.86, 1.9, 96), new THREE.MeshBasicMaterial({ color: 0x2a2a34 }));
+  ringMark.rotation.x = -Math.PI / 2; ringMark.position.y = 0.001; scene.add(ringMark);
+
+  // Materials are created per part so each part can be tinted by its status.
+  const palette = { tire: [0x16161a, 0.95, 0], metal: [0x9aa0aa, 0.35, 0.85], dark: [0x2b2d34, 0.6, 0.5], paint: [0x1f6feb, 0.35, 0.3],
+    seat: [0x101014, 0.9, 0], gold: [0xc9a227, 0.35, 0.8], glass: [0xf5f0d8, 0.2, 0.1], red: [0xb3261e, 0.4, 0.1], chain: [0x6b6f78, 0.45, 0.9] };
+  const parts = {};   // id -> { group, materials, anchor }
+  const part = (id) => parts[id] || (parts[id] = { group: Object.assign(new THREE.Group(), { name: id }), materials: [], anchor: new THREE.Vector3() });
+  const material = (id, look) => {
+    const [color, roughness, metalness] = palette[look];
+    const made = new THREE.MeshStandardMaterial({ color, roughness, metalness, emissive: 0x000000 });
+    part(id).materials.push(made); return made;
+  };
+  const add = (id, mesh) => { mesh.userData.part = id; part(id).group.add(mesh); return mesh; };
+  const V = (x, y, z) => new THREE.Vector3(x, y, z);
+  const boxMesh = (id, look, size, position, rotationZ = 0) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), material(id, look));
+    mesh.position.copy(position); mesh.rotation.z = rotationZ; return add(id, mesh);
+  };
+  // A tube from a to b.
+  const tube = (id, look, a, b, radius, radiusB = radius) => {
+    const direction = b.clone().sub(a);
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radiusB, radius, direction.length(), 20), material(id, look));
+    mesh.position.copy(a).addScaledVector(direction, 0.5);
+    mesh.quaternion.setFromUnitVectors(V(0, 1, 0), direction.normalize());
+    return add(id, mesh);
+  };
+  // A disc or wheel whose axle runs across the bike (z axis).
+  const disc = (id, look, radius, width, position) => {
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, width, 40), material(id, look));
+    mesh.rotation.x = Math.PI / 2; mesh.position.copy(position); return add(id, mesh);
+  };
+  const blob = (id, look, scale, position) => {
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 20), material(id, look));
+    mesh.scale.set(...scale); mesh.position.copy(position); return add(id, mesh);
+  };
+
+  // The bike faces +x; y is up; z is across. Axles at x = ±0.72, y = 0.31.
+  const FRONT = V(0.72, 0.31, 0), REAR = V(-0.72, 0.31, 0), HEAD = V(0.46, 0.93, 0), PIVOT = V(-0.2, 0.44, 0);
+  const wheel = (id, centre, tubeRadius) => {
+    const tire = new THREE.Mesh(new THREE.TorusGeometry(0.31 - tubeRadius, tubeRadius, 20, 56), material(id, "tire"));
+    tire.position.copy(centre); add(id, tire);
+    disc(id, "dark", 0.31 - tubeRadius * 1.75, 0.07, centre);
+    disc(id, "metal", 0.045, tubeRadius * 2 + 0.04, centre);
+    for (let spoke = 0; spoke < 5; spoke++) {
+      const angle = (spoke / 5) * Math.PI * 2;
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.03, 0.035), material(id, "dark"));
+      mesh.position.set(centre.x + Math.cos(angle) * 0.11, centre.y + Math.sin(angle) * 0.11, 0); mesh.rotation.z = angle; add(id, mesh);
+    }
+    part(id).anchor.copy(centre);
+  };
+  wheel("front_tire", FRONT, 0.068);
+  wheel("rear_tire", REAR, 0.092);
+
+  // Brakes: twin discs in front, one behind.
+  for (const side of [-1, 1]) {
+    disc("front_brake", "metal", 0.155, 0.008, V(FRONT.x, FRONT.y, side * 0.088));
+    boxMesh("front_brake", "gold", [0.075, 0.1, 0.045], V(FRONT.x - 0.125, FRONT.y + 0.075, side * 0.1), 0.5);
+  }
+  part("front_brake").anchor.set(FRONT.x - 0.06, FRONT.y + 0.04, 0.1);
+  disc("rear_brake", "metal", 0.115, 0.008, V(REAR.x, REAR.y, 0.115));
+  boxMesh("rear_brake", "gold", [0.07, 0.06, 0.04], V(REAR.x + 0.02, REAR.y - 0.115, 0.125));
+  part("rear_brake").anchor.set(REAR.x, REAR.y - 0.05, 0.125);
+
+  // Front suspension: two fork legs and the clamps that hold them.
+  for (const side of [-1, 1]) {
+    const top = V(HEAD.x - 0.03, HEAD.y + 0.06, side * 0.105), bottom = V(FRONT.x, FRONT.y, side * 0.105);
+    const middle = bottom.clone().lerp(top, 0.45);
+    tube("fork", "gold", middle, top, 0.027);
+    tube("fork", "metal", bottom, middle, 0.021);
+  }
+  boxMesh("fork", "dark", [0.07, 0.03, 0.27], V(HEAD.x - 0.025, HEAD.y + 0.045, 0), 0.4);
+  boxMesh("fork", "dark", [0.07, 0.03, 0.27], V(HEAD.x + 0.045, HEAD.y - 0.11, 0), 0.4);
+  part("fork").anchor.set(0.6, 0.62, 0.105);
+
+  // Front mudguard belongs to the bodywork.
+  const guard = new THREE.Mesh(new THREE.TorusGeometry(0.335, 0.03, 8, 24, Math.PI * 0.55), material("body", "paint"));
+  guard.position.copy(FRONT); guard.rotation.z = Math.PI * 0.28; guard.scale.z = 2.6; add("body", guard);
+
+  // Controls: handlebar, grips, levers, mirrors.
+  const BAR = V(HEAD.x - 0.07, HEAD.y + 0.14, 0);
+  tube("controls", "dark", V(BAR.x, BAR.y, -0.36), V(BAR.x, BAR.y, 0.36), 0.014);
+  for (const side of [-1, 1]) {
+    tube("controls", "seat", V(BAR.x, BAR.y, side * 0.27), V(BAR.x, BAR.y, side * 0.38), 0.02);
+    tube("controls", "metal", V(BAR.x + 0.045, BAR.y - 0.005, side * 0.24), V(BAR.x + 0.06, BAR.y - 0.005, side * 0.37), 0.007);
+    tube("controls", "dark", V(BAR.x, BAR.y, side * 0.22), V(BAR.x - 0.04, BAR.y + 0.16, side * 0.3), 0.006);
+    blob("controls", "dark", [0.012, 0.035, 0.055], V(BAR.x - 0.04, BAR.y + 0.17, side * 0.31));
+  }
+  boxMesh("controls", "dark", [0.05, 0.05, 0.09], V(BAR.x, BAR.y - 0.03, 0));
+  part("controls").anchor.set(BAR.x, BAR.y, 0.3);
+
+  // Lights: headlight, tail light, four indicators.
+  blob("lights", "glass", [0.06, 0.075, 0.095], V(HEAD.x + 0.13, HEAD.y - 0.06, 0));
+  boxMesh("lights", "dark", [0.09, 0.15, 0.2], V(HEAD.x + 0.08, HEAD.y - 0.06, 0));
+  boxMesh("lights", "red", [0.035, 0.035, 0.12], V(-0.985, 0.87, 0));
+  for (const side of [-1, 1]) {
+    blob("lights", "gold", [0.022, 0.016, 0.03], V(HEAD.x + 0.07, HEAD.y - 0.14, side * 0.17));
+    blob("lights", "gold", [0.022, 0.016, 0.03], V(-0.9, 0.8, side * 0.13));
+  }
+  part("lights").anchor.set(HEAD.x + 0.14, HEAD.y - 0.06, 0);
+
+  // Fuel and air: the tank (the airbox sits beneath it on most bikes).
+  blob("tank", "paint", [0.3, 0.135, 0.165], V(0.13, 0.9, 0));
+  blob("tank", "paint", [0.17, 0.11, 0.185], V(0.24, 0.84, 0));
+  disc("tank", "metal", 0.035, 0.012, V(0.16, 1.034, 0)).rotation.x = 0;
+  part("tank").anchor.set(0.13, 1.0, 0);
+
+  // Frame and bodywork: main frame, subframe, seat, tail.
+  for (const side of [-1, 1]) {
+    tube("body", "dark", V(HEAD.x - 0.02, HEAD.y - 0.03, side * 0.05), V(PIVOT.x + 0.02, PIVOT.y + 0.06, side * 0.15), 0.028);
+    tube("body", "dark", V(PIVOT.x + 0.02, PIVOT.y + 0.3, side * 0.13), V(-0.88, 0.83, side * 0.07), 0.016);
+    tube("body", "dark", V(PIVOT.x, PIVOT.y + 0.05, side * 0.14), V(-0.62, 0.78, side * 0.09), 0.014);
+    tube("body", "dark", V(PIVOT.x + 0.02, PIVOT.y - 0.12, side * 0.15), V(PIVOT.x + 0.02, PIVOT.y + 0.32, side * 0.14), 0.024);
+  }
+  boxMesh("body", "seat", [0.42, 0.06, 0.25], V(-0.33, 0.83, 0), 0.03);
+  boxMesh("body", "seat", [0.24, 0.05, 0.19], V(-0.68, 0.875, 0), 0.12);
+  boxMesh("body", "paint", [0.3, 0.07, 0.17], V(-0.8, 0.845, 0), 0.14);
+  tube("body", "dark", V(-0.02, 0.2, -0.17), V(0.07, 0.03, -0.3), 0.012);   // side stand
+  part("body").anchor.set(-0.33, 0.87, 0);
+
+  // Battery and electrics, under the seat.
+  boxMesh("electrics", "dark", [0.2, 0.1, 0.13], V(-0.36, 0.72, 0));
+  for (const side of [-1, 1]) disc("electrics", "gold", 0.012, 0.02, V(-0.36 + side * 0.06, 0.778, 0)).rotation.x = 0;
+  part("electrics").anchor.set(-0.36, 0.72, 0.07);
+
+  // Engine: crankcase, cylinder block and head, clutch cover.
+  boxMesh("engine", "dark", [0.4, 0.2, 0.32], V(0.07, 0.38, 0));
+  boxMesh("engine", "metal", [0.22, 0.24, 0.3], V(0.15, 0.57, 0), -0.32);
+  boxMesh("engine", "dark", [0.25, 0.07, 0.31], V(0.2, 0.7, 0), -0.32);
+  disc("engine", "metal", 0.105, 0.04, V(-0.02, 0.4, 0.17));
+  disc("engine", "metal", 0.075, 0.04, V(0.17, 0.36, -0.17));
+  part("engine").anchor.set(0.07, 0.45, 0.17);
+
+  // Cooling: the radiator ahead of the engine, and a hose.
+  boxMesh("radiator", "metal", [0.035, 0.27, 0.36], V(0.385, 0.6, 0), -0.22);
+  tube("radiator", "seat", V(0.37, 0.72, 0.15), V(0.24, 0.7, 0.16), 0.016);
+  part("radiator").anchor.set(0.4, 0.6, 0.18);
+
+  // Exhaust: header pipes, collector, silencer on the right.
+  for (const offset of [-0.105, -0.035, 0.035, 0.105]) {
+    tube("exhaust", "metal", V(0.27, 0.56, offset), V(0.31, 0.3, offset * 0.8), 0.018);
+    tube("exhaust", "metal", V(0.31, 0.3, offset * 0.8), V(0.08, 0.22, 0.03 + offset * 0.3), 0.018);
+  }
+  tube("exhaust", "dark", V(0.08, 0.22, 0.04), V(-0.22, 0.24, 0.12), 0.045);
+  tube("exhaust", "metal", V(-0.22, 0.24, 0.12), V(-0.58, 0.43, 0.2), 0.05, 0.062);
+  part("exhaust").anchor.set(-0.42, 0.36, 0.2);
+
+  // Swingarm (bodywork) and the rear shock with its spring.
+  for (const side of [-1, 1]) boxMesh("body", "metal", [0.56, 0.06, 0.03], V((PIVOT.x + REAR.x) / 2, (PIVOT.y + REAR.y) / 2, side * 0.135), Math.atan2(PIVOT.y - REAR.y, PIVOT.x - REAR.x));
+  const hugger = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.025, 8, 24, Math.PI * 0.42), material("body", "dark"));
+  hugger.position.copy(REAR); hugger.rotation.z = Math.PI * 0.18; hugger.scale.z = 3.6; add("body", hugger);
+  tube("shock", "metal", V(-0.3, 0.42, 0), V(-0.24, 0.74, 0), 0.016);
+  tube("shock", "red", V(-0.292, 0.46, 0), V(-0.25, 0.69, 0), 0.042);
+  part("shock").anchor.set(-0.27, 0.58, 0.05);
+
+  // Chain and sprockets, on the left.
+  const FRONT_SPROCKET = V(-0.1, 0.42, -0.165), REAR_SPROCKET = V(REAR.x, REAR.y, -0.13);
+  disc("chain", "chain", 0.045, 0.012, FRONT_SPROCKET);
+  disc("chain", "chain", 0.125, 0.012, REAR_SPROCKET);
+  tube("chain", "chain", V(FRONT_SPROCKET.x, FRONT_SPROCKET.y + 0.045, -0.165), V(REAR_SPROCKET.x, REAR_SPROCKET.y + 0.125, -0.13), 0.011);
+  tube("chain", "chain", V(FRONT_SPROCKET.x, FRONT_SPROCKET.y - 0.045, -0.165), V(REAR_SPROCKET.x, REAR_SPROCKET.y - 0.125, -0.13), 0.011);
+  part("chain").anchor.set(-0.42, 0.4, -0.15);
+
+  const bikeGroup = new THREE.Group();
+  for (const entry of Object.values(parts)) bikeGroup.add(entry.group);
+  scene.add(bikeGroup);
+
+  // Status markers: a small coloured ball floating by each part that needs attention.
+  const STATUS_COLOUR = { repair: 0xe8453c, due: 0xf0a63a, ok: 0x35c27a };
+  const markers = {};
+  for (const [id, entry] of Object.entries(parts)) {
+    const marker = new THREE.Mesh(new THREE.SphereGeometry(0.03, 16, 12), new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true }));
+    marker.renderOrder = 10; marker.userData.part = id; marker.visible = false;
+    const side = entry.anchor.z < -0.01 ? -1 : 1;
+    marker.position.copy(entry.anchor).add(V(0, 0.05, side * 0.14));
+    markers[id] = marker; scene.add(marker);
+  }
+
+  // Camera: orbit around a target; drag to turn, wheel or pinch to zoom.
+  const HOME = { theta: 0.85, phi: 1.2, radius: 3.6, target: V(0, 0.55, 0) };
+  const view = { theta: HOME.theta, phi: HOME.phi, radius: HOME.radius, target: HOME.target.clone() };
+  const goal = { theta: HOME.theta, phi: HOME.phi, radius: HOME.radius, target: HOME.target.clone() };
+  let autoTurn = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const clampView = () => { goal.phi = Math.min(1.52, Math.max(0.25, goal.phi)); goal.radius = Math.min(6, Math.max(1.1, goal.radius)); };
+  const pointers = new Map(); let moved = 0, pinch = 0;
+  canvas.addEventListener("pointerdown", (event) => { canvas.setPointerCapture(event.pointerId); pointers.set(event.pointerId, [event.clientX, event.clientY]); moved = 0; autoTurn = false; pinch = 0; });
+  canvas.addEventListener("pointermove", (event) => {
+    const last = pointers.get(event.pointerId);
+    if (!last) return hover(event);
+    const dx = event.clientX - last[0], dy = event.clientY - last[1];
+    pointers.set(event.pointerId, [event.clientX, event.clientY]);
+    moved += Math.abs(dx) + Math.abs(dy);
+    if (pointers.size === 1) { goal.theta -= dx * 0.008; goal.phi -= dy * 0.006; }
+    else if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()]; const distance = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      if (pinch) goal.radius *= pinch / distance; pinch = distance;
+    }
+    clampView();
+  });
+  const release = (event) => {
+    const wasTap = pointers.size === 1 && moved < 7;
+    pointers.delete(event.pointerId); pinch = 0;
+    if (wasTap && event.type === "pointerup") { const hit = pick(event); select(hit); }
+  };
+  canvas.addEventListener("pointerup", release); canvas.addEventListener("pointercancel", release);
+  canvas.addEventListener("wheel", (event) => { event.preventDefault(); autoTurn = false; goal.radius *= Math.exp(event.deltaY * 0.0012); clampView(); }, { passive: false });
+  canvas.addEventListener("keydown", (event) => {
+    const step = { ArrowLeft: [0.15, 0], ArrowRight: [-0.15, 0], ArrowUp: [0, -0.1], ArrowDown: [0, 0.1] }[event.key];
+    if (step) { event.preventDefault(); autoTurn = false; goal.theta += step[0]; goal.phi += step[1]; clampView(); }
+    if (event.key === "+" || event.key === "=") { goal.radius *= 0.9; clampView(); }
+    if (event.key === "-") { goal.radius *= 1.1; clampView(); }
+  });
+  $("resetView").onclick = () => { select(null); };
+
+  const raycaster = new THREE.Raycaster(), pointer = new THREE.Vector2();
+  function pick(event) {
+    const bounds = canvas.getBoundingClientRect();
+    pointer.set(((event.clientX - bounds.left) / bounds.width) * 2 - 1, -((event.clientY - bounds.top) / bounds.height) * 2 + 1);
+    raycaster.setFromCamera(pointer, camera);
+    const hits = raycaster.intersectObjects([bikeGroup, ...Object.values(markers).filter((marker) => marker.visible)], true);
+    return hits.length ? hits[0].object.userData.part || null : null;
+  }
+  function hover(event) {
+    if (event.pointerType !== "mouse") return;
+    const id = pick(event), label = $("hover");
+    canvas.style.cursor = id ? "pointer" : "grab";
+    label.classList.toggle("hidden", !id);
+    if (id) label.textContent = partName(id);
+  }
+  canvas.addEventListener("pointerleave", () => $("hover").classList.add("hidden"));
+
+  function resize() {
+    const width = box.clientWidth, height = box.clientHeight;
+    if (!width || !height) return;
+    renderer.setSize(width, height, false);
+    camera.aspect = width / height;
+    // Keep the whole bike in view on narrow screens.
+    camera.fov = camera.aspect < 1 ? 44 : 36;
+    camera.updateProjectionMatrix();
+  }
+  new ResizeObserver(resize).observe(box); resize();
+
+  let current = { statuses: {}, selected: null };
+  const clock = new THREE.Clock();
+  renderer.setAnimationLoop(() => {
+    const dt = Math.min(clock.getDelta(), 0.05), time = clock.elapsedTime;
+    if (autoTurn) goal.theta += dt * 0.25;
+    const ease = 1 - Math.exp(-dt * 7);
+    view.theta += (goal.theta - view.theta) * ease; view.phi += (goal.phi - view.phi) * ease;
+    view.radius += (goal.radius - view.radius) * ease; view.target.lerp(goal.target, ease);
+    camera.position.set(
+      view.target.x + view.radius * Math.sin(view.phi) * Math.sin(view.theta),
+      view.target.y + view.radius * Math.cos(view.phi),
+      view.target.z + view.radius * Math.sin(view.phi) * Math.cos(view.theta));
+    camera.lookAt(view.target);
+    const pulse = 1 + 0.25 * Math.sin(time * 4);
+    for (const [id, marker] of Object.entries(markers)) if (marker.visible) marker.scale.setScalar(current.statuses[id] === "ok" ? 1 : pulse);
+    renderer.render(scene, camera);
+  });
+
+  return {
+    // Tint each part by status; dim the others when one is selected.
+    paint(statuses, selectedId) {
+      current = { statuses, selected: selectedId };
+      for (const [id, entry] of Object.entries(parts)) {
+        const status = statuses[id], isSelected = id === selectedId, dimmed = selectedId && !isSelected;
+        const glow = status === "repair" ? 0xe8453c : status === "due" ? 0xf0a63a : 0x000000;
+        for (const made of entry.materials) {
+          made.emissive.setHex(isSelected && !glow ? 0x3a4a6a : glow);
+          made.emissiveIntensity = glow ? (isSelected ? 0.75 : 0.5) : (isSelected ? 0.55 : 0);
+          if (made.transparent !== Boolean(dimmed)) { made.transparent = Boolean(dimmed); made.needsUpdate = true; }
+          made.opacity = dimmed ? 0.28 : 1; made.depthWrite = !dimmed;
+        }
+        const marker = markers[id];
+        marker.visible = status !== "none" && (!selectedId || isSelected) && (status !== "ok" || isSelected);
+        if (marker.visible) marker.material.color.setHex(STATUS_COLOUR[status]);
+      }
+    },
+    // Turn the camera towards a part, or back to the whole bike.
+    focus(id) {
+      autoTurn = false;
+      if (!id) { goal.target.copy(HOME.target); goal.radius = HOME.radius; goal.phi = HOME.phi; return; }
+      const anchor = parts[id].anchor;
+      goal.target.copy(anchor).lerp(HOME.target, 0.25);
+      goal.radius = 2.1;
+      // Look from the side the part is on: chain from the left, exhaust from the right.
+      const side = anchor.z < -0.01 ? -1 : 1;
+      const wanted = Math.atan2(anchor.x * 0.6, side);
+      // Take the short way round from where the camera is now.
+      let delta = (wanted - goal.theta) % (Math.PI * 2);
+      if (delta > Math.PI) delta -= Math.PI * 2; if (delta < -Math.PI) delta += Math.PI * 2;
+      goal.theta += delta; goal.phi = 1.25;
+    },
+  };
+}
+
+// ---- Start -----------------------------------------------------------------
+$("bikeName").textContent = [bike.year, bike.make, bike.model].filter(Boolean).join(" ") || "Your motorcycle";
+render();
+pull();
+startViewer().then((made) => { viewer = made; render(); }).catch((error) => {
+  console.error("3D viewer unavailable", error);
+  $("fallback").classList.remove("hidden"); $("resetView").classList.add("hidden");
+});
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/marie/sw.js", { scope: "/marie/" }).catch(() => {});
+</script>
+</body>
+</html>

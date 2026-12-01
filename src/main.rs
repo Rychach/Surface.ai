@@ -3,6 +3,7 @@ mod auth;
 mod build_info;
 mod community;
 mod coyote;
+mod garage;
 mod hud;
 mod hud_transport;
 mod knowledge;
@@ -440,12 +441,22 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
         )
         .await,
     );
+    // Maintenance and repair logs from the Garage page.
+    let garage_store = Arc::new(
+        garage::GarageStore::load(
+            env::var("HUD_GARAGE_PATH")
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(|_| std::path::PathBuf::from("data/garage.json")),
+        )
+        .await,
+    );
     // Owner's manuals the rider supplied (git-ignored data, never in the code).
     let manuals_dir = env::var("HUD_MANUALS_DIR").unwrap_or_else(|_| "data/manuals".to_owned());
     let owner_manuals = Arc::new(owner_manual::OwnerManuals::load_dir(std::path::Path::new(&manuals_dir)));
     eprintln!("Owner's manuals loaded: {} {:?}", owner_manuals.len(), owner_manuals.titles());
     let voice_agent_state = voice_tools::VoiceAgentState::new(Arc::clone(&latest), Arc::clone(&hazards))
         .with_memory(Arc::clone(&rider_memory))
+        .with_garage(Arc::clone(&garage_store))
         .with_manuals(owner_manuals);
     let voice_port = env::var("HUD_VOICE_PORT")
         .ok()
@@ -598,6 +609,35 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                                 .map(|fact| serde_json::json!({"text": fact.text, "source": fact.source, "learned_at_unix": fact.learned_at_unix}))
                                 .collect::<Vec<_>>());
                             ("200 OK", "application/json", listing.to_string())
+                        }
+                    }
+                } else if request_line.starts_with("POST /api/garage/log") {
+                    // The Garage page: read the rider's maintenance log, or save it.
+                    let account = match bearer.as_deref() {
+                        Some(token) => accounts.authenticate(token).await,
+                        None => None,
+                    };
+                    match (account, vapi_agent_state.garage.as_deref()) {
+                        (None, _) => ("401 Unauthorized", "application/json", r#"{"error":"Sign in to save your garage."}"#.to_owned()),
+                        (Some(_), None) => ("503 Service Unavailable", "application/json", r#"{"error":"The garage is turned off on this server."}"#.to_owned()),
+                        (Some(account), Some(store)) if request_line.starts_with("POST /api/garage/log/save") => {
+                            let log = serde_json::from_slice::<serde_json::Value>(&body)
+                                .ok()
+                                .and_then(|payload| payload.get("log").cloned())
+                                .and_then(|log| serde_json::from_value::<garage::BikeLog>(log).ok());
+                            match log {
+                                None => ("400 Bad Request", "application/json", r#"{"error":"Send {\"log\": ...}."}"#.to_owned()),
+                                Some(log) => match store.replace(&account.email, log).await {
+                                    Ok(saved) => {
+                                        tracing::info!(records = saved.records.len(), "garage_log_saved");
+                                        ("200 OK", "application/json", serde_json::json!({"log": saved}).to_string())
+                                    }
+                                    Err(reason) => ("400 Bad Request", "application/json", serde_json::json!({"error": reason}).to_string()),
+                                },
+                            }
+                        }
+                        (Some(account), Some(store)) => {
+                            ("200 OK", "application/json", serde_json::json!({"log": store.get(&account.email).await}).to_string())
                         }
                     }
                 } else if request_line.starts_with("POST /api/voice/vapi/") {

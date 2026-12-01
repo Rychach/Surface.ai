@@ -1,0 +1,397 @@
+//! Each rider's maintenance and repair log, pinned to parts of the bike.
+//!
+//! The Garage page (`/marie/garage`) shows a 3D motorcycle; every record
+//! belongs to one part of it (front brake, chain, engine...). A record is
+//! either maintenance that was done, optionally with when it is next due, or
+//! a repair that is needed until the rider marks it fixed.
+//!
+//! The page saves the whole log at once; this module validates it and keeps
+//! it per account in one JSON file (`HUD_GARAGE_PATH`, default
+//! `data/garage.json`), written owner-only. Marie reads a short summary
+//! through `get_garage`, so "what's due on my bike?" has a real answer.
+//!
+//! No service intervals are built in: when something is next due is whatever
+//! the rider entered, never a figure invented here.
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::time::{SystemTime, UNIX_EPOCH};
+use tokio::sync::RwLock;
+
+/// The parts of the bike a record can be pinned to (the 3D model's parts).
+pub const PARTS: [&str; 15] = [
+    "front_tire", "rear_tire", "front_brake", "rear_brake", "fork", "shock", "chain", "engine", "radiator",
+    "exhaust", "electrics", "tank", "controls", "lights", "body",
+];
+const MAX_RECORDS: usize = 300;
+const MAX_TITLE_CHARS: usize = 80;
+const MAX_NOTE_CHARS: usize = 500;
+const MAX_ODOMETER: u32 = 2_000_000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    /// Service that was carried out.
+    Maintenance,
+    /// Something wrong that needs fixing.
+    Repair,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Record {
+    pub id: String,
+    pub part: String,
+    pub kind: Kind,
+    pub title: String,
+    #[serde(default)]
+    pub note: String,
+    /// Maintenance is always done; a repair is done once fixed.
+    #[serde(default)]
+    pub done: bool,
+    /// `YYYY-MM-DD`: when the work was done, or when the problem was noticed.
+    pub date: String,
+    #[serde(default)]
+    pub odometer: Option<u32>,
+    /// Maintenance only: when the rider wants to do it again.
+    #[serde(default)]
+    pub due_odometer: Option<u32>,
+    #[serde(default)]
+    pub due_date: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct BikeLog {
+    /// The bike's current odometer reading, in `unit`.
+    #[serde(default)]
+    pub odometer: Option<u32>,
+    /// `mi` or `km`.
+    #[serde(default = "default_unit")]
+    pub unit: String,
+    #[serde(default)]
+    pub records: Vec<Record>,
+    #[serde(default)]
+    pub updated_at_unix: i64,
+}
+
+fn default_unit() -> String {
+    "mi".to_owned()
+}
+
+fn is_date(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    bytes.len() == 10
+        && bytes.iter().enumerate().all(|(index, byte)| if index == 4 || index == 7 { *byte == b'-' } else { byte.is_ascii_digit() })
+}
+
+fn clean(text: &str, max_chars: usize) -> String {
+    text.chars().filter(|character| !character.is_control()).take(max_chars).collect::<String>().trim().to_owned()
+}
+
+/// Today's date as `YYYY-MM-DD` (UTC), from the system clock.
+pub fn today() -> String {
+    let seconds = SystemTime::now().duration_since(UNIX_EPOCH).map(|elapsed| elapsed.as_secs() as i64).unwrap_or(0);
+    date_from_days(seconds.div_euclid(86_400))
+}
+
+/// Civil date for a count of days since 1970-01-01.
+fn date_from_days(days: i64) -> String {
+    let shifted = days + 719_468;
+    let era = shifted.div_euclid(146_097);
+    let day_of_era = shifted.rem_euclid(146_097);
+    let year_of_era = (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_index = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_index + 2) / 5 + 1;
+    let month = if month_index < 10 { month_index + 3 } else { month_index - 9 };
+    let year = year_of_era + era * 400 + i64::from(month <= 2);
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
+impl BikeLog {
+    /// A log with its unit filled in, for tests that build one by hand.
+    #[cfg(test)]
+    pub fn validated_for_test(mut self) -> Self {
+        self.unit = default_unit();
+        self
+    }
+
+    /// Checks a log sent by the page and returns a cleaned copy, or why it
+    /// was refused.
+    pub fn validated(mut self) -> Result<Self, String> {
+        if self.unit != "mi" && self.unit != "km" {
+            return Err("unit must be mi or km".to_owned());
+        }
+        if self.records.len() > MAX_RECORDS {
+            return Err(format!("at most {MAX_RECORDS} records"));
+        }
+        if self.odometer.is_some_and(|value| value > MAX_ODOMETER) {
+            return Err("odometer is out of range".to_owned());
+        }
+        let mut seen = std::collections::HashSet::new();
+        for record in &mut self.records {
+            if record.id.is_empty() || record.id.len() > 40 || !record.id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+                return Err("record id is invalid".to_owned());
+            }
+            if !seen.insert(record.id.clone()) {
+                return Err("record ids must be unique".to_owned());
+            }
+            if !PARTS.contains(&record.part.as_str()) {
+                return Err(format!("unknown part '{}'", clean(&record.part, 30)));
+            }
+            record.title = clean(&record.title, MAX_TITLE_CHARS);
+            record.note = clean(&record.note, MAX_NOTE_CHARS);
+            if record.title.is_empty() {
+                return Err("every record needs a title".to_owned());
+            }
+            if !is_date(&record.date) || record.due_date.as_deref().is_some_and(|date| !is_date(date)) {
+                return Err("dates must be YYYY-MM-DD".to_owned());
+            }
+            if [record.odometer, record.due_odometer].iter().flatten().any(|value| *value > MAX_ODOMETER) {
+                return Err("odometer is out of range".to_owned());
+            }
+            if record.kind == Kind::Maintenance {
+                record.done = true;
+            } else {
+                record.due_odometer = None;
+                record.due_date = None;
+            }
+        }
+        Ok(self)
+    }
+
+    /// Repairs that still need doing.
+    fn open_repairs(&self) -> Vec<&Record> {
+        self.records.iter().filter(|record| record.kind == Kind::Repair && !record.done).collect()
+    }
+
+    /// Maintenance whose "next due" has arrived. Only the most recent record
+    /// for the same job on the same part counts, so logging the job again
+    /// clears the reminder.
+    fn due(&self, today: &str) -> Vec<&Record> {
+        let mut latest: HashMap<(String, String), &Record> = HashMap::new();
+        for record in self.records.iter().filter(|record| record.kind == Kind::Maintenance) {
+            let key = (record.part.clone(), record.title.to_lowercase());
+            let newer = latest.get(&key).is_none_or(|current| {
+                (record.date.as_str(), record.odometer) >= (current.date.as_str(), current.odometer)
+            });
+            if newer {
+                latest.insert(key, record);
+            }
+        }
+        let mut due: Vec<&Record> = latest
+            .into_values()
+            .filter(|record| {
+                let by_distance = matches!((record.due_odometer, self.odometer), (Some(due), Some(now)) if now >= due);
+                let by_date = record.due_date.as_deref().is_some_and(|date| date <= today);
+                by_distance || by_date
+            })
+            .collect();
+        due.sort_by(|a, b| a.date.cmp(&b.date).then(a.id.cmp(&b.id)));
+        due
+    }
+
+    /// What Marie is told: open repairs, what is due, and the latest work.
+    pub fn summary(&self, today: &str) -> Value {
+        let brief = |record: &Record| {
+            json!({
+                "part": record.part.replace('_', " "),
+                "what": record.title,
+                "note": record.note,
+                "date": record.date,
+                "odometer": record.odometer,
+                "due_odometer": record.due_odometer,
+                "due_date": record.due_date,
+            })
+        };
+        let mut recent: Vec<&Record> = self.records.iter().filter(|record| record.done).collect();
+        recent.sort_by(|a, b| b.date.cmp(&a.date));
+        json!({
+            "odometer": self.odometer,
+            "unit": if self.unit == "km" { "kilometres" } else { "miles" },
+            "repairs_needed": self.open_repairs().into_iter().map(brief).collect::<Vec<_>>(),
+            "maintenance_due": self.due(today).into_iter().map(brief).collect::<Vec<_>>(),
+            "recent_work": recent.into_iter().take(5).map(brief).collect::<Vec<_>>(),
+            "note": "Entered by the rider on the Garage page. Due dates and distances are the rider's own, not the manufacturer's schedule.",
+        })
+    }
+}
+
+pub struct GarageStore {
+    path: Option<PathBuf>,
+    riders: RwLock<HashMap<String, BikeLog>>,
+}
+
+impl GarageStore {
+    /// Loads the store; a missing or unreadable file starts empty.
+    pub async fn load(path: PathBuf) -> Self {
+        let riders = match tokio::fs::read(&path).await {
+            Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|error| {
+                eprintln!("Garage file {} could not be read ({error}); starting empty.", path.display());
+                HashMap::new()
+            }),
+            Err(_) => HashMap::new(),
+        };
+        Self { path: Some(path), riders: RwLock::new(riders) }
+    }
+
+    /// A store that is never written to disk (tests).
+    #[cfg(test)]
+    pub fn in_memory() -> Self {
+        Self { path: None, riders: RwLock::new(HashMap::new()) }
+    }
+
+    pub async fn get(&self, email: &str) -> BikeLog {
+        self.riders.read().await.get(&email.to_lowercase()).cloned().unwrap_or_default()
+    }
+
+    /// Replaces the rider's log with a validated one and returns what was stored.
+    pub async fn replace(&self, email: &str, log: BikeLog) -> Result<BikeLog, String> {
+        let mut log = log.validated()?;
+        log.updated_at_unix = SystemTime::now().duration_since(UNIX_EPOCH).map(|elapsed| elapsed.as_secs() as i64).unwrap_or(0);
+        self.riders.write().await.insert(email.to_lowercase(), log.clone());
+        self.save().await;
+        Ok(log)
+    }
+
+    /// The summary for Marie, or `None` when the rider has logged nothing.
+    pub async fn summary(&self, email: &str) -> Option<Value> {
+        let log = self.get(email).await;
+        (log.odometer.is_some() || !log.records.is_empty()).then(|| log.summary(&today()))
+    }
+
+    async fn save(&self) {
+        let Some(path) = &self.path else { return };
+        let Ok(snapshot) = serde_json::to_vec_pretty(&*self.riders.read().await) else { return };
+        if let Some(parent) = path.parent() {
+            let _ = tokio::fs::create_dir_all(parent).await;
+        }
+        // Write a temporary file and rename it, so a crash never leaves half a file.
+        let temporary = path.with_extension("json.tmp");
+        if tokio::fs::write(&temporary, &snapshot).await.is_ok() {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = tokio::fs::set_permissions(&temporary, std::fs::Permissions::from_mode(0o600)).await;
+            }
+            let _ = tokio::fs::rename(&temporary, path).await;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn record(id: &str, part: &str, kind: Kind, title: &str) -> Record {
+        Record {
+            id: id.to_owned(),
+            part: part.to_owned(),
+            kind,
+            title: title.to_owned(),
+            note: String::new(),
+            done: false,
+            date: "2026-10-01".to_owned(),
+            odometer: Some(4_000),
+            due_odometer: None,
+            due_date: None,
+        }
+    }
+
+    fn log(records: Vec<Record>) -> BikeLog {
+        BikeLog { odometer: Some(5_000), unit: "mi".to_owned(), records, updated_at_unix: 0 }
+    }
+
+    #[test]
+    fn dates_come_out_right() {
+        assert_eq!(date_from_days(0), "1970-01-01");
+        assert_eq!(date_from_days(19_782), "2024-02-29");
+        assert_eq!(date_from_days(20_788), "2026-12-01");
+        assert!(is_date(&today()));
+    }
+
+    #[test]
+    fn refuses_unknown_parts_bad_dates_and_duplicate_ids() {
+        assert!(log(vec![record("a", "flux_capacitor", Kind::Repair, "Leak")]).validated().is_err());
+        let mut bad_date = record("a", "chain", Kind::Maintenance, "Lubed");
+        bad_date.date = "yesterday".to_owned();
+        assert!(log(vec![bad_date]).validated().is_err());
+        let twice = vec![record("a", "chain", Kind::Repair, "Tight spot"), record("a", "engine", Kind::Repair, "Oil weep")];
+        assert!(log(twice).validated().is_err());
+        assert!(log(vec![record("a b", "chain", Kind::Repair, "Tight spot")]).validated().is_err());
+        assert!(log(vec![record("a", "chain", Kind::Repair, "   ")]).validated().is_err());
+        let mut wrong_unit = log(vec![]);
+        wrong_unit.unit = "furlongs".to_owned();
+        assert!(wrong_unit.validated().is_err());
+    }
+
+    #[test]
+    fn cleans_text_and_settles_done_and_due_by_kind() {
+        let mut service = record("m1", "engine", Kind::Maintenance, "  Oil and filter\u{7} ");
+        service.due_odometer = Some(8_000);
+        let mut repair = record("r1", "fork", Kind::Repair, "Seal weeping");
+        repair.due_date = Some("2027-01-01".to_owned());
+        let cleaned = log(vec![service, repair]).validated().unwrap();
+        assert_eq!(cleaned.records[0].title, "Oil and filter");
+        assert!(cleaned.records[0].done, "maintenance is always done");
+        assert_eq!(cleaned.records[0].due_odometer, Some(8_000));
+        assert!(!cleaned.records[1].done);
+        assert_eq!(cleaned.records[1].due_date, None, "repairs carry no next-due");
+    }
+
+    #[test]
+    fn due_uses_distance_or_date_and_only_the_latest_record_of_a_job() {
+        let mut old_oil = record("m1", "engine", Kind::Maintenance, "Oil change");
+        old_oil.due_odometer = Some(4_500);
+        let mut new_oil = record("m2", "engine", Kind::Maintenance, "oil change");
+        new_oil.date = "2026-11-20".to_owned();
+        new_oil.odometer = Some(4_900);
+        new_oil.due_odometer = Some(8_900);
+        let mut chain = record("m3", "chain", Kind::Maintenance, "Clean and lube");
+        chain.due_date = Some("2026-11-30".to_owned());
+        let mut brake_fluid = record("m4", "front_brake", Kind::Maintenance, "Brake fluid");
+        brake_fluid.due_date = Some("2028-01-01".to_owned());
+        let bike = log(vec![old_oil, new_oil, chain, brake_fluid]).validated().unwrap();
+        let due: Vec<&str> = bike.due("2026-12-01").iter().map(|record| record.id.as_str()).collect();
+        assert_eq!(due, ["m3"], "the newer oil change clears the old reminder; brake fluid isn't due yet");
+    }
+
+    #[test]
+    fn summary_lists_open_repairs_due_work_and_recent_work() {
+        let mut fixed = record("r2", "lights", Kind::Repair, "Blown indicator bulb");
+        fixed.done = true;
+        let mut chain = record("m1", "chain", Kind::Maintenance, "Clean and lube");
+        chain.due_odometer = Some(4_600);
+        let bike = log(vec![record("r1", "front_brake", Kind::Repair, "Pads nearly worn"), fixed, chain]).validated().unwrap();
+        let summary = bike.summary("2026-12-01");
+        assert_eq!(summary["repairs_needed"].as_array().unwrap().len(), 1);
+        assert_eq!(summary["repairs_needed"][0]["part"], "front brake");
+        assert_eq!(summary["maintenance_due"][0]["what"], "Clean and lube");
+        assert_eq!(summary["recent_work"].as_array().unwrap().len(), 2);
+        assert_eq!(summary["unit"], "miles");
+    }
+
+    #[tokio::test]
+    async fn each_rider_has_their_own_log() {
+        let store = GarageStore::in_memory();
+        assert!(store.summary("a@example.com").await.is_none());
+        let saved = store.replace("A@example.com", log(vec![record("r1", "chain", Kind::Repair, "Tight spot")])).await.unwrap();
+        assert!(saved.updated_at_unix > 0);
+        assert_eq!(store.get("a@example.com").await.records.len(), 1);
+        assert!(store.get("b@example.com").await.records.is_empty());
+        assert!(store.replace("b@example.com", log(vec![record("x", "nope", Kind::Repair, "x")])).await.is_err());
+        assert!(store.summary("a@example.com").await.is_some());
+    }
+
+    #[tokio::test]
+    async fn survives_a_restart() {
+        let dir = std::env::temp_dir().join(format!("surface-garage-test-{}", std::process::id()));
+        let path = dir.join("garage.json");
+        let store = GarageStore::load(path.clone()).await;
+        store.replace("a@example.com", log(vec![record("r1", "chain", Kind::Repair, "Tight spot")])).await.unwrap();
+        let reloaded = GarageStore::load(path).await;
+        assert_eq!(reloaded.get("a@example.com").await.records[0].title, "Tight spot");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}

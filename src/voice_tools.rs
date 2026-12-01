@@ -44,15 +44,22 @@ pub struct VoiceAgentState {
     pub memory: Option<Arc<RiderMemory>>,
     /// Owner's manuals the rider supplied, matched to their garage bike.
     pub manuals: Option<Arc<crate::owner_manual::OwnerManuals>>,
+    /// Each rider's maintenance and repair log from the Garage page.
+    pub garage: Option<Arc<crate::garage::GarageStore>>,
 }
 
 impl VoiceAgentState {
     pub fn new(latest_frame: Arc<RwLock<Option<Value>>>, hazards: Arc<RwLock<HazardMap>>) -> Self {
-        Self { latest_frame, hazards, alerts_muted: Arc::new(AtomicBool::new(false)), memory: None, manuals: None }
+        Self { latest_frame, hazards, alerts_muted: Arc::new(AtomicBool::new(false)), memory: None, manuals: None, garage: None }
     }
 
     pub fn with_memory(mut self, memory: Arc<RiderMemory>) -> Self {
         self.memory = Some(memory);
+        self
+    }
+
+    pub fn with_garage(mut self, garage: Arc<crate::garage::GarageStore>) -> Self {
+        self.garage = Some(garage);
         self
     }
 
@@ -129,7 +136,7 @@ pub fn function_declarations() -> Value {
             },
             {
                 "name": "get_garage",
-                "description": "List the motorcycles saved in the rider's garage. Call this for questions about their bikes.",
+                "description": "List the motorcycles saved in the rider's garage, with their maintenance and repair log: repairs still needed, maintenance that is due, recent work and the odometer. Call this for questions about their bikes, what needs fixing, what is due, or when something was last done.",
                 "parameters": {"type": "OBJECT", "properties": {}}
             },
             {
@@ -457,7 +464,7 @@ async fn dispatch_tool(state: &VoiceAgentState, session: &SessionContext, name: 
         },
         "get_ride_status" => get_ride_status(state).await,
         "get_profile" => get_profile(session).await,
-        "get_garage" => get_garage(session).await,
+        "get_garage" => get_garage(state, session).await,
         "get_my_location" => get_my_location(state, session).await,
         "get_current_route" => get_current_route(session).await,
         "start_navigation" => start_navigation(session, args).await,
@@ -823,14 +830,25 @@ async fn save_place(session: &SessionContext, args: &Value) -> Value {
     json!({"status": "requested", "saved": name, "address": address})
 }
 
-async fn get_garage(session: &SessionContext) -> Value {
+async fn get_garage(state: &VoiceAgentState, session: &SessionContext) -> Value {
+    // The maintenance and repair log lives on the server, so it is available
+    // even before the phone has shared its garage.
+    let maintenance = match (&state.garage, &session.account) {
+        (Some(store), Some(account)) => store.summary(&account.email).await,
+        _ => None,
+    };
     let context = session.device_context.read().await;
-    match context.get("garage") {
+    let mut result = match context.get("garage") {
         Some(garage) if !garage.is_null() => {
             json!({"status": "ok", "garage": garage, "helmets": context.get("helmets").cloned().unwrap_or(Value::Null)})
         }
+        _ if maintenance.is_some() => json!({"status": "ok"}),
         _ => json!({"status": "no_data", "message": "The phone hasn't shared the garage yet."}),
+    };
+    if let Some(maintenance) = maintenance {
+        result["maintenance"] = maintenance;
     }
+    result
 }
 
 async fn get_profile(session: &SessionContext) -> Value {
@@ -1044,6 +1062,24 @@ mod tests {
         let result = dispatch(&empty_state(), &ctx, "get_profile", &json!({})).await;
         assert_eq!(result["account"]["email"], "rider@example.com");
         assert_eq!(result["rider_profile"]["emergency_name"], "Sam");
+    }
+
+    #[tokio::test]
+    async fn get_garage_includes_the_riders_own_maintenance_log() {
+        let store = Arc::new(crate::garage::GarageStore::in_memory());
+        let log: crate::garage::BikeLog = serde_json::from_value(json!({"odometer": 5200, "unit": "mi", "records": [
+            {"id": "r1", "part": "front_brake", "kind": "repair", "title": "Pads nearly worn", "date": "2026-12-01"}
+        ]})).unwrap();
+        store.replace("rider@example.com", log).await.unwrap();
+        store.replace("other@example.com", crate::garage::BikeLog { odometer: Some(9), ..Default::default() }.validated_for_test()).await.unwrap();
+        let state = empty_state().with_garage(store);
+        let (ctx, _rx) = session();
+        let result = dispatch(&state, &ctx, "get_garage", &json!({})).await;
+        assert_eq!(result["status"], "ok", "the log is on the server, so the phone needn't have shared anything");
+        assert_eq!(result["maintenance"]["repairs_needed"][0]["what"], "Pads nearly worn");
+        assert_eq!(result["maintenance"]["odometer"], 5200);
+        let (stranger, _rx) = SessionContext::new(None);
+        assert!(dispatch(&state, &stranger, "get_garage", &json!({})).await.get("maintenance").is_none());
     }
 
     #[tokio::test]
