@@ -68,7 +68,7 @@ fn page_policy(page: &str, voice: bool) -> String {
             "Content-Security-Policy-Report-Only",
             " https://c.daily.co 'wasm-unsafe-eval'",
             " https://api.vapi.ai https://*.vapi.ai wss://*.vapi.ai https://*.daily.co wss://*.daily.co https://*.wss.daily.co wss://*.wss.daily.co",
-            " media-src 'self' blob:; worker-src 'self' blob:; frame-src https://*.daily.co;",
+            " media-src 'self' blob:; worker-src 'self' blob:; frame-src https://*.daily.co; report-uri /api/csp-report;",
         )
     } else {
         ("Content-Security-Policy", "", "", " worker-src 'self';")

@@ -129,12 +129,12 @@
 
   <div class="panel">
     <div class="tabs" role="tablist" aria-label="Garage sections">
-      <button type="button" role="tab" id="tabMaint" aria-selected="true">Maintenance</button>
-      <button type="button" role="tab" id="tabPaddock" aria-selected="false">Paddock</button>
-      <button type="button" role="tab" id="tabGear" aria-selected="false">Gear</button>
+      <button type="button" role="tab" id="tabMaint" aria-controls="viewMaint" aria-selected="true">Maintenance</button>
+      <button type="button" role="tab" id="tabPaddock" aria-controls="viewPaddock" aria-selected="false">Paddock</button>
+      <button type="button" role="tab" id="tabGear" aria-controls="viewGear" aria-selected="false">Gear</button>
     </div>
 
-    <div class="view" id="viewMaint">
+    <div class="view" id="viewMaint" role="tabpanel" aria-labelledby="tabMaint">
     <div class="card hidden" id="noBike">
       <h2>Add your motorcycle</h2>
       <p class="sub">Put a bike in your paddock to start its maintenance and repair log.</p>
@@ -193,7 +193,7 @@
     </div>
 
     <!-- Paddock: the rider's motorcycles -->
-    <div class="view hidden" id="viewPaddock">
+    <div class="view hidden" id="viewPaddock" role="tabpanel" aria-labelledby="tabPaddock">
       <div class="card">
         <h2>Paddock</h2>
         <p class="sub">Your motorcycles. The active one is the bike Marie answers for, and its log is the one shown.</p>
@@ -230,7 +230,7 @@
     </div>
 
     <!-- Gear -->
-    <div class="view hidden" id="viewGear">
+    <div class="view hidden" id="viewGear" role="tabpanel" aria-labelledby="tabGear">
       <div class="card">
         <h2>Gear</h2>
         <p class="sub">What you ride in. Filter by kind.</p>
@@ -342,6 +342,9 @@ function useActiveBike() {
 // Before the paddock existed there was one bike (set on the Marie page) and
 // one log saved on this device. Carry both over, once.
 function adoptEarlierBike() {
+  // Once only. Otherwise removing your last bike would bring the old one back.
+  if (store.get("marie.paddock.migrated", false)) return false;
+  store.set("marie.paddock.migrated", true);
   if (paddock.bikes.length) return false;
   const earlier = store.get("marie.bike", null), earlierLog = store.get("marie.garage", null);
   if (!earlier?.make && !earlierLog) return false;
@@ -398,6 +401,8 @@ function remember() {
   // The Marie page shows and talks about the active bike.
   const bike = activeBike();
   if (bike && bike.make) store.set("marie.bike", { make: bike.make, model: [bike.model, bike.trim].filter(Boolean).join(" "), year: bike.year ? String(bike.year) : "" });
+  // No bike left: the Marie page must stop showing the one that was removed.
+  else if (!bike) { try { localStorage.removeItem("marie.bike"); } catch {} }
 }
 function changed() {
   paddock.updated_at_unix = Math.floor(Date.now() / 1000);
@@ -426,8 +431,11 @@ async function pull() {
   }
   try {
     const remote = normalisePaddock((await post("/api/garage", {})).paddock);
-    const localHasData = paddock.bikes.length || paddock.gear.length;
-    if (remote.updated_at_unix >= paddock.updated_at_unix || !localHasData) {
+    // "Never loaded on this device" is different from "saved empty": a rider
+    // who removed everything here, more recently than the server's copy,
+    // keeps that removal.
+    const neverSaved = store.get("marie.paddock", null) === null;
+    if (neverSaved || remote.updated_at_unix >= paddock.updated_at_unix) {
       paddock = remote;
       if (adoptEarlierBike()) return changed();
       remember(); render();
@@ -611,15 +619,17 @@ function renderPaddock() {
     item.append(el("div", "meta", meta.join(" · ")));
     const buttons = el("div", "btns");
     const add = (text, action) => { const button = el("button", "", text); button.type = "button"; button.onclick = action; buttons.append(button); };
-    if (!isActive) add("Make active", () => { paddock.active_bike = bike.id; selected = null; changed(); });
-    add("Open log", () => { paddock.active_bike = bike.id; selected = null; tab = "maint"; changed(); });
+    // An open maintenance form belongs to the bike it was opened for: close
+    // it whenever the active bike changes, so an entry can't land on another.
+    if (!isActive) add("Make active", () => { paddock.active_bike = bike.id; selected = null; closeForm(); changed(); });
+    add("Open log", () => { paddock.active_bike = bike.id; selected = null; closeForm(); tab = "maint"; changed(); });
     add("Edit", () => openBikeForm(bike));
     add("Remove", () => {
       const entries = bike.log.records.length;
       if (!confirm(`Remove ${bikeName(bike)} from your paddock?${entries ? ` Its ${entries} log entr${entries === 1 ? "y" : "ies"} will be deleted too.` : ""}`)) return;
       paddock.bikes = paddock.bikes.filter((other) => other !== bike);
       if (paddock.active_bike === bike.id) paddock.active_bike = paddock.bikes[0]?.id || null;
-      selected = null; changed();
+      selected = null; closeForm(); changed();
     });
     item.append(buttons); list.append(item);
   }

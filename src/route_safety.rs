@@ -80,12 +80,14 @@ impl HazardMap {
         // Old reports go first, and the list has a ceiling, so reports can't
         // grow the server's memory without limit.
         self.prune(report.reported_at_unix);
-        if self.reports.len() >= MAX_REPORTS {
-            let extra = self.reports.len() + 1 - MAX_REPORTS;
+        self.reports.push(report);
+        // The new report competes with the rest: if it is the oldest (a late
+        // delivery), it is the one dropped, not a newer warning.
+        if self.reports.len() > MAX_REPORTS {
+            let extra = self.reports.len() - MAX_REPORTS;
             self.reports.sort_by_key(|existing| existing.reported_at_unix);
             self.reports.drain(..extra);
         }
-        self.reports.push(report);
     }
 
     /// Drop hazards older than the retention window.
@@ -257,6 +259,24 @@ mod tests {
             reported_at_unix: at,
             source: "test".into(),
         }
+    }
+
+    #[test]
+    fn the_report_list_has_a_ceiling_and_drops_the_oldest_even_when_it_arrives_last() {
+        let mut map = HazardMap::new();
+        // Fill to the ceiling with distinct places, all at time 1,000.
+        for n in 0..MAX_REPORTS {
+            map.report(report(10.0 + n as f64 * 0.01, 20.0, SurfaceMaterial::Oil, 0.9, 1_000));
+        }
+        assert_eq!(map.len(), MAX_REPORTS);
+        // A late delivery of an older report must not push out a newer one.
+        map.report(report(-40.0, 20.0, SurfaceMaterial::Mud, 0.9, 900));
+        assert_eq!(map.len(), MAX_REPORTS);
+        assert!(map.nearby_conditions(-40.0, 20.0, 1.0, 1_000).is_empty(), "the older report was the one dropped");
+        // A newer report does take a place.
+        map.report(report(-41.0, 20.0, SurfaceMaterial::Mud, 0.9, 1_001));
+        assert_eq!(map.len(), MAX_REPORTS);
+        assert_eq!(map.nearby_conditions(-41.0, 20.0, 1.0, 1_001).len(), 1);
     }
 
     #[test]

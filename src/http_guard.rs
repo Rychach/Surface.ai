@@ -22,6 +22,11 @@ pub const MAX_VAPI_BODY_BYTES: usize = 2 * 1024 * 1024;
 pub const READ_TIMEOUT: Duration = Duration::from_secs(15);
 /// Requests handled at once; more wait at the door.
 pub const MAX_CONNECTIONS: usize = 256;
+/// Memory all request bodies being read may hold together. The per-request
+/// limits alone would let 256 connections reserve 512 MB between them.
+pub const BODY_BUDGET_BYTES: usize = 64 * 1024 * 1024;
+/// The budget is counted in pages so it fits a semaphore's permit count.
+const BUDGET_PAGE: usize = 4 * 1024;
 
 /// Sent on every response.
 ///
@@ -37,12 +42,59 @@ Referrer-Policy: strict-origin-when-cross-origin\r\n\
 Permissions-Policy: geolocation=(self), microphone=(self), camera=(), payment=(), usb=()\r\n\
 Cross-Origin-Opener-Policy: same-origin\r\n";
 
+#[cfg(test)]
 #[derive(Debug)]
 pub struct Request {
     pub request_line: String,
     /// Raw header lines, `\r\n` separated.
     pub headers: String,
     pub body: Vec<u8>,
+}
+
+/// A request's first line and headers, read before its body so the caller
+/// can refuse it (wrong secret, too many requests) without holding the body.
+#[derive(Debug)]
+pub struct Head {
+    pub request_line: String,
+    pub headers: String,
+    /// The declared body length, already checked against the route's limit.
+    pub body_length: usize,
+}
+
+/// Shared allowance for body memory across all requests in flight.
+pub struct BodyBudget {
+    pages: std::sync::Arc<tokio::sync::Semaphore>,
+}
+
+impl Default for BodyBudget {
+    fn default() -> Self {
+        Self::new(BODY_BUDGET_BYTES)
+    }
+}
+
+impl BodyBudget {
+    pub fn new(bytes: usize) -> Self {
+        Self { pages: std::sync::Arc::new(tokio::sync::Semaphore::new(bytes.div_ceil(BUDGET_PAGE))) }
+    }
+
+    /// Reserves room for a body of `length` bytes, waiting for other
+    /// requests to finish if the budget is spent. The room is given back
+    /// when the returned guard is dropped.
+    async fn reserve(&self, length: usize) -> Option<tokio::sync::OwnedSemaphorePermit> {
+        let pages = length.div_ceil(BUDGET_PAGE).max(1) as u32;
+        std::sync::Arc::clone(&self.pages).acquire_many_owned(pages).await.ok()
+    }
+
+    #[cfg(test)]
+    fn free_bytes(&self) -> usize {
+        self.pages.available_permits() * BUDGET_PAGE
+    }
+}
+
+/// A request body together with its share of the body budget.
+pub struct Body {
+    pub bytes: Vec<u8>,
+    _reserved: Option<tokio::sync::OwnedSemaphorePermit>,
 }
 
 /// Why a request was not read. Each maps to a status line, or to silence
@@ -54,6 +106,8 @@ pub enum Reject {
     BadLength,
     TimedOut,
     Closed,
+    /// The server is holding as many request bodies as it allows.
+    Busy,
 }
 
 impl Reject {
@@ -64,6 +118,7 @@ impl Reject {
             Reject::BodyTooLarge => Some(("413 Payload Too Large", "request body is too large")),
             Reject::BadLength => Some(("400 Bad Request", "invalid Content-Length")),
             Reject::TimedOut => Some(("408 Request Timeout", "request took too long")),
+            Reject::Busy => Some(("503 Service Unavailable", "the server is busy; try again in a moment")),
             Reject::Closed => None,
         }
     }
@@ -96,7 +151,7 @@ async fn read_head_line<R: AsyncBufRead + Unpin>(reader: &mut R, budget: &mut us
     String::from_utf8(line).map_err(|_| Reject::Closed)
 }
 
-async fn read_request_unbounded_time<R: AsyncBufRead + Unpin>(reader: &mut R) -> Result<Request, Reject> {
+async fn read_head_unbounded_time<R: AsyncBufRead + Unpin>(reader: &mut R) -> Result<Head, Reject> {
     let mut budget = MAX_HEAD_BYTES;
     let request_line = read_head_line(reader, &mut budget).await?;
     let mut headers = String::new();
@@ -115,18 +170,71 @@ async fn read_request_unbounded_time<R: AsyncBufRead + Unpin>(reader: &mut R) ->
     if length > body_limit(&request_line) {
         return Err(Reject::BodyTooLarge);
     }
-    let mut body = vec![0; length];
-    reader.read_exact(&mut body).await.map_err(|_| Reject::Closed)?;
-    Ok(Request { request_line, headers, body })
+    Ok(Head { request_line, headers, body_length: length })
 }
 
-/// Reads a whole request within the size limits and `READ_TIMEOUT`.
+/// Reads the request line and headers within the size limit and `READ_TIMEOUT`.
+/// Nothing is allocated for the body yet.
+pub async fn read_head<R: AsyncBufRead + Unpin>(reader: &mut R) -> Result<Head, Reject> {
+    read_head_within(reader, READ_TIMEOUT).await
+}
+
+async fn read_head_within<R: AsyncBufRead + Unpin>(reader: &mut R, limit: Duration) -> Result<Head, Reject> {
+    tokio::time::timeout(limit, read_head_unbounded_time(reader)).await.unwrap_or(Err(Reject::TimedOut))
+}
+
+/// Reads the body announced by `head`, within `READ_TIMEOUT`, after
+/// reserving its size from the shared budget. Waiting for budget counts
+/// towards the time limit, so a flood ends in `Busy` rather than a pile-up.
+pub async fn read_body<R: AsyncBufRead + Unpin>(reader: &mut R, head: &Head, budget: &BodyBudget) -> Result<Body, Reject> {
+    read_body_within(reader, head, budget, READ_TIMEOUT).await
+}
+
+async fn read_body_within<R: AsyncBufRead + Unpin>(reader: &mut R, head: &Head, budget: &BodyBudget, limit: Duration) -> Result<Body, Reject> {
+    if head.body_length == 0 {
+        return Ok(Body { bytes: Vec::new(), _reserved: None });
+    }
+    let reserved = match tokio::time::timeout(limit, budget.reserve(head.body_length)).await {
+        Ok(Some(reserved)) => reserved,
+        _ => return Err(Reject::Busy),
+    };
+    let mut bytes = vec![0; head.body_length];
+    match tokio::time::timeout(limit, reader.read_exact(&mut bytes)).await {
+        Ok(Ok(_)) => Ok(Body { bytes, _reserved: Some(reserved) }),
+        Ok(Err(_)) => Err(Reject::Closed),
+        Err(_) => Err(Reject::TimedOut),
+    }
+}
+
+/// Head and body in one step, for tests and callers with nothing to check in between.
+#[cfg(test)]
 pub async fn read_request<R: AsyncBufRead + Unpin>(reader: &mut R) -> Result<Request, Reject> {
     read_request_within(reader, READ_TIMEOUT).await
 }
 
+#[cfg(test)]
 async fn read_request_within<R: AsyncBufRead + Unpin>(reader: &mut R, limit: Duration) -> Result<Request, Reject> {
-    tokio::time::timeout(limit, read_request_unbounded_time(reader)).await.unwrap_or(Err(Reject::TimedOut))
+    let head = read_head_within(reader, limit).await?;
+    let body = read_body_within(reader, &head, &BodyBudget::default(), limit).await?;
+    Ok(Request { request_line: head.request_line, headers: head.headers, body: body.bytes })
+}
+
+/// What is worth logging from a browser's policy-violation report: which
+/// rule was broken and the origin (scheme and host) of what was blocked.
+/// Paths and query strings are dropped, since they can carry personal data.
+pub fn policy_violation(body: &[u8]) -> Option<(String, String)> {
+    let report: serde_json::Value = serde_json::from_slice(body).ok()?;
+    // Browsers send {"csp-report": {...}} or a list of {"type":"csp-violation","body":{...}}.
+    let details = report.get("csp-report").or_else(|| report.get(0).and_then(|first| first.get("body"))).or_else(|| report.get("body"))?;
+    let field = |names: [&str; 2]| names.iter().find_map(|name| details.get(name).and_then(|value| value.as_str())).unwrap_or("");
+    let directive: String = field(["effective-directive", "effectiveDirective"]).chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').take(40).collect();
+    let blocked = field(["blocked-uri", "blockedURL"]);
+    let origin = match url::Url::parse(blocked) {
+        Ok(parsed) if parsed.host_str().is_some() => format!("{}://{}", parsed.scheme(), parsed.host_str().unwrap_or("")),
+        // Keywords such as "inline", "eval", "data", "blob".
+        _ => blocked.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').take(20).collect(),
+    };
+    (!directive.is_empty()).then_some((directive, origin))
 }
 
 /// The caller's address. Behind Fly, the TCP peer is Fly's proxy and the
@@ -171,7 +279,7 @@ pub fn classify(request_line: &str) -> Class {
         Class::Register
     } else if path.starts_with("/api/auth/") || path.starts_with("/api/account/") {
         Class::Auth
-    } else if path.starts_with("/api/bikes/") || path.starts_with("/api/road/") {
+    } else if path.starts_with("/api/bikes/") || path.starts_with("/api/road/") || path.starts_with("/api/csp-report") {
         Class::Upstream
     } else {
         Class::General
@@ -209,8 +317,12 @@ impl RateLimiter {
         let (burst, seconds_per_token) = class.allowance();
         let mut buckets = self.buckets.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         if buckets.len() > SWEEP_AT {
-            // Idle for ten minutes means every bucket has refilled or nearly so.
-            buckets.retain(|_, bucket| now.duration_since(bucket.updated) < Duration::from_secs(600));
+            // A bucket may only be forgotten once it would be full again;
+            // dropping it sooner would hand a spent caller a fresh allowance.
+            buckets.retain(|(_, class), bucket| {
+                let (burst, seconds_per_token) = class.allowance();
+                now.duration_since(bucket.updated).as_secs_f64() < burst * seconds_per_token
+            });
         }
         let bucket = buckets.entry((ip, class)).or_insert(Bucket { tokens: burst, updated: now });
         let earned = now.duration_since(bucket.updated).as_secs_f64() / seconds_per_token;
@@ -288,6 +400,59 @@ mod tests {
         let result = read_request_within(&mut BufReader::new(server), Duration::from_millis(50)).await;
         assert_eq!(result.unwrap_err(), Reject::TimedOut);
         drop(client);
+    }
+
+    #[tokio::test]
+    async fn the_head_is_available_before_any_body_memory_is_taken() {
+        let size = MAX_VAPI_BODY_BYTES;
+        let raw = format!("POST /vapi/llm/chat/completions HTTP/1.1\r\nX-Vapi-Secret: wrong\r\nContent-Length: {size}\r\n\r\n");
+        let budget = BodyBudget::default();
+        let head = read_head(&mut BufReader::new(raw.as_bytes())).await.unwrap();
+        assert_eq!(head.body_length, size);
+        assert_eq!(header(&head.headers, "X-Vapi-Secret").as_deref(), Some("wrong"));
+        assert_eq!(budget.free_bytes(), BODY_BUDGET_BYTES, "a caller refused on its headers never touches the budget");
+    }
+
+    #[tokio::test]
+    async fn bodies_in_flight_share_one_budget() {
+        // Room for one 8 KB body at a time.
+        let budget = BodyBudget::new(8 * 1024);
+        let head = Head { request_line: "POST /api/rides HTTP/1.1\r\n".to_owned(), headers: String::new(), body_length: 8 * 1024 };
+        let first = read_body(&mut BufReader::new(vec![b'a'; 8 * 1024].as_slice()), &head, &budget).await.unwrap();
+        assert_eq!(budget.free_bytes(), 0);
+        // A second body can't be reserved while the first is held: it is refused as busy, not allocated.
+        let second = read_body_within(&mut BufReader::new(vec![b'b'; 8 * 1024].as_slice()), &head, &budget, Duration::from_millis(50)).await;
+        assert!(matches!(second, Err(Reject::Busy)));
+        drop(first);
+        assert_eq!(budget.free_bytes(), 8 * 1024, "finishing a request gives its room back");
+        assert!(read_body(&mut BufReader::new(vec![b'c'; 8 * 1024].as_slice()), &head, &budget).await.is_ok());
+        assert!(Reject::Busy.response().unwrap().0.starts_with("503"));
+    }
+
+    #[test]
+    fn a_spent_registration_allowance_survives_the_sweep() {
+        let limiter = RateLimiter::new();
+        let start = Instant::now();
+        let spender: IpAddr = "203.0.113.50".parse().unwrap();
+        assert_eq!((0..9).filter(|_| limiter.allow_at(spender, Class::Register, start)).count(), 5);
+        // Enough other callers to trigger a sweep, eleven minutes later.
+        let later = start + Duration::from_secs(660);
+        for n in 0..(SWEEP_AT as u32 + 10) {
+            limiter.allow_at(IpAddr::V4(std::net::Ipv4Addr::from(0x0A00_0000 + n)), Class::General, later);
+        }
+        let again = (0..5).filter(|_| limiter.allow_at(spender, Class::Register, later)).count();
+        assert!(again <= 1, "eleven minutes earns less than one registration, not a fresh five (got {again})");
+    }
+
+    #[test]
+    fn policy_reports_are_reduced_to_the_rule_and_the_blocked_origin() {
+        let classic = br#"{"csp-report":{"effective-directive":"connect-src","blocked-uri":"https://c.daily.co/call-machine/x.js?room=secret&token=abc","document-uri":"https://example.org/marie/?t=1"}}"#;
+        assert_eq!(policy_violation(classic), Some(("connect-src".to_owned(), "https://c.daily.co".to_owned())));
+        let modern = br#"[{"type":"csp-violation","body":{"effectiveDirective":"script-src-elem","blockedURL":"inline"}}]"#;
+        assert_eq!(policy_violation(modern), Some(("script-src-elem".to_owned(), "inline".to_owned())));
+        assert_eq!(policy_violation(b"not json"), None);
+        assert_eq!(policy_violation(br#"{"csp-report":{"blocked-uri":"https://x.example/"}}"#), None, "no rule named, nothing to log");
+        assert_eq!(classify("POST /api/csp-report HTTP/1.1"), Class::Upstream);
     }
 
     #[test]

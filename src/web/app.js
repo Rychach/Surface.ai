@@ -14,6 +14,23 @@ export const el = (tag, className, text) => {
 export const token = () => store.get("marie.token", null);
 export const newId = () => (crypto.randomUUID ? crypto.randomUUID() : `i-${Date.now()}-${Math.floor(Math.random() * 1e9)}`);
 
+// Everything this device holds about a rider, apart from display settings.
+const RIDER_KEYS = ["marie.token", "marie.name", "marie.preferredName", "marie.bike", "marie.garage", "marie.paddock", "marie.paddock.migrated",
+  "marie.ride.history", "marie.ride.tracks", "marie.lastPosition", "marie.owner"];
+// Removes it all: on signing out, and when a different account signs in, so
+// the next person at this browser doesn't see the last rider's bikes, rides
+// or routes.
+export function clearRiderData() {
+  for (const key of RIDER_KEYS) { try { localStorage.removeItem(key); } catch {} }
+  try { sessionStorage.removeItem("marie.greeted"); } catch {}
+}
+// A one-way id for the account this device's data belongs to (not the email itself).
+export async function ownerId(email) {
+  const bytes = new TextEncoder().encode((email || "").trim().toLowerCase());
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return [...new Uint8Array(digest)].slice(0, 8).map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 export class ApiError extends Error { constructor(status, message) { super(message); this.status = status; } }
 export async function api(path, body = {}) {
   const headers = { "Content-Type": "application/json" };

@@ -447,6 +447,7 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
     let latest: voice_tools::Frames = Arc::new(RwLock::new(std::collections::HashMap::new()));
     let rate_limiter = Arc::new(http_guard::RateLimiter::new());
     let connection_slots = Arc::new(tokio::sync::Semaphore::new(http_guard::MAX_CONNECTIONS));
+    let body_budget = Arc::new(http_guard::BodyBudget::default());
     let hazards = Arc::new(RwLock::new(route_safety::HazardMap::new()));
     let last_spoken = Arc::new(RwLock::new(std::collections::HashMap::<String, Option<String>>::new()));
     let accounts = Arc::new(
@@ -525,7 +526,15 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
             match secure_store::encrypt_existing(&file) {
                 Ok(true) => eprintln!("Encrypted {}.", file.file_name().and_then(|name| name.to_str()).unwrap_or("a data file")),
                 Ok(false) => {}
-                Err(error) => eprintln!("Could not encrypt {}: {error}", file.display()),
+                // A file left in plain form must not go unnoticed. Where
+                // encryption is required, the server does not run beside it.
+                Err(error) => {
+                    eprintln!("Could not encrypt {}: {error}", file.display());
+                    if env::var("HUD_REQUIRE_DATA_KEY").is_ok_and(|value| matches!(value.trim().to_lowercase().as_str(), "1" | "true" | "yes" | "on")) {
+                        eprintln!("Refusing to start with an unencrypted data file. Nothing was changed.");
+                        std::process::exit(78);
+                    }
+                }
             }
         }
     }
@@ -543,6 +552,7 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
         let slot = Arc::clone(&connection_slots).acquire_owned().await?;
         let (mut socket, _) = listener.accept().await?;
         let rate_limiter = Arc::clone(&rate_limiter);
+        let body_budget = Arc::clone(&body_budget);
         let latest = Arc::clone(&latest);
         let hazards = Arc::clone(&hazards);
         let last_spoken = Arc::clone(&last_spoken);
@@ -561,29 +571,60 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                 _ => false,
             };
             let result: Result<(), Box<dyn Error + Send + Sync>> = async {
-                // Size limits and a time limit apply to every request.
-                let request = match http_guard::read_request(&mut BufReader::new(&mut socket)).await {
-                    Ok(request) => request,
+                // Size limits and a time limit apply to every request. The head is
+                // read first, so a caller can be refused before its body is held.
+                let mut reader = BufReader::new(&mut socket);
+                let refuse = |status: &str, message: &str, extra: &str| {
+                    let reply = serde_json::json!({"error": message}).to_string();
+                    format!("HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nCache-Control: no-store\r\n{extra}{}Connection: close\r\n\r\n{reply}", reply.len(), http_guard::SECURITY_HEADERS)
+                };
+                let head = match http_guard::read_head(&mut reader).await {
+                    Ok(head) => head,
                     Err(reject) => {
                         if let Some((status, message)) = reject.response() {
-                            let reply = serde_json::json!({"error": message}).to_string();
-                            let head = format!("HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nCache-Control: no-store\r\n{}Connection: close\r\n\r\n{reply}", reply.len(), http_guard::SECURITY_HEADERS);
-                            let _ = socket.write_all(head.as_bytes()).await;
+                            let _ = reader.get_mut().write_all(refuse(status, message, "").as_bytes()).await;
                         }
                         return Ok(());
                     }
                 };
-                let http_guard::Request { request_line, headers, body } = request;
-                let header = |name: &str| http_guard::header(&headers, name);
                 // Per-address limits. Behind Fly the real caller is in Fly-Client-IP.
-                if let Some(ip) = http_guard::client_ip(&headers, peer_addr.map(|peer| peer.ip())) {
-                    if !rate_limiter.allow(ip, http_guard::classify(&request_line)) {
-                        let reply = r#"{"error":"Too many requests. Wait a moment and try again."}"#;
-                        let head = format!("HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/json\r\nContent-Length: {}\r\nRetry-After: 30\r\nCache-Control: no-store\r\n{}Connection: close\r\n\r\n{reply}", reply.len(), http_guard::SECURITY_HEADERS);
-                        socket.write_all(head.as_bytes()).await?;
+                if let Some(ip) = http_guard::client_ip(&head.headers, peer_addr.map(|peer| peer.ip())) {
+                    if !rate_limiter.allow(ip, http_guard::classify(&head.request_line)) {
+                        reader.get_mut().write_all(refuse("429 Too Many Requests", "Too many requests. Wait a moment and try again.", "Retry-After: 30\r\n").as_bytes()).await?;
                         return Ok(());
                     }
                 }
+                // Vapi's routes are the only ones that accept large bodies, and
+                // they carry a shared secret: check it now, so a stranger can't
+                // make the server hold megabytes it will only throw away.
+                if head.request_line.starts_with("POST /vapi/") {
+                    let authorization = http_guard::header(&head.headers, "Authorization");
+                    let secret = http_guard::header(&head.headers, "X-Vapi-Secret");
+                    let known = if head.request_line.starts_with("POST /vapi/llm") {
+                        marie_llm::authorized(authorization.as_deref(), secret.as_deref())
+                    } else {
+                        vapi::secret_matches(&secret.unwrap_or_default(), &env::var("VAPI_SERVER_SECRET").unwrap_or_default())
+                    };
+                    if !known {
+                        reader.get_mut().write_all(refuse("401 Unauthorized", "invalid secret", "").as_bytes()).await?;
+                        return Ok(());
+                    }
+                }
+                let body = match http_guard::read_body(&mut reader, &head, &body_budget).await {
+                    Ok(body) => body,
+                    Err(reject) => {
+                        if let Some((status, message)) = reject.response() {
+                            let _ = reader.get_mut().write_all(refuse(status, message, "").as_bytes()).await;
+                        }
+                        return Ok(());
+                    }
+                };
+                drop(reader);
+                // `body` keeps its share of the body budget until the request ends.
+                let http_guard::Head { request_line, headers, .. } = head;
+                let body_guard = body;
+                let body = &body_guard.bytes;
+                let header = |name: &str| http_guard::header(&headers, name);
                 // The Marie web app (HTML, script, icons) is served as raw bytes.
                 if let Some(asset) = web_app::asset(&request_line) {
                     let head = format!(
@@ -650,6 +691,13 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                             Err(_) => ("400 Bad Request", "application/json", r#"{"error":"invalid JSON"}"#.to_owned()),
                         }
                     }
+                } else if request_line.starts_with("POST /api/csp-report") {
+                    // A browser telling us a page's security policy blocked (or,
+                    // in report-only mode, would have blocked) something.
+                    if let Some((directive, blocked)) = http_guard::policy_violation(body) {
+                        tracing::info!(directive = %directive, blocked = %blocked, "csp_violation");
+                    }
+                    ("204 No Content", "application/json", String::new())
                 } else if request_line.starts_with("POST /api/account/") {
                     // Rider controls: download everything Surface holds about
                     // them, or sign out on every device.
@@ -658,9 +706,14 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                     match (&rider, path) {
                         (None, _) => sign_in_first(),
                         (Some(account), "/api/account/sessions/revoke") => {
-                            let ended = accounts.revoke_sessions(&account.email).await;
-                            tracing::info!(rider = %log_id(&account.email), ended, "sessions_revoked");
-                            ("200 OK", "application/json", serde_json::json!({"signed_out_devices": ended}).to_string())
+                            match accounts.revoke_sessions(&account.email).await {
+                                Ok(ended) => {
+                                    tracing::info!(rider = %log_id(&account.email), ended, "sessions_revoked");
+                                    ("200 OK", "application/json", serde_json::json!({"signed_out_devices": ended}).to_string())
+                                }
+                                // Not saved: don't claim every device is signed out.
+                                Err(_) => ("500 Internal Server Error", "application/json", r#"{"error":"Signing out everywhere couldn't be completed. Please try again."}"#.to_owned()),
+                            }
                         }
                         (Some(account), "/api/account/export") => {
                             // A current authenticator code is needed: a stolen
@@ -839,7 +892,8 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                             let paddock = serde_json::from_slice::<serde_json::Value>(&body)
                                 .ok()
                                 .and_then(|payload| payload.get("paddock").cloned())
-                                .and_then(|paddock| serde_json::from_value::<garage::Paddock>(paddock).ok());
+                                .and_then(|paddock| serde_json::from_value::<garage::PaddockSave>(paddock).ok())
+                                .map(garage::Paddock::from);
                             match paddock {
                                 None => ("400 Bad Request", "application/json", r#"{"error":"Send {\"paddock\": ...}."}"#.to_owned()),
                                 Some(paddock) => match store.replace(&account.email, paddock).await {

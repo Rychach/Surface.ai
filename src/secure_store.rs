@@ -171,15 +171,39 @@ fn create_private(path: &Path) -> std::io::Result<std::fs::File> {
     Ok(file)
 }
 
+/// One lock per data file. Saves of the same file run one at a time, so two
+/// overlapping saves can never interleave their bytes into one file.
+fn file_lock(path: &Path) -> std::sync::Arc<std::sync::Mutex<()>> {
+    static LOCKS: OnceLock<std::sync::Mutex<std::collections::HashMap<PathBuf, std::sync::Arc<std::sync::Mutex<()>>>>> = OnceLock::new();
+    let mut locks = LOCKS.get_or_init(Default::default).lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    std::sync::Arc::clone(locks.entry(path.to_owned()).or_default())
+}
+
+/// Makes a rename durable: until its directory is synced, a crash can undo it.
+fn sync_directory(path: &Path) {
+    #[cfg(unix)]
+    if let Some(parent) = path.parent().filter(|parent| !parent.as_os_str().is_empty()) {
+        if let Ok(directory) = std::fs::File::open(parent) {
+            let _ = directory.sync_all();
+        }
+    }
+}
+
 fn write_with(key: Option<&DataKey>, path: &Path, plaintext: &[u8]) -> std::io::Result<()> {
     if let Some(parent) = path.parent().filter(|parent| !parent.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent)?;
     }
+    let lock = file_lock(path);
+    let _one_writer = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let stored = match key {
         Some(key) => seal(key, plaintext),
         None => plaintext.to_vec(),
     };
-    let temporary = sibling(path, ".tmp");
+    // A name of its own, so even writers in different processes (the server
+    // and a support command) never share a temporary file.
+    let mut unique = [0u8; 6];
+    rand::rngs::OsRng.fill_bytes(&mut unique);
+    let temporary = sibling(path, &format!(".{}.tmp", unique.iter().map(|byte| format!("{byte:02x}")).collect::<String>()));
     let mut file = create_private(&temporary)?;
     file.write_all(&stored)?;
     file.sync_all()?;
@@ -197,7 +221,12 @@ fn write_with(key: Option<&DataKey>, path: &Path, plaintext: &[u8]) -> std::io::
             let _ = file.write_all(&previous);
         }
     }
-    std::fs::rename(&temporary, path)
+    if let Err(error) = std::fs::rename(&temporary, path) {
+        let _ = std::fs::remove_file(&temporary);
+        return Err(error);
+    }
+    sync_directory(path);
+    Ok(())
 }
 
 fn read_with(key: Option<&DataKey>, path: &Path) -> Result<Option<Vec<u8>>, StoreError> {
@@ -339,7 +368,35 @@ mod tests {
         for file in [path.clone(), sibling(&path, ".bak")] {
             assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600, "{}", file.display());
         }
-        assert!(!sibling(&path, ".tmp").exists());
+        let leftovers = std::fs::read_dir(path.parent().unwrap()).unwrap().filter_map(Result::ok).filter(|entry| entry.file_name().to_string_lossy().ends_with(".tmp")).count();
+        assert_eq!(leftovers, 0, "no temporary files are left behind");
+        done(&path);
+    }
+
+    #[test]
+    fn overlapping_saves_never_produce_a_mixed_file() {
+        let (key, path) = (DataKey::random(), scratch("concurrent"));
+        // Sixteen writers, each saving a different large document many times.
+        let writers: Vec<_> = (0..16u8)
+            .map(|n| {
+                let (key, path) = (key.clone(), path.clone());
+                std::thread::spawn(move || {
+                    let document = vec![b'a' + n; 200_000];
+                    for _ in 0..12 {
+                        write_with(Some(&key), &path, &document).unwrap();
+                    }
+                })
+            })
+            .collect();
+        for writer in writers {
+            writer.join().unwrap();
+        }
+        // Whatever was saved last, the file is one whole document from one writer.
+        let saved = read_with(Some(&key), &path).unwrap().unwrap();
+        assert_eq!(saved.len(), 200_000);
+        assert!(saved.iter().all(|byte| *byte == saved[0]), "the file mixes bytes from different saves");
+        let backup = open(Some(&key), &std::fs::read(sibling(&path, ".bak")).unwrap()).unwrap();
+        assert!(backup.iter().all(|byte| *byte == backup[0]), "the backup is whole too");
         done(&path);
     }
 

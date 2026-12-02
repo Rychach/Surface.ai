@@ -198,7 +198,7 @@
 <div class="toast hidden" id="toast" role="status"></div>
 
 <script type="module">
-import "/marie/app.js";
+import { clearRiderData, ownerId } from "/marie/app.js";
 import Vapi from "/marie/vapi.js";
 
 // ---- Small helpers -------------------------------------------------------
@@ -236,7 +236,7 @@ const state = {
   name: store.get("marie.name", ""),
   // What Marie calls the rider, if they chose something other than their account's first name.
   preferredName: store.get("marie.preferredName", ""),
-  bike: store.get("marie.bike", { make: "Yamaha", model: "MT-10 SP", year: "2025" }),
+  bike: store.get("marie.bike", { make: "", model: "", year: "" }),
   mode: "signin", pendingToken: null, needsCode: false,
   vapi: null, session: null, live: false, connecting: false, pendingSay: null,
   location: null, lastContextSent: 0, pollTimer: null, wakeLock: null, watchId: null,
@@ -329,6 +329,17 @@ function finishSignIn(reply) {
   $("setup").classList.add("hidden");
   state.token = reply.token; state.name = reply.account?.name || "";
   store.set("marie.token", state.token); store.set("marie.name", state.name);
+  // If this device still holds another account's bikes, rides or routes
+  // (their sign-in expired here), remove them before this rider sees them.
+  ownerId(reply.account?.email).then((owner) => {
+    const previous = store.get("marie.owner", null);
+    if (previous && previous !== owner) {
+      clearRiderData();
+      store.set("marie.token", state.token); store.set("marie.name", state.name);
+      state.preferredName = ""; state.bike = { make: "", model: "", year: "" }; renderBike();
+    }
+    store.set("marie.owner", owner);
+  }).catch(() => {});
   if (reply.recovery_codes?.length) {
     $("authForm").classList.add("hidden"); $("recovery").classList.remove("hidden");
     $("recoveryCodes").replaceChildren(...reply.recovery_codes.map((c) => Object.assign(document.createElement("div"), { textContent: c })));
@@ -338,13 +349,17 @@ function finishSignIn(reply) {
 }
 $("recoveryDone").onclick = () => { $("recovery").classList.add("hidden"); $("authForm").classList.remove("hidden"); showTalk(); };
 
-function signOut() {
+// `chosen` is true when the rider asked to sign out: then the device is
+// wiped of their data. When a sign-in merely expired, the data stays (ride
+// routes exist only on this device) and is removed only if someone else signs in.
+function signOut(chosen = false) {
   endCall();
   if (state.token) api("/api/auth/logout", {}).catch(() => {});
   state.token = null; store.remove("marie.token");
+  if (chosen === true) { clearRiderData(); state.name = ""; state.preferredName = ""; state.bike = { make: "", model: "", year: "" }; }
   $("memorySheet").classList.add("hidden"); setMode("signin"); showAuth();
 }
-$("signOut").onclick = signOut;
+$("signOut").onclick = () => signOut(true);
 
 // ---- Bike ----------------------------------------------------------------
 function renderBike() {
@@ -605,7 +620,7 @@ $("downloadData").onclick = async () => {
 $("signOutEverywhere").onclick = async () => {
   if (!confirm("Sign out of Surface on every device, including this one?")) return;
   try { await api("/api/account/sessions/revoke", {}); toast("Signed out everywhere."); } catch (error) { toast(error.message); return; }
-  signOut();
+  signOut(true);
 };
 $("openMemory").onclick = () => { $("memorySheet").classList.remove("hidden"); $("preferredName").value = state.preferredName; loadMemory(); };
 $("closeMemory").onclick = () => $("memorySheet").classList.add("hidden");

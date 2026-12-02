@@ -40,6 +40,7 @@ const MAX_TOKENS: u32 = 4096;
 const MAX_TOOL_ROUNDS: usize = 6;
 const TROUBLE: &str = "Sorry, I'm having trouble thinking right now. Try me again in a moment.";
 const REFUSED: &str = "I can't help with that one.";
+const LOST_PARTWAY: &str = " Sorry, I lost my connection partway through. Ask me again.";
 const NOT_LINKED: &str =
     "This voice call isn't linked to a signed-in Surface rider. Ask the rider to restart the conversation from the app.";
 
@@ -407,15 +408,18 @@ async fn stream_round<W: AsyncWrite + Unpin>(
     let mut round = Round { blocks: Vec::new(), stop_reason: String::new(), cache_read: 0, cache_write: 0, output_tokens: 0 };
     let mut blocks = Vec::new();
     let mut partial_json = Vec::new();
-    let mut buffer = String::new();
+    // Bytes, not text: a network chunk can end in the middle of a character
+    // ("é", "’"), which only decodes correctly once the rest has arrived.
+    let mut buffer: Vec<u8> = Vec::new();
     let mut stream = response.bytes_stream();
     // Separate this round's speech from the previous round's.
     let mut needs_space = sse.spoken.chars().last().is_some_and(|last| !last.is_whitespace());
     while let Some(bytes) = stream.next().await {
         let bytes = bytes.map_err(|error| RoundError::Failed(format!("stream failed: {error}")))?;
-        buffer.push_str(&String::from_utf8_lossy(&bytes));
-        while let Some(end) = buffer.find("\n\n") {
-            let raw: String = buffer.drain(..end + 2).collect();
+        buffer.extend_from_slice(&bytes);
+        while let Some(end) = buffer.windows(2).position(|pair| pair == b"\n\n") {
+            let event_bytes: Vec<u8> = buffer.drain(..end + 2).collect();
+            let raw = String::from_utf8_lossy(&event_bytes);
             let Some(data) = raw.lines().find_map(|line| line.strip_prefix("data:")) else { continue };
             let Ok(event) = serde_json::from_str::<Value>(data.trim()) else { continue };
             if event.get("type").and_then(Value::as_str) == Some("error") {
@@ -492,10 +496,12 @@ pub async fn respond<W: AsyncWrite + Unpin>(
     };
     let history = payload.get("messages").and_then(Value::as_array).cloned().unwrap_or_default();
     let mut session_id = vapi::find_session_id(payload);
+    // How long the conversation was when this reply was asked for. A tool
+    // run for it is dropped if the rider has said something newer by then.
+    let rider_turns = history.iter().filter(|message| message.get("role").and_then(Value::as_str) == Some("user")).count();
     if let Some(id) = &session_id {
         // A session belongs to one call. Each new thing the rider says also
         // lifts the block that follows web content.
-        let rider_turns = history.iter().filter(|message| message.get("role").and_then(Value::as_str) == Some("user")).count();
         let call_id = payload.pointer("/call/id").and_then(Value::as_str);
         if !sessions.begin_turn(id, call_id, rider_turns).await {
             tracing::warn!("marie_session_used_by_another_call");
@@ -524,8 +530,13 @@ pub async fn respond<W: AsyncWrite + Unpin>(
     let mut cache = (0, 0);
     let mut output_tokens = 0;
     let mut cancelled = false;
-    for round_number in 0..MAX_TOOL_ROUNDS {
-        let body = request_body(&model, &rider_memory, &messages, &thinking);
+    // After the last allowed round of tools, one more request is made with
+    // tools turned off, so their results still get an answer.
+    for round_number in 0..=MAX_TOOL_ROUNDS {
+        let mut body = request_body(&model, &rider_memory, &messages, &thinking);
+        if round_number == MAX_TOOL_ROUNDS {
+            body["tool_choice"] = json!({"type": "none"});
+        }
         let round = match stream_round(&key, &body, &mut sse, &mut first_words, started).await {
             Ok(round) => round,
             Err(RoundError::Cancelled) => {
@@ -534,9 +545,10 @@ pub async fn respond<W: AsyncWrite + Unpin>(
             }
             Err(RoundError::Failed(error)) => {
                 tracing::warn!(%error, "marie_llm_failed");
-                if sse.spoken.is_empty() {
-                    sse.say(TROUBLE).await?;
-                }
+                // Say so even if she had already started ("Let me check..."),
+                // or the rider is left waiting for an answer that isn't coming.
+                let notice = if sse.spoken.is_empty() { TROUBLE } else { LOST_PARTWAY };
+                let _ = sse.say(notice).await;
                 break;
             }
         };
@@ -572,7 +584,7 @@ pub async fn respond<W: AsyncWrite + Unpin>(
                     let reused = reuse_key.as_ref().and_then(|key| recent_tool_result(key));
                     let linked_result = match (&reused, &session_id) {
                         (Some(result), _) => Some(result.clone()),
-                        (None, Some(id)) => sessions.run_tool(state, id, name, &call["input"]).await,
+                        (None, Some(id)) => sessions.run_tool(state, id, name, &call["input"], rider_turns).await,
                         (None, None) => None,
                     };
                     if let (None, Some(key), Some(result)) = (&reused, &reuse_key, &linked_result) {
@@ -712,6 +724,16 @@ mod tests {
         assert!(authorized(None, Some("test-secret-value")));
         assert!(!authorized(Some("Bearer wrong-secret-valu"), None));
         assert!(!authorized(None, None));
+    }
+
+    #[test]
+    fn the_last_round_turns_tools_off_so_results_always_get_an_answer() {
+        let messages = vec![json!({"role": "user", "content": "hi"})];
+        let mut body = request_body("m", "", &messages, &json!({"type": "adaptive"}));
+        assert!(body.get("tool_choice").is_none(), "ordinary rounds may use tools");
+        body["tool_choice"] = json!({"type": "none"});
+        assert_eq!(body["tool_choice"]["type"], "none");
+        assert!(body["tools"].as_array().is_some_and(|tools| !tools.is_empty()), "tools stay declared so earlier tool results remain valid");
     }
 
     #[test]

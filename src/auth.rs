@@ -141,6 +141,8 @@ pub enum AuthError {
     MfaNotConfirmed,
     InvalidOrExpiredChallenge,
     InvalidCode,
+    /// A step that needs an authenticator code, on an account without one.
+    SecondFactorNotSetUp,
     ResetRejected,
     AccountLocked { retry_after_seconds: i64 },
     Storage(String),
@@ -165,6 +167,10 @@ impl AuthError {
                 "This verification session has expired. Start again.".to_owned(),
             ),
             AuthError::InvalidCode => ("401 Unauthorized", "That code is incorrect.".to_owned()),
+            AuthError::SecondFactorNotSetUp => (
+                "403 Forbidden",
+                "Set up two-factor sign-in first: sign out, sign in again and follow the authenticator setup. Then you can download your data.".to_owned(),
+            ),
             AuthError::ResetRejected => (
                 "401 Unauthorized",
                 "That email and code don't match. Use the 6-digit code from your authenticator app or one of your recovery codes.".to_owned(),
@@ -563,7 +569,7 @@ impl AccountStore {
         self.persist(&accounts).await?;
         drop(accounts);
 
-        self.revoke_sessions(&email).await;
+        self.revoke_sessions(&email).await?;
         if support_code && self.mfa_required {
             return Ok(ResetPasswordResponse { token: None, account: None, setup_required: true });
         }
@@ -590,15 +596,19 @@ impl AccountStore {
 
     /// Signs the rider out everywhere: after a password reset, or when they
     /// ask to. Returns how many sign-ins were ended.
-    pub async fn revoke_sessions(&self, email: &str) -> usize {
+    ///
+    /// The sign-ins stop working at once. `Err` means the removal could not
+    /// be saved: after a restart the old sign-ins would be read back from
+    /// disk, so the caller must not tell the rider it is done.
+    pub async fn revoke_sessions(&self, email: &str) -> Result<usize, AuthError> {
         let ended = {
             let mut sessions = self.sessions.write().await;
             let before = sessions.len();
             sessions.retain(|_, session| session.email != email);
             before - sessions.len()
         };
-        self.persist_sessions().await;
-        ended
+        self.persist_sessions().await.map_err(|error| AuthError::Storage(error.to_string()))?;
+        Ok(ended)
     }
 
     /// Checks a current authenticator code for a signed-in rider, before
@@ -611,9 +621,11 @@ impl AccountStore {
         if account.locked_until_unix > now {
             return Err(AuthError::AccountLocked { retry_after_seconds: account.locked_until_unix - now });
         }
-        // Riders without an authenticator (2FA not enforced) have nothing to check.
-        if !self.mfa_required || !account.totp_verified {
-            return Ok(());
+        // A sign-in token alone is never enough here, whatever the sign-in
+        // policy is: a rider with an authenticator must give its current
+        // code, and a rider without one sets it up before taking their data.
+        if !account.totp_verified {
+            return Err(AuthError::SecondFactorNotSetUp);
         }
         let totp = build_totp(&account.totp_secret_base32, email).map_err(|error| AuthError::Storage(error.to_string()))?;
         if totp.check_current(code.trim()).unwrap_or(false) {
@@ -658,7 +670,7 @@ impl AccountStore {
         let digest = sha256_hex(token);
         let removed = self.sessions.write().await.remove(&digest).is_some();
         if removed {
-            self.persist_sessions().await;
+            let _ = self.persist_sessions().await;
         }
     }
 
@@ -681,17 +693,20 @@ impl AccountStore {
             sessions.retain(|_, session| session.expires_at_unix > now);
             sessions.insert(digest, StoredSession { email: email.to_owned(), expires_at_unix: now + SESSION_TTL_SECONDS });
         }
-        self.persist_sessions().await;
+        // A sign-in that couldn't be saved still works until a restart.
+        let _ = self.persist_sessions().await;
         token
     }
 
     /// Saves remembered sign-ins (token digests only) next to the accounts
     /// file, owner-readable only, via a temporary file and rename.
-    async fn persist_sessions(&self) {
-        let Ok(snapshot) = serde_json::to_vec(&*self.sessions.read().await) else { return };
-        if let Err(error) = crate::secure_store::write_async(&sessions_path(&self.storage_path), snapshot).await {
+    async fn persist_sessions(&self) -> std::io::Result<()> {
+        let snapshot = serde_json::to_vec(&*self.sessions.read().await)?;
+        let saved = crate::secure_store::write_async(&sessions_path(&self.storage_path), snapshot).await;
+        if let Err(error) = &saved {
             tracing::error!(error = %error, "sessions_not_saved");
         }
+        saved
     }
 
     async fn create_pending(&self, email: String, purpose: PendingPurpose) -> String {
@@ -1192,7 +1207,7 @@ mod tests {
         let first = register_and_confirm(&store, "many@example.com", "old-password-1").await.token;
         let second = store.issue_session("many@example.com").await;
         let other = register_and_confirm(&store, "other@example.com", "old-password-1").await.token;
-        assert_eq!(store.revoke_sessions("many@example.com").await, 2);
+        assert_eq!(store.revoke_sessions("many@example.com").await.unwrap(), 2);
         assert!(store.authenticate(&first).await.is_none() && store.authenticate(&second).await.is_none());
         assert!(store.authenticate(&other).await.is_some(), "other riders stay signed in");
         // And it holds after a restart.
@@ -1212,6 +1227,39 @@ mod tests {
         let locked = store.confirm_code("export@example.com", &code).await;
         assert!(matches!(locked, Err(AuthError::AccountLocked { .. })), "guessing codes locks the account");
         assert!(matches!(store.confirm_code("nobody@example.com", &code).await, Err(AuthError::InvalidCredentials)));
+    }
+
+    #[tokio::test]
+    async fn the_code_check_does_not_depend_on_the_sign_in_policy() {
+        // 2FA not enforced at sign-in: a rider who has an authenticator must still give its code.
+        let relaxed = AccountStore::load_with_mfa_required(temp_path("confirm_relaxed"), false).await;
+        register_and_confirm(&relaxed, "has@example.com", "old-password-1").await;
+        relaxed.accounts.write().await.get_mut("has@example.com").unwrap().totp_verified = true;
+        assert!(matches!(relaxed.confirm_code("has@example.com", "").await, Err(AuthError::InvalidCode)), "an empty code must not pass");
+        let code = current_code(&relaxed, "has@example.com").await;
+        assert!(relaxed.confirm_code("has@example.com", &code).await.is_ok());
+        // No authenticator at all: refused, under either policy.
+        for enforced in [false, true] {
+            let store = AccountStore::load_with_mfa_required(temp_path(&format!("confirm_none_{enforced}")), enforced).await;
+            register_and_confirm(&store, "none@example.com", "old-password-1").await;
+            store.accounts.write().await.get_mut("none@example.com").unwrap().totp_verified = false;
+            assert!(matches!(store.confirm_code("none@example.com", "123456").await, Err(AuthError::SecondFactorNotSetUp)));
+        }
+    }
+
+    #[tokio::test]
+    async fn sign_out_everywhere_reports_failure_when_it_cannot_be_saved() {
+        // The sessions file's directory is replaced by a plain file, so saving must fail.
+        let dir = std::env::temp_dir().join(format!("cloud_surf_revoke_fail_{}", now_unix()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = AccountStore::load_with_mfa_required(dir.join("accounts.json"), true).await;
+        let token = register_and_confirm(&store, "fail@example.com", "old-password-1").await.token;
+        std::fs::remove_dir_all(&dir).unwrap();
+        std::fs::write(&dir, b"not a directory").unwrap();
+        assert!(matches!(store.revoke_sessions("fail@example.com").await, Err(AuthError::Storage(_))), "the caller must learn it wasn't saved");
+        assert!(store.authenticate(&token).await.is_none(), "the sign-in is still ended in memory");
+        let _ = std::fs::remove_file(&dir);
     }
 
     #[tokio::test]
