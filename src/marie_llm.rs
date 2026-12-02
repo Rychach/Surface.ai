@@ -43,6 +43,27 @@ const REFUSED: &str = "I can't help with that one.";
 const NOT_LINKED: &str =
     "This voice call isn't linked to a signed-in Surface rider. Ask the rider to restart the conversation from the app.";
 
+/// What Marie says after being told to stop: she is listening again.
+const READY: &str = "Ready.";
+
+/// Whether the rider's whole turn is a request to stop talking: "stop",
+/// "never mind", "Marie, stop", "okay that's enough". A longer sentence that
+/// merely contains the word ("stop at the next gas station") is not.
+fn is_stop_request(text: String) -> bool {
+    let words: Vec<String> = text
+        .to_lowercase()
+        .split(|c: char| !c.is_alphanumeric() && c != '\'')
+        .filter(|word| !word.is_empty())
+        .map(str::to_owned)
+        .collect();
+    // Polite or filler words around the request don't change it.
+    let core: Vec<&str> = words.iter().map(String::as_str).filter(|word| !["marie", "hey", "okay", "ok", "please", "just", "now", "oh", "no", "thanks", "thank", "you", "it"].contains(word)).collect();
+    matches!(
+        core.as_slice(),
+        ["stop"] | ["stop", "talking"] | ["stop", "stop"] | ["nevermind"] | ["never", "mind"] | ["forget"] | ["that's", "enough"] | ["thats", "enough"] | ["enough"] | ["quiet"] | ["be", "quiet"] | ["cancel", "that"] | ["shut", "up"]
+    )
+}
+
 /// Tools that work without a signed-in rider (no profile, memory or phone actions).
 /// Web access is not among them: a call started with only the public key
 /// must not get this server fetching pages for a stranger.
@@ -481,6 +502,13 @@ pub async fn respond<W: AsyncWrite + Unpin>(
             session_id = None;
         }
     }
+    // "Stop" or "never mind" on its own: Vapi has already cut Marie off, so
+    // there is nothing to work out. Acknowledge in a word and wait.
+    if history.last().is_some_and(|message| message.get("role").and_then(Value::as_str) == Some("user") && is_stop_request(message_text(message))) {
+        tracing::info!("marie_turn_stopped");
+        sse.say(READY).await?;
+        return sse.finish().await;
+    }
     let owner = match &session_id {
         Some(id) => sessions.owner(id).await,
         None => None,
@@ -684,6 +712,17 @@ mod tests {
         assert!(authorized(None, Some("test-secret-value")));
         assert!(!authorized(Some("Bearer wrong-secret-valu"), None));
         assert!(!authorized(None, None));
+    }
+
+    #[test]
+    fn a_bare_stop_is_recognised_but_a_sentence_containing_it_is_not() {
+        for stop in ["Stop.", "stop", "Never mind.", "Nevermind", "Marie, stop!", "Okay, stop.", "No, never mind.", "Stop talking.", "That's enough.", "Hey Marie, be quiet please", "Stop it."] {
+            assert!(is_stop_request(stop.to_owned()), "'{stop}' should stop her");
+        }
+        for request in ["Stop at the next gas station.", "How do I stop a tank slapper?", "Never mind the weather, what's the traffic like?", "Cancel my route.", "", "No.", "What's my stopping distance at sixty?"] {
+            assert!(!is_stop_request(request.to_owned()), "'{request}' is a real request");
+        }
+        assert_eq!(message_text(&json!({"content": [{"type": "text", "text": "never"}, {"type": "text", "text": "mind"}]})), "never mind");
     }
 
     #[tokio::test]

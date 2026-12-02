@@ -165,6 +165,12 @@
       <button class="icon-btn" id="signOut">Sign out</button>
       <button class="icon-btn" id="closeMemory">Close</button>
     </div>
+    <h2 style="margin-top:22px">What Marie calls you</h2>
+    <p class="sub">She greets you with this name. Leave it empty to use the first name on your account.</p>
+    <div class="row">
+      <input id="preferredName" type="text" maxlength="30" autocomplete="nickname" aria-label="Preferred name">
+      <button class="icon-btn" id="savePreferredName">Save</button>
+    </div>
     <h2 style="margin-top:22px">Your account and data</h2>
     <p class="sub">Get a copy of everything Surface stores about you, or end your sign-in on every device.</p>
     <div class="row">
@@ -202,6 +208,13 @@ const store = {
   set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch {} },
   remove(key) { try { localStorage.removeItem(key); } catch {} },
 };
+// Remembered only while the app stays open (a tab, the installed app, the Mac window).
+const sessionFlag = {
+  get(key) { try { return sessionStorage.getItem(key) === "1"; } catch { return false; } },
+  set(key) { try { sessionStorage.setItem(key, "1"); } catch {} },
+};
+// A name safe to speak: letters, spaces, hyphens and apostrophes, up to 30 characters.
+const cleanName = (text) => (text || "").replace(/[^\p{L}\p{M} '\-]/gu, "").trim().slice(0, 30);
 function toast(text) {
   const el = $("toast"); el.textContent = text; el.classList.remove("hidden");
   clearTimeout(toast.timer); toast.timer = setTimeout(() => el.classList.add("hidden"), 3500);
@@ -221,6 +234,8 @@ async function api(path, body = {}, withAuth = true) {
 const state = {
   token: store.get("marie.token", null),
   name: store.get("marie.name", ""),
+  // What Marie calls the rider, if they chose something other than their account's first name.
+  preferredName: store.get("marie.preferredName", ""),
   bike: store.get("marie.bike", { make: "Yamaha", model: "MT-10 SP", year: "2025" }),
   mode: "signin", pendingToken: null, needsCode: false,
   vapi: null, session: null, live: false, connecting: false, pendingSay: null,
@@ -421,7 +436,7 @@ function say(text) {
 // ---- Context: bike + location -------------------------------------------
 function contextSnapshot() {
   const context = { garage: [{ name: [state.bike.make, state.bike.model].filter(Boolean).join(" "), make: state.bike.make, model: state.bike.model, year: state.bike.year }],
-    profile: { name: state.name }, settings: { app: "marie-web" } };
+    profile: { name: state.name, preferred_name: state.preferredName || undefined }, settings: { app: "marie-web" } };
   if (state.location) context.location = state.location;
   return context;
 }
@@ -470,9 +485,15 @@ async function startCall() {
       const text = error?.error?.message || error?.message || error?.errorMsg || "Voice connection problem.";
       toast(typeof text === "string" ? text : "Voice connection problem."); endCall();
     });
+    // The first conversation after opening the app starts with "Hello <name>!";
+    // every later one, while the app stays open, with a short "Ready."
+    const riderName = cleanName(state.preferredName) || opened.first_name || "there";
+    const greeted = sessionFlag.get("marie.greeted");
     await vapi.start(opened.assistant_id, {
-      variableValues: { surface_session: opened.surface_session, rider_memory: opened.rider_memory || "Nothing yet.", rider_name: opened.first_name || "there" },
+      firstMessage: greeted ? "Ready." : `Hello ${riderName}!`,
+      variableValues: { surface_session: opened.surface_session, rider_memory: opened.rider_memory || "Nothing yet.", rider_name: riderName },
     });
+    sessionFlag.set("marie.greeted");
   } catch (error) {
     state.connecting = false; setMic("idle"); setStatus("Tap to talk", "");
     if (error instanceof ApiError && error.status === 401) { toast("Please sign in again."); signOut(); return; }
@@ -505,9 +526,23 @@ async function pollCommands() {
         const safe = mapsLink(command.url);
         if (safe) { addMapAction(safe.href, command.label); window.open(safe.href, "_blank", "noopener"); }
       }
+      else if (command.action === "open_screen" && SCREEN_PAGES[command.screen]) openScreen(command.screen);
+      else if (command.action === "open_screen" && command.screen === "profile") { $("memorySheet").classList.remove("hidden"); loadMemory(); }
       else if (command.action) toast(`Marie: ${command.action.replaceAll("_", " ")}`);
     }
   } catch {}
+}
+// Screens Marie can open that are pages of their own. Going to one ends the
+// conversation (the call lives on this page), so she finishes her sentence first.
+const SCREEN_PAGES = { ride: "/marie/ride", garage: "/marie/garage", discover: "/marie/community" };
+function openScreen(screen) {
+  const go = () => { if (openScreen.pending !== screen) return; openScreen.pending = null; endCall(); location.assign(SCREEN_PAGES[screen]); };
+  if (openScreen.pending) return;
+  openScreen.pending = screen;
+  setStatus("Opening " + (screen === "discover" ? "community" : screen), "");
+  // Leave once Marie stops speaking, or after a few seconds at most.
+  state.vapi?.once?.("speech-end", () => setTimeout(go, 300));
+  setTimeout(go, 4000);
 }
 function cleanupSession() {
   if (state.session) { const id = state.session; state.session = null; api("/api/voice/vapi/end", { surface_session: id }).catch(() => {}); }
@@ -545,6 +580,13 @@ async function loadMemory() {
     list.replaceChildren(Object.assign(document.createElement("p"), { className: "sub", textContent: error.message }));
   }
 }
+$("savePreferredName").onclick = () => {
+  state.preferredName = cleanName($("preferredName").value);
+  $("preferredName").value = state.preferredName;
+  store.set("marie.preferredName", state.preferredName);
+  sendContext(true);
+  $("accountNote").textContent = state.preferredName ? `Marie will call you ${state.preferredName}.` : "Marie will use the first name on your account.";
+};
 $("downloadData").onclick = async () => {
   const code = prompt("Enter the 6-digit code from your authenticator app to download your data.");
   if (code === null) return;
@@ -565,7 +607,7 @@ $("signOutEverywhere").onclick = async () => {
   try { await api("/api/account/sessions/revoke", {}); toast("Signed out everywhere."); } catch (error) { toast(error.message); return; }
   signOut();
 };
-$("openMemory").onclick = () => { $("memorySheet").classList.remove("hidden"); loadMemory(); };
+$("openMemory").onclick = () => { $("memorySheet").classList.remove("hidden"); $("preferredName").value = state.preferredName; loadMemory(); };
 $("closeMemory").onclick = () => $("memorySheet").classList.add("hidden");
 $("memorySheet").onclick = (event) => { if (event.target === $("memorySheet")) $("memorySheet").classList.add("hidden"); };
 $("forgetAll").onclick = async () => {

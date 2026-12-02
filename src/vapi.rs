@@ -46,7 +46,7 @@ const CLOSED_SESSION_MEMORY: Duration = Duration::from_secs(60 * 60);
 pub const ASSISTANT_NAME: &str = "Marie";
 /// Marie greets the rider by first name; `{{rider_name}}` comes from the phone's call variables
 /// (the server's `first_name`, or "there" when the account has no usable name).
-const FIRST_MESSAGE: &str = "Hello {{rider_name}}! What can I do for you?";
+const FIRST_MESSAGE: &str = "Hello {{rider_name}}!";
 /// Name of the Vapi structured output that extracts lasting facts after a call.
 pub const LEARNINGS_OUTPUT_NAME: &str = "rider_learnings";
 /// Extra milliseconds Marie waits before answering, from LiveKit's estimate
@@ -54,8 +54,8 @@ pub const LEARNINGS_OUTPUT_NAME: &str = "rider_learnings";
 /// at x = 0.5, 2400 ms at x = 1. Added to `waitSeconds`.
 const END_OF_TURN_WAIT: &str = "100 + 2300 * x * x";
 /// Words that stop Marie at once, even though two words are normally needed.
-const INTERRUPTION_PHRASES: [&str; 10] =
-    ["stop", "wait", "no", "hold on", "cancel", "not now", "never mind", "quiet", "Marie", "hey Marie"];
+const INTERRUPTION_PHRASES: [&str; 12] =
+    ["stop", "wait", "no", "hold on", "cancel", "not now", "never mind", "nevermind", "that's enough", "quiet", "Marie", "hey Marie"];
 /// Words that never interrupt Marie: the rider is only showing they're listening.
 const ACKNOWLEDGEMENT_PHRASES: [&str; 10] =
     ["okay", "ok", "yeah", "yep", "right", "uh-huh", "mm-hmm", "got it", "cool", "sure"];
@@ -834,7 +834,7 @@ mod tests {
         assert!(prompt.ends_with("{{rider_memory}}"), "the per-rider part must come last so the rest stays identical");
         let definition = assistant_definition("https://x.example", Some("cred"), DEFAULT_MODEL, Some("so_1"));
         assert_eq!(definition["name"], "Marie");
-        assert_eq!(definition["firstMessage"], "Hello {{rider_name}}! What can I do for you?");
+        assert_eq!(definition["firstMessage"], "Hello {{rider_name}}!");
         assert_eq!(definition["server"]["url"], "https://x.example/vapi/events");
         assert_eq!(definition["stopSpeakingPlan"]["numWords"], 2);
         assert!(definition["stopSpeakingPlan"]["interruptionPhrases"].as_array().unwrap().contains(&json!("stop")));
