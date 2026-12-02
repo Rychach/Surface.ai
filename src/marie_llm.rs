@@ -47,7 +47,7 @@ const NOT_LINKED: &str =
 const KNOWLEDGE_TOOLS: [&str; 4] = ["lookup_traffic_law", "lookup_rider_aid", "riding_coach", "web_search"];
 
 /// Tools slow enough (seconds) that Marie says a few words before running them.
-const SLOW_TOOLS: [&str; 2] = ["web_search", "read_webpage"];
+const SLOW_TOOLS: [&str; 3] = ["web_search", "read_webpage", "get_road_conditions"];
 const SLOW_TOOL_CUES: [&str; 3] = ["Let me look that up.", "Checking on that now.", "One moment while I look."];
 /// Vapi often cancels a request and re-sends it a moment later (the rider
 /// was still talking). A tool that already ran for the cancelled request

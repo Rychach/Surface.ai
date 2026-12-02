@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0b0f">
+<meta name="description" content="Group rides and meetups posted by riders near you, and their road reports.">
+<title>Community · Surface</title>
+<link rel="manifest" href="/marie/manifest.webmanifest">
+<link rel="icon" href="/marie/icon-192.png">
+<link rel="apple-touch-icon" href="/marie/icon-192.png">
+<link rel="stylesheet" href="/marie/app.css">
+</head>
+<body>
+<header>
+  <div class="brand">Community<small id="where">Finding your location…</small></div>
+  <button class="icon-btn" id="refresh" type="button">Refresh</button>
+</header>
+
+<div class="layout">
+  <div class="map-col">
+    <div class="map" id="map" role="application" aria-label="Map of rides and rider reports near you"></div>
+    <p class="note-line" id="mapHint">Red pins are rides and meetups; amber dots are hazards riders reported.</p>
+  </div>
+
+  <div class="panel">
+    <div class="card hidden" id="signin">
+      <h2>Sign in to join the community</h2>
+      <p class="sub">Posts are only shown to signed-in riders.</p>
+      <a class="primary" href="/marie/" style="display:block;text-align:center;text-decoration:none;color:inherit">Sign in</a>
+    </div>
+
+    <div class="card" id="board">
+      <h2>Rides and meetups</h2>
+      <div class="row" style="align-items:end;margin-bottom:10px">
+        <div><label for="radius" style="margin-top:0">Within</label><select id="radius"></select></div>
+        <button class="primary" id="postOpen" type="button">Post a ride</button>
+      </div>
+      <ul class="items" id="meetups"></ul>
+      <p class="empty" id="meetupsEmpty">Waiting for your location.</p>
+    </div>
+
+    <form class="card hidden" id="postForm">
+      <h2>Post a ride</h2>
+      <p class="sub">Riders near the meeting place will see this, with your first name.</p>
+      <label for="pTitle">Title</label><input id="pTitle" type="text" maxlength="80" placeholder="e.g. Sunday morning coast ride" required autocomplete="off">
+      <label for="pWhen">When</label><input id="pWhen" type="datetime-local" required>
+      <label for="pPlace">Meeting place</label><input id="pPlace" type="text" maxlength="100" placeholder="Name of a cafe, car park or landmark" required autocomplete="off">
+      <p class="note-line" id="pinNote" style="margin-top:8px">Tap the map to drop the pin on the meeting place. Choose somewhere public, not your home.</p>
+      <div class="actions" style="margin-top:8px"><button class="ghost" type="button" id="pinHere">Use where I am now</button></div>
+      <label for="pDetails">Details (optional)</label><textarea id="pDetails" maxlength="500" placeholder="Route, pace, where you'll stop"></textarea>
+      <div class="error" id="postError" role="status"></div>
+      <div class="actions">
+        <button class="primary" type="submit" id="postSubmit">Post</button>
+        <button class="ghost" type="button" id="postCancel">Cancel</button>
+      </div>
+    </form>
+
+    <div class="card">
+      <h2>Rider reports nearby</h2>
+      <p class="sub">Hazards riders reported in the last 30 minutes.</p>
+      <ul class="items" id="reports"></ul>
+      <p class="empty" id="reportsEmpty">Waiting for your location.</p>
+      <div class="actions"><button class="ghost" id="reportOpen" type="button">Report a hazard where I am</button></div>
+      <div class="hidden" id="reportBox" style="margin-top:12px"><div class="chips" id="reportKinds"></div></div>
+      <p class="note-line" id="reportNote"></p>
+    </div>
+
+    <p class="note-line" style="margin:0 4px">Posts aren't reviewed before they appear. Meet in public places and ride your own ride.</p>
+  </div>
+</div>
+
+<script type="module">
+import { $, store, el, token, api, distanceText, compass, bearingBetween, locate, lastPosition, HAZARDS, reportHazard, loadMap, addTiles } from "/marie/app.js";
+
+const state = { position: null, located: false, meetups: [], reports: [], radiusKm: store.get("marie.community.radius", 150), pin: null, posting: false };
+let L = null, map = null, layer = null, pinMarker = null, meMarker = null;
+
+// ---- Map -------------------------------------------------------------------
+async function startMap() {
+  try { L = await loadMap(); } catch (error) { $("map").textContent = error.message; return; }
+  const start = lastPosition() || { lat: 37.6, lon: -121.9 };
+  map = L.map("map").setView([start.lat, start.lon], lastPosition() ? 10 : 7);
+  addTiles(L, map);
+  layer = L.layerGroup().addTo(map);
+  map.on("click", (event) => { if (state.posting) setPin(event.latlng.lat, event.latlng.lng); });
+}
+function setPin(lat, lon) {
+  state.pin = { lat, lon };
+  if (!pinMarker) pinMarker = L.marker([lat, lon], { icon: pinIcon("#35c27a"), draggable: true }).addTo(map).on("dragend", () => { const at = pinMarker.getLatLng(); state.pin = { lat: at.lat, lon: at.lng }; });
+  pinMarker.setLatLng([lat, lon]);
+  $("pinNote").textContent = "Pin placed. Drag it, or tap the map again, to move it.";
+}
+function pinIcon(colour) {
+  return L.divIcon({ className: "", iconSize: [22, 22], iconAnchor: [11, 22],
+    html: `<svg viewBox="0 0 24 24" width="22" height="22"><path fill="${colour}" stroke="#0b0b0f" stroke-width="1.2" d="M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7z"/></svg>` });
+}
+function draw() {
+  if (!map) return;
+  layer.clearLayers();
+  if (state.position && state.located) {
+    if (!meMarker) meMarker = L.marker([state.position.lat, state.position.lon], { icon: L.divIcon({ className: "", html: '<div class="me-dot"></div>', iconSize: [18, 18], iconAnchor: [9, 9] }), keyboard: false }).addTo(map);
+    meMarker.setLatLng([state.position.lat, state.position.lon]);
+  }
+  for (const meetup of state.meetups) {
+    const box = el("div"); box.append(el("b", "", meetup.title), el("div", "", whenText(meetup.starts_unix)), el("div", "", meetup.place));
+    L.marker([meetup.latitude, meetup.longitude], { icon: pinIcon("#e8453c") }).bindPopup(box).addTo(layer);
+  }
+  for (const report of state.reports) {
+    const box = el("div"); box.append(el("b", "", report.title), el("div", "", report.detail));
+    L.circleMarker([report.latitude, report.longitude], { radius: 7, color: "#0b0b0f", weight: 2, fillColor: "#f0a63a", fillOpacity: 0.95 }).bindPopup(box).addTo(layer);
+  }
+}
+
+// ---- Loading ---------------------------------------------------------------
+const whenText = (unix) => new Date(unix * 1000).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+async function load() {
+  if (!token()) { $("signin").classList.remove("hidden"); $("meetupsEmpty").textContent = "Sign in to see rides near you."; $("reportsEmpty").textContent = "Sign in to see reports."; return; }
+  if (!state.position) return;
+  const here = { latitude: state.position.lat, longitude: state.position.lon };
+  try {
+    const [board, road] = await Promise.all([api("/api/community/meetups", { ...here, radius_km: state.radiusKm }), api("/api/road/conditions", { ...here, radius_km: 25 })]);
+    state.meetups = board.meetups; state.reports = road.conditions.filter((condition) => condition.source === "riders"); state.error = null;
+  } catch (error) {
+    state.error = error.status === 401 ? "Your sign-in has expired. Sign in again on the Marie tab." : error.message;
+    if (error.status === 401) $("signin").classList.remove("hidden");
+  }
+  render(); draw();
+}
+function render() {
+  const list = $("meetups"); list.replaceChildren();
+  for (const meetup of state.meetups) {
+    const item = el("li", "item s1");
+    item.append(el("div", "tag", meetup.mine ? "Your post" : `Posted by ${meetup.host}`), el("div", "title", meetup.title));
+    const meta = [whenText(meetup.starts_unix), meetup.place];
+    if (meetup.distance_km != null && state.located) meta.push(`${distanceText(meetup.distance_km)} ${compass(bearingBetween(state.position, { lat: meetup.latitude, lon: meetup.longitude }))}`);
+    meta.push(`${meetup.going} going`);
+    item.append(el("div", "meta", meta.join(" · ")));
+    if (meetup.details) item.append(el("div", "note", meetup.details));
+    const buttons = el("div", "btns");
+    const add = (text, action) => { const button = el("button", "", text); button.type = "button"; button.onclick = action; buttons.append(button); };
+    if (!meetup.mine) add(meetup.im_going ? "Can't make it" : "I'm in", async () => {
+      try { const reply = await api("/api/community/meetups/going", { id: meetup.id, going: !meetup.im_going }); Object.assign(meetup, { going: reply.meetup.going, im_going: reply.meetup.im_going }); render(); }
+      catch (error) { state.error = error.message; load(); }
+    });
+    add("Show on map", () => { map?.setView([meetup.latitude, meetup.longitude], 14); $("map").scrollIntoView({ behavior: "smooth", block: "nearest" }); });
+    const directions = el("a", "", "Directions"); directions.target = "_blank"; directions.rel = "noopener";
+    directions.href = `https://www.google.com/maps/dir/?api=1&destination=${meetup.latitude},${meetup.longitude}`; buttons.append(directions);
+    if (meetup.mine) add("Delete", async () => { if (!confirm(`Delete "${meetup.title}"?`)) return; try { await api("/api/community/meetups/delete", { id: meetup.id }); } catch {} load(); });
+    item.append(buttons); list.append(item);
+  }
+  const empty = $("meetupsEmpty"); empty.classList.toggle("hidden", state.meetups.length > 0);
+  empty.textContent = state.error || `No rides posted within ${distanceText(state.radiusKm)} yet. Post the first one.`;
+
+  const reports = $("reports"); reports.replaceChildren();
+  for (const report of state.reports) {
+    const item = el("li", "item s2");
+    item.append(el("div", "title", report.title.replace(/^Rider report: /, "").replace(/^./, (letter) => letter.toUpperCase())));
+    item.append(el("div", "meta", [report.distance_km != null ? `${distanceText(report.distance_km)} ${compass(report.bearing_deg)}` : null, report.detail].filter(Boolean).join(" · ")));
+    reports.append(item);
+  }
+  const none = $("reportsEmpty"); none.classList.toggle("hidden", state.reports.length > 0);
+  none.textContent = state.error ? "" : `No rider reports within ${distanceText(25)} right now.`;
+}
+const radius = $("radius");
+for (const km of [25, 80, 150, 300]) { const option = el("option", "", distanceText(km)); option.value = String(km); radius.append(option); }
+radius.value = String(state.radiusKm);
+radius.onchange = () => { state.radiusKm = Number(radius.value); store.set("marie.community.radius", state.radiusKm); load(); };
+$("refresh").onclick = () => start();
+
+// ---- Posting ---------------------------------------------------------------
+const pad = (n) => String(n).padStart(2, "0");
+function openPost() {
+  if (!token()) return void $("signin").scrollIntoView({ behavior: "smooth" });
+  state.posting = true; state.pin = null; pinMarker?.remove(); pinMarker = null;
+  // Default: next Saturday at 9 in the morning, local time.
+  const when = new Date(); when.setDate(when.getDate() + ((6 - when.getDay() + 7) % 7 || 7)); when.setHours(9, 0, 0, 0);
+  $("pWhen").value = `${when.getFullYear()}-${pad(when.getMonth() + 1)}-${pad(when.getDate())}T${pad(when.getHours())}:${pad(when.getMinutes())}`;
+  for (const id of ["pTitle", "pPlace", "pDetails"]) $(id).value = "";
+  $("postError").textContent = ""; $("pinNote").textContent = "Tap the map to drop the pin on the meeting place. Choose somewhere public, not your home.";
+  $("postForm").classList.remove("hidden"); $("postOpen").disabled = true;
+  $("mapHint").textContent = "Tap the map to place the meeting point.";
+  $("postForm").scrollIntoView({ behavior: "smooth", block: "nearest" }); $("pTitle").focus({ preventScroll: true });
+}
+function closePost() {
+  state.posting = false; pinMarker?.remove(); pinMarker = null; state.pin = null;
+  $("postForm").classList.add("hidden"); $("postOpen").disabled = false;
+  $("mapHint").textContent = "Red pins are rides and meetups; amber dots are hazards riders reported.";
+}
+$("postOpen").onclick = openPost; $("postCancel").onclick = closePost;
+$("pinHere").onclick = () => {
+  if (!state.located) return void ($("postError").textContent = "Your location isn't known yet. Tap the map instead.");
+  setPin(state.position.lat, state.position.lon); map?.setView([state.position.lat, state.position.lon], 15);
+};
+$("postForm").onsubmit = async (event) => {
+  event.preventDefault();
+  const starts = new Date($("pWhen").value).getTime();
+  if (!state.pin) return void ($("postError").textContent = "Tap the map to place the meeting point.");
+  if (!Number.isFinite(starts) || starts <= Date.now()) return void ($("postError").textContent = "Pick a time in the future.");
+  $("postSubmit").disabled = true; $("postError").textContent = "";
+  try {
+    await api("/api/community/meetups/create", { title: $("pTitle").value, place: $("pPlace").value, details: $("pDetails").value,
+      latitude: state.pin.lat, longitude: state.pin.lon, starts_unix: Math.floor(starts / 1000) });
+    closePost(); await load();
+  } catch (error) { $("postError").textContent = error.message; }
+  $("postSubmit").disabled = false;
+};
+
+// ---- Hazard reports --------------------------------------------------------
+$("reportOpen").onclick = () => $("reportBox").classList.toggle("hidden");
+for (const hazard of HAZARDS) {
+  const chip = el("button", "chip", hazard.name); chip.type = "button";
+  chip.onclick = async () => {
+    if (!state.located) return void ($("reportNote").textContent = "Your location isn't known, so the report can't be placed.");
+    try { await reportHazard(hazard.id, state.position); $("reportBox").classList.add("hidden"); $("reportNote").textContent = `Reported: ${hazard.name.toLowerCase()} where you are. Thank you.`; load(); }
+    catch (error) { $("reportNote").textContent = error.message; }
+  };
+  $("reportKinds").append(chip);
+}
+
+// ---- Start -----------------------------------------------------------------
+async function start() {
+  try {
+    state.position = await locate(); state.located = true; $("where").textContent = "Near you";
+    map?.setView([state.position.lat, state.position.lon], 10);
+  } catch (error) {
+    // Without a live fix, fall back to the last area this device was in.
+    state.position = lastPosition(); state.located = false;
+    $("where").textContent = state.position ? "Showing the last area you were in" : error.message;
+    if (!state.position) { $("meetupsEmpty").textContent = error.message; $("reportsEmpty").textContent = ""; }
+  }
+  load();
+}
+if (!token()) $("signin").classList.remove("hidden");
+startMap().then(start);
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/marie/sw.js", { scope: "/marie/" }).catch(() => {});
+</script>
+</body>
+</html>

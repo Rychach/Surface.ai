@@ -84,6 +84,42 @@ impl HazardMap {
             .retain(|report| now_unix - report.reported_at_unix <= MAX_AGE_SECONDS);
     }
 
+    /// Every fresh hazard within `radius_km`, nearest first, in the same
+    /// shape as official road conditions so the Ride page shows one list.
+    pub fn nearby_conditions(&self, latitude: f64, longitude: f64, radius_km: f64, now_unix: i64) -> Vec<crate::road_conditions::Condition> {
+        let mut found: Vec<crate::road_conditions::Condition> = self
+            .reports
+            .iter()
+            .filter(|report| now_unix - report.reported_at_unix <= MAX_AGE_SECONDS)
+            .filter_map(|report| {
+                let distance = distance_m(latitude, longitude, report.latitude, report.longitude) / 1_000.0;
+                if distance > radius_km {
+                    return None;
+                }
+                let minutes = ((now_unix - report.reported_at_unix).max(0) + 30) / 60;
+                let label = material_label(report.material);
+                Some(crate::road_conditions::Condition {
+                    id: format!("rider-{:.5}-{:.5}-{label}", report.latitude, report.longitude),
+                    source: "riders",
+                    kind: "hazard",
+                    severity: 2,
+                    title: format!("Rider report: {}", label.trim_start_matches("an ").trim_start_matches("a ")),
+                    detail: if minutes <= 1 { "Reported just now".to_owned() } else { format!("Reported {minutes} min ago") },
+                    road: String::new(),
+                    place: String::new(),
+                    latitude: Some(report.latitude),
+                    longitude: Some(report.longitude),
+                    starts_unix: Some(report.reported_at_unix),
+                    ends_unix: Some(report.reported_at_unix + MAX_AGE_SECONDS),
+                    distance_km: Some((distance * 10.0).round() / 10.0),
+                    bearing_deg: Some(bearing_deg(latitude, longitude, report.latitude, report.longitude).round()),
+                })
+            })
+            .collect();
+        found.sort_by(|a, b| a.distance_km.unwrap_or(0.0).total_cmp(&b.distance_km.unwrap_or(0.0)));
+        found
+    }
+
     pub fn len(&self) -> usize {
         self.reports.len()
     }
@@ -140,6 +176,10 @@ fn material_label(material: SurfaceMaterial) -> &'static str {
         SurfaceMaterial::Water => "water",
         SurfaceMaterial::Mud => "mud",
         SurfaceMaterial::UnknownLiquid => "an unknown liquid",
+        SurfaceMaterial::Gravel => "gravel",
+        SurfaceMaterial::Debris => "debris",
+        SurfaceMaterial::Pothole => "a pothole",
+        SurfaceMaterial::Ice => "ice",
     }
 }
 

@@ -44,15 +44,22 @@ pub struct VoiceAgentState {
     pub memory: Option<Arc<RiderMemory>>,
     /// Owner's manuals the rider supplied, matched to their garage bike.
     pub manuals: Option<Arc<crate::owner_manual::OwnerManuals>>,
+    /// Each rider's maintenance and repair log from the Garage page.
+    pub garage: Option<Arc<crate::garage::GarageStore>>,
 }
 
 impl VoiceAgentState {
     pub fn new(latest_frame: Arc<RwLock<Option<Value>>>, hazards: Arc<RwLock<HazardMap>>) -> Self {
-        Self { latest_frame, hazards, alerts_muted: Arc::new(AtomicBool::new(false)), memory: None, manuals: None }
+        Self { latest_frame, hazards, alerts_muted: Arc::new(AtomicBool::new(false)), memory: None, manuals: None, garage: None }
     }
 
     pub fn with_memory(mut self, memory: Arc<RiderMemory>) -> Self {
         self.memory = Some(memory);
+        self
+    }
+
+    pub fn with_garage(mut self, garage: Arc<crate::garage::GarageStore>) -> Self {
+        self.garage = Some(garage);
         self
     }
 
@@ -129,7 +136,7 @@ pub fn function_declarations() -> Value {
             },
             {
                 "name": "get_garage",
-                "description": "List the motorcycles saved in the rider's garage. Call this for questions about their bikes.",
+                "description": "List the motorcycles saved in the rider's garage, each with its maintenance and repair log (repairs still needed, maintenance that is due, recent work, odometer), and their riding gear (helmets, jackets, airbag vests, pants, boots, gloves). The bike marked active is the one they are riding. Call this for questions about their bikes or gear, what needs fixing, what is due, or when something was last done.",
                 "parameters": {"type": "OBJECT", "properties": {}}
             },
             {
@@ -224,6 +231,16 @@ pub fn function_declarations() -> Value {
                         "model": {"type": "STRING", "description": "Model if named, e.g. 'Multistrada V4 S'."}
                     },
                     "required": ["question"]
+                }
+            },
+            {
+                "name": "get_road_conditions",
+                "description": "Check official road conditions around the rider right now: Caltrans lane and road closures, chain controls and highway sign messages, CHP traffic incidents (collisions, hazards, flooding), National Weather Service alerts, and hazards other riders reported. Covers California; weather alerts cover the whole US. Call this for 'any closures or accidents near me', 'what's the road like ahead', 'is there a wind advisory', 'do I need chains'. Results are nearest first with distance in kilometres and a compass bearing from the rider.",
+                "parameters": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "radius_km": {"type": "NUMBER", "description": "How far around the rider to look, in kilometres. Default 25, at most 80."}
+                    }
                 }
             },
             {
@@ -348,13 +365,13 @@ pub fn function_declarations() -> Value {
             },
             {
                 "name": "report_road_hazard",
-                "description": "Log a road-surface hazard (oil, water, mud, or an unknown slick patch) at the rider's current location so other riders get warned. Call this when the rider says something like 'report oil on the road' or 'there's a wet patch here'.",
+                "description": "Log a road-surface hazard (oil, water, mud, an unknown slick patch, gravel or sand, debris, a pothole, or ice) at the rider's current location so other riders get warned. Call this when the rider says something like 'report oil on the road' or 'there's a wet patch here'.",
                 "parameters": {
                     "type": "OBJECT",
                     "properties": {
                         "material": {
                             "type": "STRING",
-                            "enum": ["oil", "water", "mud", "unknown_liquid"],
+                            "enum": ["oil", "water", "mud", "unknown_liquid", "gravel", "debris", "pothole", "ice"],
                             "description": "The kind of hazard the rider is reporting."
                         }
                     },
@@ -450,14 +467,15 @@ async fn dispatch_tool(state: &VoiceAgentState, session: &SessionContext, name: 
         }
         "lookup_traffic_law" => crate::rider_law::lookup(args),
         "riding_coach" => crate::riding_coach::lookup(args),
-        "lookup_rider_aid" => crate::rider_aids::lookup(args, garage_bike(session).await),
+        "lookup_rider_aid" => crate::rider_aids::lookup(args, garage_bike(state, session).await),
         "lookup_owner_manual" => match &state.manuals {
-            Some(manuals) => manuals.lookup(args, garage_bike(session).await),
+            Some(manuals) => manuals.lookup(args, garage_bike(state, session).await),
             None => json!({"status": "no_manual", "message": "No owner's manuals are loaded on this server."}),
         },
         "get_ride_status" => get_ride_status(state).await,
+        "get_road_conditions" => get_road_conditions(state, session, args).await,
         "get_profile" => get_profile(session).await,
-        "get_garage" => get_garage(session).await,
+        "get_garage" => get_garage(state, session).await,
         "get_my_location" => get_my_location(state, session).await,
         "get_current_route" => get_current_route(session).await,
         "start_navigation" => start_navigation(session, args).await,
@@ -555,9 +573,14 @@ async fn rider_fix(state: &VoiceAgentState, session: &SessionContext) -> Option<
     .filter(is_fresh)
 }
 
-/// The rider's first saved motorcycle as (make, model), from the garage the
-/// phone shares with the voice session.
-async fn garage_bike(session: &SessionContext) -> Option<(String, String)> {
+/// The rider's motorcycle as (make, model): the active bike in their paddock,
+/// or else the first one in the garage the phone shares with the voice session.
+async fn garage_bike(state: &VoiceAgentState, session: &SessionContext) -> Option<(String, String)> {
+    if let (Some(store), Some(account)) = (&state.garage, &session.account) {
+        if let Some(bike) = store.active_bike(&account.email).await {
+            return Some(bike);
+        }
+    }
     let context = session.device_context.read().await;
     let bike = context.get("garage")?.as_array()?.first()?;
     let make = bike.get("make").and_then(Value::as_str).unwrap_or("").trim().to_owned();
@@ -823,14 +846,27 @@ async fn save_place(session: &SessionContext, args: &Value) -> Value {
     json!({"status": "requested", "saved": name, "address": address})
 }
 
-async fn get_garage(session: &SessionContext) -> Value {
+async fn get_garage(state: &VoiceAgentState, session: &SessionContext) -> Value {
+    // The paddock (bikes, their maintenance logs, gear) lives on the server,
+    // so it is available even before the phone has shared anything.
+    let paddock = match (&state.garage, &session.account) {
+        (Some(store), Some(account)) => store.summary(&account.email).await,
+        _ => None,
+    };
     let context = session.device_context.read().await;
-    match context.get("garage") {
+    let mut result = match context.get("garage") {
         Some(garage) if !garage.is_null() => {
             json!({"status": "ok", "garage": garage, "helmets": context.get("helmets").cloned().unwrap_or(Value::Null)})
         }
+        _ if paddock.is_some() => json!({"status": "ok"}),
         _ => json!({"status": "no_data", "message": "The phone hasn't shared the garage yet."}),
+    };
+    if let Some(paddock) = paddock {
+        // The paddock is the fuller record: it replaces the phone's short list.
+        result["garage"] = paddock["motorcycles"].clone();
+        result["gear"] = paddock["gear"].clone();
     }
+    result
 }
 
 async fn get_profile(session: &SessionContext) -> Value {
@@ -877,12 +913,48 @@ async fn get_ride_status(state: &VoiceAgentState) -> Value {
     })
 }
 
+/// Official conditions and rider reports near the rider, trimmed to what is
+/// worth saying aloud.
+async fn get_road_conditions(state: &VoiceAgentState, session: &SessionContext, args: &Value) -> Value {
+    let Some((latitude, longitude)) = rider_location(state, session).await else {
+        return json!({"status": "no_location", "message": "The phone hasn't shared a location yet, so nearby conditions can't be checked."});
+    };
+    let radius_km = args.get("radius_km").and_then(Value::as_f64).unwrap_or(25.0).clamp(1.0, crate::road_conditions::MAX_RADIUS_KM);
+    let report = crate::road_conditions::nearby(latitude, longitude, radius_km).await;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|elapsed| elapsed.as_secs() as i64).unwrap_or(0);
+    let mut conditions = state.hazards.read().await.nearby_conditions(latitude, longitude, radius_km, now);
+    // Signs mostly repeat what the closures and incidents already say.
+    conditions.extend(report.conditions.into_iter().filter(|condition| condition.kind != "sign"));
+    let total = conditions.len();
+    let listed: Vec<Value> = conditions
+        .iter()
+        .take(10)
+        .map(|condition| {
+            json!({
+                "what": condition.title, "detail": condition.detail, "road": condition.road, "where": condition.place,
+                "distance_km": condition.distance_km, "bearing_deg": condition.bearing_deg, "seriousness_1_to_3": condition.severity,
+                "from": match condition.source { "caltrans" => "Caltrans", "chp" => "CHP", "nws" => "National Weather Service", _ => "another rider" },
+            })
+        })
+        .collect();
+    let unavailable: Vec<&str> = report.sources.iter().filter(|source| !source.ok).map(|source| source.name).collect();
+    json!({
+        "status": "ok", "radius_km": radius_km, "count": total, "conditions": listed,
+        "sources_unavailable": unavailable,
+        "note": if total == 0 { "Nothing reported in range. That means no reports, not a guarantee the road is clear." } else { "Nearest first; weather alerts cover the rider's area. Mention only what matters for the question." },
+    })
+}
+
 fn parse_material(value: &str) -> Option<SurfaceMaterial> {
     match value.to_lowercase().as_str() {
         "oil" => Some(SurfaceMaterial::Oil),
         "water" => Some(SurfaceMaterial::Water),
         "mud" => Some(SurfaceMaterial::Mud),
         "unknown_liquid" | "unknown" => Some(SurfaceMaterial::UnknownLiquid),
+        "gravel" | "sand" => Some(SurfaceMaterial::Gravel),
+        "debris" => Some(SurfaceMaterial::Debris),
+        "pothole" => Some(SurfaceMaterial::Pothole),
+        "ice" => Some(SurfaceMaterial::Ice),
         _ => None,
     }
 }
@@ -1044,6 +1116,28 @@ mod tests {
         let result = dispatch(&empty_state(), &ctx, "get_profile", &json!({})).await;
         assert_eq!(result["account"]["email"], "rider@example.com");
         assert_eq!(result["rider_profile"]["emergency_name"], "Sam");
+    }
+
+    #[tokio::test]
+    async fn get_garage_includes_the_riders_own_paddock() {
+        let store = Arc::new(crate::garage::GarageStore::in_memory());
+        let paddock: crate::garage::Paddock = serde_json::from_value(json!({
+            "bikes": [{"id": "b1", "year": 2025, "make": "Yamaha", "model": "MT-10", "trim": "SP", "log": {"odometer": 5200, "unit": "mi", "records": [
+                {"id": "r1", "part": "front_brake", "kind": "repair", "title": "Pads nearly worn", "date": "2026-12-01"}
+            ]}}],
+            "gear": [{"id": "g1", "category": "helmet", "brand": "Acme", "model": "Roadster", "size": "M"}]
+        })).unwrap();
+        store.replace("rider@example.com", paddock).await.unwrap();
+        let state = empty_state().with_garage(store);
+        let (ctx, _rx) = session();
+        let result = dispatch(&state, &ctx, "get_garage", &json!({})).await;
+        assert_eq!(result["status"], "ok", "the paddock is on the server, so the phone needn't have shared anything");
+        assert_eq!(result["garage"][0]["name"], "2025 Yamaha MT-10 SP");
+        assert_eq!(result["garage"][0]["maintenance"]["repairs_needed"][0]["what"], "Pads nearly worn");
+        assert_eq!(result["gear"][0]["kind"], "helmet");
+        assert_eq!(garage_bike(&state, &ctx).await, Some(("Yamaha".to_owned(), "MT-10 SP".to_owned())));
+        let (stranger, _rx) = SessionContext::new(None);
+        assert!(dispatch(&state, &stranger, "get_garage", &json!({})).await.get("gear").is_none());
     }
 
     #[tokio::test]

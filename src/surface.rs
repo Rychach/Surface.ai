@@ -7,6 +7,10 @@ pub enum SurfaceMaterial {
     Water,
     Mud,
     UnknownLiquid,
+    Gravel,
+    Debris,
+    Pothole,
+    Ice,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -45,6 +49,10 @@ pub fn validate(observation: SurfaceHazardObservation) -> Option<SurfaceHazardAl
         SurfaceMaterial::Water => "water",
         SurfaceMaterial::Mud => "mud",
         SurfaceMaterial::UnknownLiquid => "unknown liquid",
+        SurfaceMaterial::Gravel => "gravel",
+        SurfaceMaterial::Debris => "debris",
+        SurfaceMaterial::Pothole => "pothole",
+        SurfaceMaterial::Ice => "ice",
     };
     Some(SurfaceHazardAlert {
         material: observation.material,

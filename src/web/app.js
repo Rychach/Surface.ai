@@ -1,0 +1,140 @@
+// Shared by every Surface page: the bottom navigation, sign-in token, and a
+// few helpers. Importing this file adds the navigation bar.
+export const $ = (id) => document.getElementById(id);
+export const store = {
+  get(key, fallback) { try { const v = localStorage.getItem(key); return v === null ? fallback : JSON.parse(v); } catch { return fallback; } },
+  set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch {} },
+};
+export const el = (tag, className, text) => {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+};
+export const token = () => store.get("marie.token", null);
+export const newId = () => (crypto.randomUUID ? crypto.randomUUID() : `i-${Date.now()}-${Math.floor(Math.random() * 1e9)}`);
+
+export class ApiError extends Error { constructor(status, message) { super(message); this.status = status; } }
+export async function api(path, body = {}) {
+  const headers = { "Content-Type": "application/json" };
+  if (token()) headers.Authorization = `Bearer ${token()}`;
+  let response;
+  try { response = await fetch(path, { method: "POST", headers, body: JSON.stringify(body) }); }
+  catch { throw new ApiError(0, "Can't reach Surface. Check your connection."); }
+  let reply = {};
+  try { reply = await response.json(); } catch {}
+  if (!response.ok) throw new ApiError(response.status, reply.error || `Server error ${response.status}`);
+  return reply;
+}
+
+// ---- Units: miles or kilometres, following the active bike's odometer -----
+export function unit() {
+  const paddock = store.get("marie.paddock", null);
+  const bike = paddock?.bikes?.find((each) => each.id === paddock.active_bike) || paddock?.bikes?.[0];
+  return bike?.log?.unit === "km" ? "km" : "mi";
+}
+export function activeBikeName() {
+  const paddock = store.get("marie.paddock", null);
+  const bike = paddock?.bikes?.find((each) => each.id === paddock.active_bike) || paddock?.bikes?.[0];
+  return bike ? [bike.year || "", bike.make, bike.model, bike.trim].filter(Boolean).join(" ") : "";
+}
+// "0.3 mi", "12 mi", "450 m", "3.2 km"
+export function distanceText(km) {
+  if (km == null) return "";
+  if (unit() === "mi") { const mi = km * 0.621371; return mi < 0.1 ? `${Math.round(mi * 5280 / 50) * 50 || 50} ft` : `${mi < 10 ? mi.toFixed(1) : Math.round(mi)} mi`; }
+  return km < 1 ? `${Math.max(50, Math.round(km * 20) * 50)} m` : `${km < 10 ? km.toFixed(1) : Math.round(km)} km`;
+}
+export const speedText = (mps) => (mps == null ? "–" : String(Math.round(mps * (unit() === "mi" ? 2.23694 : 3.6))));
+export const speedUnit = () => (unit() === "mi" ? "mph" : "km/h");
+export function compass(bearing) {
+  if (bearing == null) return "";
+  return ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"][Math.round(bearing / 45) % 8];
+}
+export function kmBetween(a, b) {
+  const rad = Math.PI / 180, dLat = (b.lat - a.lat) * rad, dLon = (b.lon - a.lon) * rad;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2;
+  return 6371 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+}
+export function bearingBetween(a, b) {
+  const rad = Math.PI / 180, dLon = (b.lon - a.lon) * rad;
+  const y = Math.sin(dLon) * Math.cos(b.lat * rad);
+  const x = Math.cos(a.lat * rad) * Math.sin(b.lat * rad) - Math.sin(a.lat * rad) * Math.cos(b.lat * rad) * Math.cos(dLon);
+  return (Math.atan2(y, x) / rad + 360) % 360;
+}
+
+// ---- Position: the last fix is remembered so pages open on the right area --
+export const lastPosition = () => store.get("marie.lastPosition", null);
+export function rememberPosition(lat, lon) { store.set("marie.lastPosition", { lat: Math.round(lat * 1000) / 1000, lon: Math.round(lon * 1000) / 1000 }); }
+export function locate() {
+  return new Promise((resolve, reject) => {
+    if (!navigator.geolocation) return reject(new Error("This device has no location service."));
+    navigator.geolocation.getCurrentPosition(
+      (fix) => { rememberPosition(fix.coords.latitude, fix.coords.longitude); resolve({ lat: fix.coords.latitude, lon: fix.coords.longitude }); },
+      (error) => reject(new Error(error.code === 1 ? "Location is turned off for Surface. Allow it in your browser or system settings." : "Couldn't get your location.")),
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 });
+  });
+}
+
+// ---- Rider hazard reports ---------------------------------------------------
+export const HAZARDS = [
+  { id: "oil", name: "Oil" }, { id: "water", name: "Standing water" }, { id: "gravel", name: "Gravel or sand" }, { id: "debris", name: "Debris" },
+  { id: "pothole", name: "Pothole" }, { id: "mud", name: "Mud" }, { id: "ice", name: "Ice" }, { id: "unknown_liquid", name: "Something slick" },
+];
+export async function reportHazard(material, position) {
+  const response = await fetch("/api/hazards/report", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ latitude: position.lat, longitude: position.lon, material, confidence: 0.8 }) });
+  if (!response.ok) throw new Error("The report wasn't accepted.");
+}
+
+// ---- Map (Leaflet, loaded on demand) ----------------------------------------
+let leaflet = null;
+export function loadMap() {
+  leaflet ||= new Promise((resolve, reject) => {
+    const css = document.createElement("link"); css.rel = "stylesheet"; css.href = "/marie/leaflet.css"; document.head.append(css);
+    const script = document.createElement("script"); script.src = "/marie/leaflet.js";
+    script.onload = () => resolve(window.L); script.onerror = () => reject(new Error("The map couldn't load."));
+    document.head.append(script);
+  });
+  return leaflet;
+}
+export function addTiles(L, map) {
+  map.attributionControl?.setPrefix('<a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a>');
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors' }).addTo(map);
+}
+
+// ---- Navigation bar ---------------------------------------------------------
+const PAGES = [
+  { href: "/marie/", name: "Marie", icon: "M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z" },
+  { href: "/marie/ride", name: "Ride", icon: "M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z" },
+  { href: "/marie/garage", name: "Garage", icon: "M22 9.3 12 3 2 9.3V21h3v-8h14v8h3V9.3zM7 15h10v2H7v-2zm0 4h10v2H7v-2z" },
+  { href: "/marie/community", name: "Community", icon: "M16 11a3 3 0 1 0-3-3 3 3 0 0 0 3 3zm-8 0a3 3 0 1 0-3-3 3 3 0 0 0 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5C15 14.17 10.33 13 8 13zm8 0c-.29 0-.62.02-.97.05A4.22 4.22 0 0 1 17 16.5V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z" },
+];
+function addNavigation() {
+  if (document.getElementById("surfaceNav")) return;
+  const style = document.createElement("style");
+  style.textContent = `
+    #surfaceNav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 1000; display: flex; justify-content: center;
+      background: rgba(15, 15, 20, .94); backdrop-filter: blur(10px); border-top: 1px solid #2a2a34; padding-bottom: env(safe-area-inset-bottom); }
+    #surfaceNav a { flex: 1; max-width: 150px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 4px 7px;
+      color: #a2a2b0; text-decoration: none; font: 600 11px/1.2 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    #surfaceNav a[aria-current=page] { color: #f4f4f6; }
+    #surfaceNav a[aria-current=page] svg { fill: #e8453c; }
+    #surfaceNav svg { width: 22px; height: 22px; fill: currentColor; }
+    #surfaceNav a:focus-visible { outline: 2px solid #e8453c; outline-offset: -2px; border-radius: 8px; }
+    body { padding-bottom: calc(58px + env(safe-area-inset-bottom)) !important; }
+    #toast { bottom: calc(72px + env(safe-area-inset-bottom)) !important; }`;
+  document.head.append(style);
+  const nav = el("nav"); nav.id = "surfaceNav"; nav.setAttribute("aria-label", "Surface");
+  const here = location.pathname.replace(/\/$/, "") || "/marie";
+  for (const page of PAGES) {
+    const link = el("a"); link.href = page.href;
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"); svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("aria-hidden", "true");
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path"); path.setAttribute("d", page.icon); svg.append(path);
+    link.append(svg, el("span", "", page.name));
+    if (page.href.replace(/\/$/, "") === here) link.setAttribute("aria-current", "page");
+    nav.append(link);
+  }
+  document.body.append(nav);
+}
+if (document.body) addNavigation(); else document.addEventListener("DOMContentLoaded", addNavigation);

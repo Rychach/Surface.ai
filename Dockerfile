@@ -46,6 +46,9 @@ COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 ENV HUD_BIND_HOST=0.0.0.0 \
     HUD_ACCOUNTS_PATH=/data/accounts.json \
     HUD_MEMORY_PATH=/data/rider_memory.json \
+    HUD_GARAGE_PATH=/data/garage.json \
+    HUD_RIDES_PATH=/data/rides.json \
+    HUD_COMMUNITY_PATH=/data/community.json \
     HUD_MANUALS_DIR=/data/manuals
 EXPOSE 8787
 
