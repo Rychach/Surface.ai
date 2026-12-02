@@ -81,9 +81,8 @@ export const HAZARDS = [
   { id: "pothole", name: "Pothole" }, { id: "mud", name: "Mud" }, { id: "ice", name: "Ice" }, { id: "unknown_liquid", name: "Something slick" },
 ];
 export async function reportHazard(material, position) {
-  const response = await fetch("/api/hazards/report", { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ latitude: position.lat, longitude: position.lon, material, confidence: 0.8 }) });
-  if (!response.ok) throw new Error("The report wasn't accepted.");
+  if (!token()) throw new Error("Sign in to report a hazard.");
+  await api("/api/hazards/report", { latitude: position.lat, longitude: position.lon, material, confidence: 0.8 });
 }
 
 // ---- Map (Leaflet, loaded on demand) ----------------------------------------

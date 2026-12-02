@@ -165,6 +165,13 @@
       <button class="icon-btn" id="signOut">Sign out</button>
       <button class="icon-btn" id="closeMemory">Close</button>
     </div>
+    <h2 style="margin-top:22px">Your account and data</h2>
+    <p class="sub">Get a copy of everything Surface stores about you, or end your sign-in on every device.</p>
+    <div class="row">
+      <button class="icon-btn" id="downloadData">Download my data</button>
+      <button class="icon-btn" id="signOutEverywhere">Sign out everywhere</button>
+    </div>
+    <p class="sub" id="accountNote" role="status" style="margin-top:10px"></p>
   </div>
 </div>
 
@@ -370,14 +377,20 @@ function addTool(name) {
   line.className = "tool"; line.textContent = TOOL_LABELS[name] || name.replaceAll("_", " ");
   addToFeed(line); state.lastRole = null; state.lastBubble = null;
 }
-function addMapAction(url, label) {
+// Links Marie may open: maps apps only. Anything else is ignored, whatever
+// the command says, so a hijacked conversation can't send the rider elsewhere.
+function mapsLink(url) {
   let safe;
-  try { safe = new URL(url); } catch { return; }
-  const allowed = safe.protocol === "https:" && (
+  try { safe = new URL(url); } catch { return null; }
+  const allowed = safe.protocol === "https:" && !safe.username && !safe.password && !safe.port && (
     (safe.hostname === "www.google.com" && safe.pathname.startsWith("/maps")) ||
     safe.hostname === "maps.apple.com" ||
     ((safe.hostname === "waze.com" || safe.hostname === "www.waze.com") && safe.pathname.startsWith("/ul")));
-  if (!allowed) return;
+  return allowed ? safe : null;
+}
+function addMapAction(url, label) {
+  const safe = mapsLink(url);
+  if (!safe) return;
   const card = document.createElement("div"); card.className = "action";
   const link = Object.assign(document.createElement("a"), { href: safe.href, target: "_blank", rel: "noopener", textContent: "Open in maps ›" });
   const note = Object.assign(document.createElement("span"), { textContent: label || "" });
@@ -488,7 +501,10 @@ async function pollCommands() {
   try {
     const reply = await api("/api/voice/vapi/commands", { surface_session: state.session });
     for (const command of reply.commands || []) {
-      if (command.action === "open_url") { addMapAction(command.url, command.label); window.open(command.url, "_blank", "noopener"); }
+      if (command.action === "open_url") {
+        const safe = mapsLink(command.url);
+        if (safe) { addMapAction(safe.href, command.label); window.open(safe.href, "_blank", "noopener"); }
+      }
       else if (command.action) toast(`Marie: ${command.action.replaceAll("_", " ")}`);
     }
   } catch {}
@@ -529,6 +545,26 @@ async function loadMemory() {
     list.replaceChildren(Object.assign(document.createElement("p"), { className: "sub", textContent: error.message }));
   }
 }
+$("downloadData").onclick = async () => {
+  const code = prompt("Enter the 6-digit code from your authenticator app to download your data.");
+  if (code === null) return;
+  $("accountNote").textContent = "Preparing your data…";
+  try {
+    const data = await api("/api/account/export", { code: code.trim() });
+    const file = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+    const link = Object.assign(document.createElement("a"), { href: URL.createObjectURL(file), download: "surface-my-data.json" });
+    document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+    $("accountNote").textContent = "Your data was downloaded as surface-my-data.json. Ride routes stay on your devices and aren't in it.";
+  } catch (error) {
+    if (error.status === 401 && /sign in/i.test(error.message)) { signOut(); return; }
+    $("accountNote").textContent = error.message;
+  }
+};
+$("signOutEverywhere").onclick = async () => {
+  if (!confirm("Sign out of Surface on every device, including this one?")) return;
+  try { await api("/api/account/sessions/revoke", {}); toast("Signed out everywhere."); } catch (error) { toast(error.message); return; }
+  signOut();
+};
 $("openMemory").onclick = () => { $("memorySheet").classList.remove("hidden"); loadMemory(); };
 $("closeMemory").onclick = () => $("memorySheet").classList.add("hidden");
 $("memorySheet").onclick = (event) => { if (event.target === $("memorySheet")) $("memorySheet").classList.add("hidden"); };

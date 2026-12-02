@@ -61,13 +61,7 @@ pub struct RideStore {
 
 impl RideStore {
     pub async fn load(path: PathBuf) -> Self {
-        let riders = match tokio::fs::read(&path).await {
-            Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|error| {
-                eprintln!("Rides file {} could not be read ({error}); starting empty.", path.display());
-                HashMap::new()
-            }),
-            Err(_) => HashMap::new(),
-        };
+        let riders = crate::secure_store::load_json_or_exit(&path, "the rides file");
         Self { path: Some(path), riders: RwLock::new(riders) }
     }
 
@@ -118,7 +112,7 @@ impl RideStore {
     async fn persist(&self) {
         let Some(path) = &self.path else { return };
         let Ok(snapshot) = serde_json::to_vec_pretty(&*self.riders.read().await) else { return };
-        crate::garage::write_private(path, &snapshot).await;
+        crate::garage::write_private(path, snapshot).await;
     }
 }
 

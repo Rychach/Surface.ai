@@ -17,6 +17,8 @@ const MAX_AGE_SECONDS: i64 = 1_800;
 /// Cap the number of hazards surfaced at once so the rider sees the most
 /// relevant ones instead of everything nearby.
 const MAX_RELEVANT_ALERTS: usize = 3;
+/// The most hazards kept at once; the oldest are dropped beyond this.
+const MAX_REPORTS: usize = 1_000;
 
 /// A single hazard sighting, either from this rider's own sensors or
 /// crowd-sourced from another rider or manual report.
@@ -74,6 +76,14 @@ impl HazardMap {
                 existing.source = report.source;
                 return;
             }
+        }
+        // Old reports go first, and the list has a ceiling, so reports can't
+        // grow the server's memory without limit.
+        self.prune(report.reported_at_unix);
+        if self.reports.len() >= MAX_REPORTS {
+            let extra = self.reports.len() + 1 - MAX_REPORTS;
+            self.reports.sort_by_key(|existing| existing.reported_at_unix);
+            self.reports.drain(..extra);
         }
         self.reports.push(report);
     }

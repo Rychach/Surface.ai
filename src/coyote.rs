@@ -13,6 +13,10 @@ pub struct CoyoteWebhookAlert {
 }
 
 pub fn verify_coyote_signature(body: &[u8], signature_hex: &str, secret: &str) -> bool {
+    // An empty secret would let anyone sign a request.
+    if secret.is_empty() {
+        return false;
+    }
     let Ok(signature) = hex::decode(signature_hex.trim()) else {
         return false;
     };
@@ -34,7 +38,7 @@ pub fn validate_alert(alert: CoyoteWebhookAlert) -> Result<CoyoteWebhookAlert, &
 }
 
 pub fn webhook_secret() -> Result<String, &'static str> {
-    env::var("COYOTE_WEBHOOK_SECRET").map_err(|_| "COYOTE_WEBHOOK_SECRET is not set")
+    env::var("COYOTE_WEBHOOK_SECRET").ok().filter(|secret| !secret.trim().is_empty()).ok_or("COYOTE_WEBHOOK_SECRET is not set")
 }
 
 #[cfg(test)]

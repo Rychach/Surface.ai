@@ -89,13 +89,7 @@ fn clean_fact(text: &str) -> Option<String> {
 impl RiderMemory {
     /// Loads the memory file; a missing or unreadable file starts empty.
     pub async fn load(path: PathBuf) -> Self {
-        let riders = match tokio::fs::read(&path).await {
-            Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|error| {
-                eprintln!("Rider memory at {} is unreadable ({error}); starting empty.", path.display());
-                HashMap::new()
-            }),
-            Err(_) => HashMap::new(),
-        };
+        let riders = crate::secure_store::load_json_or_exit(&path, "rider memory");
         Self { path: Some(path), riders: RwLock::new(riders) }
     }
 
@@ -107,22 +101,9 @@ impl RiderMemory {
 
     async fn save(&self) {
         let Some(path) = &self.path else { return };
-        let snapshot = match serde_json::to_vec_pretty(&*self.riders.read().await) {
-            Ok(bytes) => bytes,
-            Err(_) => return,
-        };
-        if let Some(parent) = path.parent() {
-            let _ = tokio::fs::create_dir_all(parent).await;
-        }
-        // Write a temporary file and rename it, so a crash never leaves half a file.
-        let temporary = path.with_extension("json.tmp");
-        if tokio::fs::write(&temporary, &snapshot).await.is_ok() {
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                let _ = tokio::fs::set_permissions(&temporary, std::fs::Permissions::from_mode(0o600)).await;
-            }
-            let _ = tokio::fs::rename(&temporary, path).await;
+        let Ok(snapshot) = serde_json::to_vec_pretty(&*self.riders.read().await) else { return };
+        if let Err(error) = crate::secure_store::write_async(path, snapshot).await {
+            tracing::error!(error = %error, "rider_memory_not_saved");
         }
     }
 

@@ -407,18 +407,10 @@ pub struct GarageStore {
 }
 
 impl GarageStore {
-    /// Loads the store; a missing or unreadable file starts empty.
+    /// Loads the store. A missing file starts empty; a damaged one stops the server.
     pub async fn load(path: PathBuf) -> Self {
-        let riders = match tokio::fs::read(&path).await {
-            Ok(bytes) => match serde_json::from_slice::<HashMap<String, Value>>(&bytes) {
-                Ok(stored) => stored.into_iter().map(|(email, value)| (email, paddock_from_stored(value))).collect(),
-                Err(error) => {
-                    eprintln!("Garage file {} could not be read ({error}); starting empty.", path.display());
-                    HashMap::new()
-                }
-            },
-            Err(_) => HashMap::new(),
-        };
+        let stored: HashMap<String, Value> = crate::secure_store::load_json_or_exit(&path, "the garage file");
+        let riders = stored.into_iter().map(|(email, value)| (email, paddock_from_stored(value))).collect();
         Self { path: Some(path), riders: RwLock::new(riders) }
     }
 
@@ -457,24 +449,15 @@ impl GarageStore {
     async fn save(&self) {
         let Some(path) = &self.path else { return };
         let Ok(snapshot) = serde_json::to_vec_pretty(&*self.riders.read().await) else { return };
-        write_private(path, &snapshot).await;
+        write_private(path, snapshot).await;
     }
 }
 
-/// Writes a data file readable only by the server's own user. A temporary
-/// file is written and renamed, so a crash never leaves half a file.
-pub async fn write_private(path: &std::path::Path, contents: &[u8]) {
-    if let Some(parent) = path.parent() {
-        let _ = tokio::fs::create_dir_all(parent).await;
-    }
-    let temporary = path.with_extension("json.tmp");
-    if tokio::fs::write(&temporary, contents).await.is_ok() {
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = tokio::fs::set_permissions(&temporary, std::fs::Permissions::from_mode(0o600)).await;
-        }
-        let _ = tokio::fs::rename(&temporary, path).await;
+/// Saves a data file through the secure store (encrypted when a key is set,
+/// owner-only, atomic). A failure is logged; the data stays in memory.
+pub async fn write_private(path: &std::path::Path, contents: Vec<u8>) {
+    if let Err(error) = crate::secure_store::write_async(path, contents).await {
+        tracing::error!(file = %path.display(), error = %error, "data_file_not_saved");
     }
 }
 

@@ -71,13 +71,7 @@ pub struct MeetupBoard {
 
 impl MeetupBoard {
     pub async fn load(path: PathBuf) -> Self {
-        let meetups = match tokio::fs::read(&path).await {
-            Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|error| {
-                eprintln!("Community file {} could not be read ({error}); starting empty.", path.display());
-                Vec::new()
-            }),
-            Err(_) => Vec::new(),
-        };
+        let meetups = crate::secure_store::load_json_or_exit(&path, "the community file");
         Self { path: Some(path), meetups: RwLock::new(meetups) }
     }
 
@@ -160,6 +154,13 @@ impl MeetupBoard {
         Ok(Self::view(&meetup, &host_email, None))
     }
 
+    /// The rider's own posts, for "Download my data". Other riders' accounts
+    /// are left out; only how many are going is included.
+    pub async fn posted_by(&self, email: &str) -> Vec<Value> {
+        let email = email.to_lowercase();
+        self.meetups.read().await.iter().filter(|meetup| meetup.host_email == email).map(|meetup| Self::view(meetup, &email, None)).collect()
+    }
+
     /// Marks the rider as going or not. `None` when there is no such meetup.
     pub async fn set_going(&self, email: &str, id: &str, going: bool) -> Option<Value> {
         let email = email.to_lowercase();
@@ -194,7 +195,7 @@ impl MeetupBoard {
     async fn persist(&self) {
         let Some(path) = &self.path else { return };
         let Ok(snapshot) = serde_json::to_vec_pretty(&*self.meetups.read().await) else { return };
-        crate::garage::write_private(path, &snapshot).await;
+        crate::garage::write_private(path, snapshot).await;
     }
 }
 
@@ -242,6 +243,18 @@ mod tests {
         assert_eq!(board.nearby("x@example.com", 37.8, -122.27, 10.0, NOW + 3_600 + LINGER_SECONDS + 1).await.len(), 0, "gone a few hours after it started");
         assert_eq!(board.nearby("x@example.com", 37.8, -122.27, 10.0, NOW + 3_700).await.len(), 1, "still listed just after the start");
         assert!(board.delete("host@example.com", &id).await);
+    }
+
+    #[tokio::test]
+    async fn a_riders_export_holds_only_their_own_posts() {
+        let board = MeetupBoard::in_memory();
+        let id = board.create("host@example.com", "Sam", new("Sunday coast ride", NOW + 86_400), NOW).await.unwrap()["id"].as_str().unwrap().to_owned();
+        board.create("other@example.com", "Ana", new("Evening loop", NOW + 86_400), NOW).await.unwrap();
+        board.set_going("friend@example.com", &id, true).await.unwrap();
+        let mine = board.posted_by("Host@example.com").await;
+        assert_eq!(mine.len(), 1);
+        let text = serde_json::to_string(&mine).unwrap();
+        assert!(text.contains("Sunday coast ride") && !text.contains("Evening loop") && !text.contains("example.com"), "{text}");
     }
 
     #[tokio::test]

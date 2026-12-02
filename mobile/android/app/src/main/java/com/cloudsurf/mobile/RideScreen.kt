@@ -43,7 +43,8 @@ fun RideScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val hudClient = remember(settings.serverUrl) { HudClient(settings.serverUrl) }
+    val tokenStore = remember { SessionTokenStore(context) }
+    val hudClient = remember(settings.serverUrl) { HudClient(settings.serverUrl) { tokenStore.token } }
 
     var isRunning by remember { mutableStateOf(false) }
     var statusText by remember { mutableStateOf("Ready to ride") }
