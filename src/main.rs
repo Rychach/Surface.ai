@@ -10,6 +10,7 @@ mod hud_transport;
 mod knowledge;
 mod live;
 mod marie_llm;
+mod meetups;
 mod memory;
 mod navigation;
 mod owner_manual;
@@ -17,6 +18,8 @@ mod routing;
 mod proximity;
 mod rider_aids;
 mod rider_law;
+mod rides;
+mod road_conditions;
 mod riding_coach;
 mod route_safety;
 mod safety;
@@ -451,6 +454,13 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
         )
         .await,
     );
+    // Ride summaries and the community board.
+    let ride_store = Arc::new(
+        rides::RideStore::load(env::var("HUD_RIDES_PATH").map(std::path::PathBuf::from).unwrap_or_else(|_| std::path::PathBuf::from("data/rides.json"))).await,
+    );
+    let meetup_board = Arc::new(
+        meetups::MeetupBoard::load(env::var("HUD_COMMUNITY_PATH").map(std::path::PathBuf::from).unwrap_or_else(|_| std::path::PathBuf::from("data/community.json"))).await,
+    );
     // Owner's manuals the rider supplied (git-ignored data, never in the code).
     let manuals_dir = env::var("HUD_MANUALS_DIR").unwrap_or_else(|_| "data/manuals".to_owned());
     let owner_manuals = Arc::new(owner_manual::OwnerManuals::load_dir(std::path::Path::new(&manuals_dir)));
@@ -487,6 +497,8 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
         let hazards = Arc::clone(&hazards);
         let last_spoken = Arc::clone(&last_spoken);
         let accounts = Arc::clone(&accounts);
+        let ride_store = Arc::clone(&ride_store);
+        let meetup_board = Arc::clone(&meetup_board);
         let vapi_agent_state = vapi_agent_state.clone();
         let vapi_sessions = Arc::clone(&vapi_sessions);
         tokio::spawn(async move {
@@ -611,6 +623,71 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                                 .collect::<Vec<_>>());
                             ("200 OK", "application/json", listing.to_string())
                         }
+                    }
+                } else if request_line.starts_with("POST /api/road/conditions")
+                    || request_line.starts_with("POST /api/rides")
+                    || request_line.starts_with("POST /api/community/meetups")
+                {
+                    // The Ride and Community pages. All of it needs a signed-in rider.
+                    let account = match bearer.as_deref() {
+                        Some(token) => accounts.authenticate(token).await,
+                        None => None,
+                    };
+                    let payload = serde_json::from_slice::<serde_json::Value>(&body).unwrap_or(serde_json::Value::Null);
+                    let number = |key: &str| payload.get(key).and_then(|value| value.as_f64()).filter(|value| value.is_finite());
+                    let position = match (number("latitude"), number("longitude")) {
+                        (Some(lat), Some(lon)) if lat.abs() <= 90.0 && lon.abs() <= 180.0 => Some((lat, lon)),
+                        _ => None,
+                    };
+                    let id = payload.get("id").and_then(|value| value.as_str()).unwrap_or("");
+                    let bad = |message: &str| ("400 Bad Request", "application/json", serde_json::json!({"error": message}).to_string());
+                    let ok = |value: serde_json::Value| ("200 OK", "application/json", value.to_string());
+                    let path = request_line.split_whitespace().nth(1).unwrap_or("");
+                    match (account, path, position) {
+                        (None, _, _) => ("401 Unauthorized", "application/json", r#"{"error":"Sign in first."}"#.to_owned()),
+                        (Some(_), "/api/road/conditions", Some((lat, lon))) => {
+                            let radius_km = number("radius_km").unwrap_or(25.0).clamp(1.0, road_conditions::MAX_RADIUS_KM);
+                            let mut report = road_conditions::nearby(lat, lon, radius_km).await;
+                            let mut conditions = hazards.read().await.nearby_conditions(lat, lon, radius_km, now_unix());
+                            conditions.append(&mut report.conditions);
+                            report.conditions = conditions;
+                            tracing::info!(count = report.conditions.len(), radius_km, "road_conditions");
+                            ok(serde_json::to_value(&report).unwrap_or_default())
+                        }
+                        (Some(_), "/api/road/conditions", None) => bad("latitude and longitude are required"),
+                        (Some(account), "/api/rides", _) => ok(serde_json::json!({"rides": ride_store.list(&account.email).await})),
+                        (Some(account), "/api/rides/save", _) => match payload.get("ride").cloned().and_then(|ride| serde_json::from_value::<rides::Ride>(ride).ok()) {
+                            None => bad("Send {\"ride\": ...}."),
+                            Some(ride) => match ride_store.save(&account.email, ride).await {
+                                Ok(()) => ok(serde_json::json!({"saved": true})),
+                                Err(reason) => bad(&reason),
+                            },
+                        },
+                        (Some(account), "/api/rides/delete", _) => ok(serde_json::json!({"deleted": ride_store.delete(&account.email, id).await})),
+                        (Some(account), "/api/community/meetups", Some((lat, lon))) => {
+                            let radius_km = number("radius_km").unwrap_or(150.0);
+                            ok(serde_json::json!({"meetups": meetup_board.nearby(&account.email, lat, lon, radius_km, now_unix()).await}))
+                        }
+                        (Some(_), "/api/community/meetups", None) => bad("latitude and longitude are required"),
+                        (Some(account), "/api/community/meetups/create", _) => match serde_json::from_value::<meetups::NewMeetup>(payload.clone()) {
+                            Err(_) => bad("A title, a place, a position and a start time are required."),
+                            Ok(new) => match meetup_board.create(&account.email, &account.name, new, now_unix()).await {
+                                Ok(meetup) => {
+                                    tracing::info!("meetup_posted");
+                                    ok(serde_json::json!({"meetup": meetup}))
+                                }
+                                Err(reason) => bad(&reason),
+                            },
+                        },
+                        (Some(account), "/api/community/meetups/going", _) => {
+                            let going = payload.get("going").and_then(|value| value.as_bool()).unwrap_or(true);
+                            match meetup_board.set_going(&account.email, id, going).await {
+                                Some(meetup) => ok(serde_json::json!({"meetup": meetup})),
+                                None => ("404 Not Found", "application/json", r#"{"error":"That post is no longer there."}"#.to_owned()),
+                            }
+                        }
+                        (Some(account), "/api/community/meetups/delete", _) => ok(serde_json::json!({"deleted": meetup_board.delete(&account.email, id).await})),
+                        _ => ("404 Not Found", "application/json", r#"{"error":"not found"}"#.to_owned()),
                     }
                 } else if request_line.starts_with("GET /api/bikes/") {
                     // Year -> make -> model dropdowns for adding a motorcycle.

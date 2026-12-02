@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0b0f">
+<meta name="description" content="Live map, road conditions and hazards around you, and your ride history.">
+<title>Ride · Surface</title>
+<link rel="manifest" href="/marie/manifest.webmanifest">
+<link rel="icon" href="/marie/icon-192.png">
+<link rel="apple-touch-icon" href="/marie/icon-192.png">
+<link rel="stylesheet" href="/marie/app.css">
+</head>
+<body>
+<header>
+  <div class="brand">Ride<small id="where">Finding your location…</small></div>
+  <button class="icon-btn" id="recenter" type="button">Centre on me</button>
+</header>
+
+<div class="layout">
+  <div class="map-col">
+    <div class="map" id="map" role="application" aria-label="Map of road conditions around you"></div>
+    <p class="note-line">Conditions from Caltrans, CHP and the National Weather Service, plus reports from riders. No report doesn't mean a clear road.</p>
+  </div>
+
+  <div class="panel">
+    <div class="banner hidden" id="banner" role="status" aria-live="polite"></div>
+
+    <div class="card hidden" id="signin">
+      <h2>Sign in to see road conditions</h2>
+      <p class="sub">The map and your speed work without an account; conditions and ride history need one.</p>
+      <a class="primary" href="/marie/" style="display:block;text-align:center;text-decoration:none;color:inherit">Sign in</a>
+    </div>
+
+    <div class="card">
+      <div class="stats">
+        <div class="stat"><div class="value" id="speed">–</div><div class="label" id="speedUnit">mph</div></div>
+        <div class="stat"><div class="value" id="rideDistance">–</div><div class="label" id="distanceUnit">mi</div></div>
+        <div class="stat"><div class="value" id="rideTime">–</div><div class="label">Time</div></div>
+      </div>
+      <div class="actions">
+        <button class="primary" id="record" type="button">Start ride</button>
+        <button class="ghost" id="reportOpen" type="button">Report a hazard</button>
+      </div>
+      <div class="hidden" id="reportBox" style="margin-top:12px">
+        <p class="sub" style="margin-bottom:8px">What's on the road here? Riders nearby are warned for 30 minutes.</p>
+        <div class="chips" id="reportKinds"></div>
+      </div>
+      <p class="note-line" id="recordNote">Your route stays on this device. Only the totals are saved to your account.</p>
+    </div>
+
+    <div class="card">
+      <h2>Around you</h2>
+      <div class="row" style="align-items:end;margin-bottom:10px">
+        <div><label for="radius" style="margin-top:0">Within</label><select id="radius"></select></div>
+        <label class="check" style="padding-bottom:11px"><input type="checkbox" id="speak"> Spoken alerts</label>
+      </div>
+      <div class="chips" id="filters" style="margin-bottom:12px"></div>
+      <ul class="items" id="conditions"></ul>
+      <p class="empty" id="conditionsEmpty">Waiting for your location.</p>
+      <p class="note-line" id="sources"></p>
+    </div>
+
+    <div class="card">
+      <h2>Ride history</h2>
+      <p class="sub" id="historySub"></p>
+      <ul class="items" id="history"></ul>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+import { $, store, el, token, api, newId, unit, activeBikeName, distanceText, speedText, speedUnit, compass, kmBetween, bearingBetween,
+  rememberPosition, lastPosition, HAZARDS, reportHazard, loadMap, addTiles } from "/marie/app.js";
+
+// ---- State -----------------------------------------------------------------
+const state = {
+  position: null,          // { lat, lon, accuracy, speed, heading, at }
+  conditions: [], sources: [], fetchedAt: 0, fetchedFrom: null, loading: false,
+  filter: "all", radiusKm: store.get("marie.ride.radius", 25), speak: store.get("marie.ride.speak", false),
+  announced: new Set(), ride: null, rides: [], follow: true, wakeLock: null,
+};
+const KINDS = [
+  { id: "all", name: "All", match: () => true },
+  { id: "closure", name: "Closures", match: (c) => c.kind === "closure" || c.kind === "chain_control" },
+  { id: "incident", name: "Incidents", match: (c) => c.kind === "incident" },
+  { id: "weather", name: "Weather", match: (c) => c.kind === "weather" },
+  { id: "hazard", name: "Rider reports", match: (c) => c.kind === "hazard" },
+  { id: "sign", name: "Signs", match: (c) => c.kind === "sign" },
+];
+const SOURCE_NAME = { caltrans: "Caltrans", chp: "CHP", nws: "Weather Service", riders: "Rider report" };
+const COLOUR = { 3: "#e8453c", 2: "#f0a63a", 1: "#5aa2ff" };
+
+// ---- Map -------------------------------------------------------------------
+let L = null, map = null, meMarker = null, accuracyRing = null, conditionLayer = null, trackLine = null, shownTrack = null;
+async function startMap() {
+  try { L = await loadMap(); } catch (error) { $("map").textContent = error.message; return; }
+  const start = lastPosition() || { lat: 37.6, lon: -121.9 };
+  map = L.map("map", { zoomControl: true, attributionControl: true }).setView([start.lat, start.lon], lastPosition() ? 12 : 8);
+  addTiles(L, map);
+  conditionLayer = L.layerGroup().addTo(map);
+  map.on("dragstart", () => { state.follow = false; });
+  drawPosition(); drawConditions();
+}
+function drawPosition() {
+  if (!map || !state.position) return;
+  const at = [state.position.lat, state.position.lon];
+  if (!meMarker) {
+    meMarker = L.marker(at, { icon: L.divIcon({ className: "", html: '<div class="me-dot"></div>', iconSize: [18, 18], iconAnchor: [9, 9] }), keyboard: false, zIndexOffset: 1000 }).addTo(map);
+    accuracyRing = L.circle(at, { radius: 1, color: "#5aa2ff", weight: 1, fillOpacity: 0.08, interactive: false }).addTo(map);
+    map.setView(at, 13);
+  }
+  meMarker.setLatLng(at); accuracyRing.setLatLng(at); accuracyRing.setRadius(Math.min(state.position.accuracy || 0, 500));
+  if (state.follow) map.panTo(at, { animate: true });
+  if (state.ride && trackLine) trackLine.setLatLngs(state.ride.track);
+}
+function popupFor(condition) {
+  const box = el("div");
+  box.append(el("b", "", condition.title));
+  const where = [condition.road, condition.place].filter(Boolean).join(" · ");
+  if (where) box.append(el("div", "", where));
+  if (condition.detail) box.append(el("div", "", condition.detail));
+  box.append(el("div", "", `${SOURCE_NAME[condition.source] || condition.source}${condition.distance_km != null ? ` · ${distanceText(condition.distance_km)} away` : ""}`));
+  return box;
+}
+function drawConditions() {
+  if (!map) return;
+  conditionLayer.clearLayers();
+  const kind = KINDS.find((each) => each.id === state.filter);
+  for (const condition of state.conditions) {
+    if (condition.latitude == null || !kind.match(condition)) continue;
+    L.circleMarker([condition.latitude, condition.longitude], { radius: condition.severity === 3 ? 9 : 7, color: "#0b0b0f", weight: 2,
+      fillColor: COLOUR[condition.severity] || COLOUR[1], fillOpacity: 0.95 }).bindPopup(popupFor(condition)).addTo(conditionLayer);
+  }
+}
+$("recenter").onclick = () => { state.follow = true; if (map && state.position) map.setView([state.position.lat, state.position.lon], Math.max(map.getZoom(), 13)); };
+
+// ---- Location --------------------------------------------------------------
+function onFix(fix) {
+  const coords = fix.coords, previous = state.position;
+  state.position = { lat: coords.latitude, lon: coords.longitude, accuracy: coords.accuracy, at: fix.timestamp,
+    speed: Number.isFinite(coords.speed) && coords.speed >= 0 ? coords.speed : null,
+    heading: Number.isFinite(coords.heading) && (coords.speed || 0) > 2 ? coords.heading : (previous?.heading ?? null) };
+  rememberPosition(coords.latitude, coords.longitude);
+  $("where").textContent = coords.accuracy > 100 ? `Location is rough (within ${distanceText(coords.accuracy / 1000)})` : "Live location";
+  $("speed").textContent = speedText(state.position.speed);
+  trackFix(); drawPosition(); refreshDistances(); checkAlerts();
+  const moved = state.fetchedFrom ? kmBetween(state.fetchedFrom, state.position) : Infinity;
+  if (moved > 2 || Date.now() - state.fetchedAt > 120000) loadConditions();
+}
+function onFixError(error) {
+  $("where").textContent = error.code === 1 ? "Location is turned off for Surface" : "Can't get your location";
+  if (!state.position) $("conditionsEmpty").textContent = error.code === 1
+    ? "Allow location for Surface in your browser or system settings to see what's around you." : "Still trying to find you. Conditions appear once your location is known.";
+}
+function startLocation() {
+  if (!navigator.geolocation) return void ($("where").textContent = "This device has no location service");
+  navigator.geolocation.watchPosition(onFix, onFixError, { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
+}
+
+// ---- Conditions ------------------------------------------------------------
+async function loadConditions() {
+  if (!state.position || state.loading) return;
+  if (!token()) { $("signin").classList.remove("hidden"); $("conditionsEmpty").textContent = "Sign in to load road conditions."; return; }
+  state.loading = true; state.fetchedAt = Date.now(); state.fetchedFrom = { lat: state.position.lat, lon: state.position.lon };
+  try {
+    const report = await api("/api/road/conditions", { latitude: state.position.lat, longitude: state.position.lon, radius_km: state.radiusKm });
+    state.conditions = report.conditions; state.sources = report.sources; state.loadError = null;
+  } catch (error) {
+    state.loadError = error.status === 401 ? "Your sign-in has expired. Sign in again on the Marie tab." : error.message;
+    if (error.status === 401) $("signin").classList.remove("hidden");
+  }
+  state.loading = false;
+  renderConditions(); drawConditions(); checkAlerts();
+}
+// Distances are recomputed as the rider moves, between refreshes.
+function refreshDistances() {
+  if (!state.position) return;
+  for (const condition of state.conditions) {
+    if (condition.latitude == null) continue;
+    const there = { lat: condition.latitude, lon: condition.longitude };
+    condition.distance_km = kmBetween(state.position, there); condition.bearing_deg = bearingBetween(state.position, there);
+  }
+}
+function renderConditions() {
+  const filters = $("filters"); filters.replaceChildren();
+  for (const kind of KINDS) {
+    const count = state.conditions.filter(kind.match).length;
+    if (kind.id !== "all" && !count) continue;
+    const chip = el("button", "chip", `${kind.name} (${count})`); chip.type = "button";
+    chip.setAttribute("aria-pressed", String(state.filter === kind.id));
+    chip.onclick = () => { state.filter = kind.id; renderConditions(); drawConditions(); };
+    filters.append(chip);
+  }
+  const kind = KINDS.find((each) => each.id === state.filter) || KINDS[0];
+  const shown = state.conditions.filter(kind.match);
+  const list = $("conditions"); list.replaceChildren();
+  for (const condition of shown.slice(0, 60)) {
+    const item = el("li", `item s${condition.severity}`);
+    item.append(el("div", "tag", SOURCE_NAME[condition.source] || condition.source), el("div", "title", condition.title));
+    const meta = [];
+    if (condition.distance_km != null) meta.push(`${distanceText(condition.distance_km)} ${compass(condition.bearing_deg)}`.trim());
+    if (condition.road) meta.push(condition.road);
+    if (condition.place) meta.push(condition.place);
+    if (meta.length) item.append(el("div", "meta", meta.join(" · ")));
+    if (condition.detail) item.append(el("div", "note", condition.detail));
+    if (condition.ends_unix && condition.kind === "closure") item.append(el("div", "meta", `Until ${new Date(condition.ends_unix * 1000).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })}`));
+    if (condition.latitude != null) {
+      const buttons = el("div", "btns"), show = el("button", "", "Show on map"); show.type = "button";
+      show.onclick = () => { state.follow = false; map?.setView([condition.latitude, condition.longitude], 14); $("map").scrollIntoView({ behavior: "smooth", block: "nearest" }); };
+      buttons.append(show); item.append(buttons);
+    }
+    list.append(item);
+  }
+  const empty = $("conditionsEmpty");
+  empty.classList.toggle("hidden", shown.length > 0);
+  if (state.loadError) empty.textContent = state.loadError;
+  else if (!shown.length) empty.textContent = state.fetchedAt ? `Nothing reported within ${distanceText(state.radiusKm)}.` : "Waiting for your location.";
+  if (shown.length > 60) list.append(el("li", "empty", `And ${shown.length - 60} more farther away.`));
+  const down = state.sources.filter((source) => !source.ok);
+  $("sources").textContent = state.loadError ? "" : down.length ? down.map((source) => `${source.name}: ${source.note}`).join(" ")
+    : state.fetchedAt ? `Updated ${new Date(state.fetchedAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}.` : "";
+}
+const radius = $("radius");
+for (const km of [10, 25, 50, 80]) { const option = el("option", "", distanceText(km)); option.value = String(km); radius.append(option); }
+radius.value = String(state.radiusKm);
+radius.onchange = () => { state.radiusKm = Number(radius.value); store.set("marie.ride.radius", state.radiusKm); state.fetchedAt = 0; loadConditions(); };
+
+// ---- Alerts ----------------------------------------------------------------
+// One alert per condition: weather once when it first appears; anything with a
+// position when the rider comes within range (and, when moving, it's ahead).
+function checkAlerts() {
+  if (!state.position) return;
+  const moving = (state.position.speed || 0) > 3 && state.position.heading != null;
+  let next = null;
+  for (const condition of state.conditions) {
+    if (state.announced.has(condition.id) || condition.severity < 2 || condition.kind === "sign") continue;
+    if (condition.latitude == null) { next = next || condition; continue; }
+    if (condition.distance_km == null || condition.distance_km > 1.6) continue;
+    if (moving) { const off = Math.abs(((condition.bearing_deg - state.position.heading + 540) % 360) - 180); if (off > 70) continue; }
+    if (!next || next.latitude == null || condition.distance_km < next.distance_km) next = condition;
+  }
+  if (!next) return;
+  state.announced.add(next.id);
+  const located = next.latitude != null;
+  const text = located ? `${next.title}, ${distanceText(next.distance_km)} ${moving ? "ahead" : compass(next.bearing_deg)}${next.road ? ` on ${next.road}` : ""}` : next.title;
+  const banner = $("banner"); banner.className = `banner s${next.severity}`; banner.replaceChildren(text);
+  if (next.detail) banner.append(el("small", "", next.detail));
+  clearTimeout(checkAlerts.timer); checkAlerts.timer = setTimeout(() => banner.classList.add("hidden"), 30000);
+  if (state.speak && "speechSynthesis" in window) {
+    const spoken = text.replace(/\bmi\b/g, "miles").replace(/\bft\b/g, "feet").replace(/\bkm\b/g, "kilometres").replace(/(\d) m\b/g, "$1 metres");
+    speechSynthesis.speak(new SpeechSynthesisUtterance(spoken));
+  }
+}
+$("speak").checked = state.speak;
+$("speak").onchange = () => {
+  state.speak = $("speak").checked; store.set("marie.ride.speak", state.speak);
+  if (state.speak && "speechSynthesis" in window) speechSynthesis.speak(new SpeechSynthesisUtterance("Spoken alerts are on."));
+};
+
+// ---- Reporting a hazard ----------------------------------------------------
+$("reportOpen").onclick = () => $("reportBox").classList.toggle("hidden");
+for (const hazard of HAZARDS) {
+  const chip = el("button", "chip", hazard.name); chip.type = "button";
+  chip.onclick = async () => {
+    if (!state.position) return void ($("recordNote").textContent = "Your location isn't known yet, so the report can't be placed.");
+    try {
+      await reportHazard(hazard.id, state.position);
+      $("reportBox").classList.add("hidden"); $("recordNote").textContent = `Reported: ${hazard.name.toLowerCase()} here. Thank you.`;
+      state.fetchedAt = 0; loadConditions();
+    } catch (error) { $("recordNote").textContent = error.message; }
+  };
+  $("reportKinds").append(chip);
+}
+
+// ---- Recording a ride ------------------------------------------------------
+const clock = (seconds) => { const h = Math.floor(seconds / 3600), m = Math.floor((seconds % 3600) / 60), s = seconds % 60; return h ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}` : `${m}:${String(s).padStart(2, "0")}`; };
+const rideDistanceText = (metres) => (metres / (unit() === "mi" ? 1609.344 : 1000)).toFixed(1);
+function trackFix() {
+  const ride = state.ride, fix = state.position;
+  if (!ride || !fix || fix.accuracy > 50) return;
+  const last = ride.last;
+  if (last) {
+    const metres = kmBetween(last, fix) * 1000, seconds = Math.max((fix.at - last.at) / 1000, 0.001);
+    if (metres < 5) return;                 // standing still, or GPS jitter
+    if (metres / seconds > 111) return;     // an impossible jump
+    ride.distance += metres;
+  }
+  if (fix.speed != null && fix.speed < 111) ride.maxSpeed = Math.max(ride.maxSpeed, fix.speed);
+  ride.last = { lat: fix.lat, lon: fix.lon, at: fix.at }; ride.track.push([fix.lat, fix.lon]);
+}
+function tick() {
+  const ride = state.ride;
+  $("rideDistance").textContent = ride ? rideDistanceText(ride.distance) : "–";
+  $("rideTime").textContent = ride ? clock(Math.floor((Date.now() - ride.started) / 1000)) : "–";
+}
+async function startRide() {
+  state.ride = { id: newId(), started: Date.now(), distance: 0, maxSpeed: 0, last: null, track: [] };
+  if (map) { if (shownTrack) { shownTrack.remove(); shownTrack = null; } trackLine = L.polyline([], { color: "#e8453c", weight: 4 }).addTo(map); }
+  state.follow = true; trackFix();
+  $("record").textContent = "End ride"; $("recordNote").textContent = "Recording. Keep this page open; the screen stays on.";
+  try { state.wakeLock = await navigator.wakeLock?.request("screen"); } catch {}
+  tick();
+}
+async function endRide() {
+  const ride = state.ride; state.ride = null;
+  $("record").textContent = "Start ride"; tick();
+  try { await state.wakeLock?.release(); } catch {} state.wakeLock = null;
+  const duration = Math.round((Date.now() - ride.started) / 1000);
+  if (duration < 30 || ride.distance < 100) { trackLine?.remove(); trackLine = null; return void ($("recordNote").textContent = "That was too short to save (under 30 seconds or 100 metres)."); }
+  const summary = { id: ride.id, started_unix: Math.floor(ride.started / 1000), duration_s: duration, distance_m: Math.round(ride.distance), max_speed_mps: Math.round(ride.maxSpeed * 10) / 10, bike: activeBikeName() };
+  // The route itself stays on this device (the last 20 rides), thinned to keep it small.
+  const step = Math.max(1, Math.ceil(ride.track.length / 600));
+  const tracks = store.get("marie.ride.tracks", {});
+  tracks[ride.id] = ride.track.filter((_, index) => index % step === 0).map(([lat, lon]) => [Math.round(lat * 1e5) / 1e5, Math.round(lon * 1e5) / 1e5]);
+  const local = [summary, ...store.get("marie.ride.history", [])].slice(0, 200);
+  for (const id of Object.keys(tracks)) if (!local.slice(0, 20).some((each) => each.id === id)) delete tracks[id];
+  store.set("marie.ride.tracks", tracks); store.set("marie.ride.history", local);
+  state.rides = local; renderHistory();
+  if (!token()) return void ($("recordNote").textContent = "Ride saved on this device. Sign in to keep your history on your account.");
+  try { await api("/api/rides/save", { ride: summary }); $("recordNote").textContent = "Ride saved."; }
+  catch (error) { $("recordNote").textContent = `Ride saved on this device; the server didn't take it (${error.message}).`; }
+}
+$("record").onclick = () => (state.ride ? endRide() : startRide());
+document.addEventListener("visibilitychange", async () => {
+  if (document.visibilityState === "visible" && state.ride && !state.wakeLock) { try { state.wakeLock = await navigator.wakeLock?.request("screen"); } catch {} }
+});
+window.addEventListener("beforeunload", (event) => { if (state.ride) { event.preventDefault(); event.returnValue = ""; } });
+
+// ---- History ---------------------------------------------------------------
+async function loadHistory() {
+  state.rides = store.get("marie.ride.history", []); renderHistory();
+  if (!token()) return;
+  try {
+    const remote = (await api("/api/rides", {})).rides;
+    // Rides recorded while signed out or offline are sent up now.
+    for (const ride of state.rides) if (!remote.some((each) => each.id === ride.id)) { try { await api("/api/rides/save", { ride }); remote.push(ride); } catch {} }
+    remote.sort((a, b) => b.started_unix - a.started_unix);
+    state.rides = remote; store.set("marie.ride.history", remote.slice(0, 200)); renderHistory();
+  } catch {}
+}
+function renderHistory() {
+  const list = $("history"); list.replaceChildren();
+  const tracks = store.get("marie.ride.tracks", {});
+  const total = state.rides.reduce((sum, ride) => sum + ride.distance_m, 0);
+  $("historySub").textContent = state.rides.length ? `${state.rides.length} ride${state.rides.length === 1 ? "" : "s"}, ${rideDistanceText(total)} ${unit()} in all.` : "No rides yet. Press Start ride before you set off.";
+  for (const ride of state.rides.slice(0, 50)) {
+    const item = el("li", "item");
+    const when = new Date(ride.started_unix * 1000);
+    item.append(el("div", "title", `${rideDistanceText(ride.distance_m)} ${unit()} · ${clock(ride.duration_s)}`));
+    const average = ride.distance_m / ride.duration_s;
+    const meta = [when.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" }) + ", " + when.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }),
+      `average ${speedText(average)} ${speedUnit()}`];
+    if (ride.max_speed_mps) meta.push(`top ${speedText(ride.max_speed_mps)} ${speedUnit()}`);
+    if (ride.bike) meta.push(ride.bike);
+    item.append(el("div", "meta", meta.join(" · ")));
+    const buttons = el("div", "btns");
+    if (tracks[ride.id]?.length > 1) {
+      const show = el("button", "", "Show route"); show.type = "button";
+      show.onclick = () => {
+        if (!map) return;
+        shownTrack?.remove(); shownTrack = L.polyline(tracks[ride.id], { color: "#5aa2ff", weight: 4 }).addTo(map);
+        state.follow = false; map.fitBounds(shownTrack.getBounds(), { padding: [24, 24] }); $("map").scrollIntoView({ behavior: "smooth", block: "nearest" });
+      };
+      buttons.append(show);
+    }
+    const remove = el("button", "", "Delete"); remove.type = "button";
+    remove.onclick = async () => {
+      if (!confirm("Delete this ride from your history?")) return;
+      state.rides = state.rides.filter((each) => each.id !== ride.id); store.set("marie.ride.history", state.rides.slice(0, 200));
+      const kept = store.get("marie.ride.tracks", {}); delete kept[ride.id]; store.set("marie.ride.tracks", kept);
+      renderHistory(); if (token()) { try { await api("/api/rides/delete", { id: ride.id }); } catch {} }
+    };
+    buttons.append(remove); item.append(buttons); list.append(item);
+  }
+}
+
+// ---- Start -----------------------------------------------------------------
+$("speedUnit").textContent = speedUnit(); $("distanceUnit").textContent = unit();
+renderConditions(); loadHistory(); setInterval(tick, 1000);
+if (!token()) $("signin").classList.remove("hidden");
+startMap().then(startLocation);
+setInterval(() => { if (document.visibilityState === "visible" && Date.now() - state.fetchedAt > 120000) loadConditions(); }, 30000);
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/marie/sw.js", { scope: "/marie/" }).catch(() => {});
+</script>
+</body>
+</html>

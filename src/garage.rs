@@ -457,19 +457,24 @@ impl GarageStore {
     async fn save(&self) {
         let Some(path) = &self.path else { return };
         let Ok(snapshot) = serde_json::to_vec_pretty(&*self.riders.read().await) else { return };
-        if let Some(parent) = path.parent() {
-            let _ = tokio::fs::create_dir_all(parent).await;
+        write_private(path, &snapshot).await;
+    }
+}
+
+/// Writes a data file readable only by the server's own user. A temporary
+/// file is written and renamed, so a crash never leaves half a file.
+pub async fn write_private(path: &std::path::Path, contents: &[u8]) {
+    if let Some(parent) = path.parent() {
+        let _ = tokio::fs::create_dir_all(parent).await;
+    }
+    let temporary = path.with_extension("json.tmp");
+    if tokio::fs::write(&temporary, contents).await.is_ok() {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = tokio::fs::set_permissions(&temporary, std::fs::Permissions::from_mode(0o600)).await;
         }
-        // Write a temporary file and rename it, so a crash never leaves half a file.
-        let temporary = path.with_extension("json.tmp");
-        if tokio::fs::write(&temporary, &snapshot).await.is_ok() {
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                let _ = tokio::fs::set_permissions(&temporary, std::fs::Permissions::from_mode(0o600)).await;
-            }
-            let _ = tokio::fs::rename(&temporary, path).await;
-        }
+        let _ = tokio::fs::rename(&temporary, path).await;
     }
 }
 

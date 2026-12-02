@@ -185,6 +185,7 @@
 <div class="toast hidden" id="toast" role="status"></div>
 
 <script type="module">
+import "/marie/app.js";
 import Vapi from "/marie/vapi.js";
 
 // ---- Small helpers -------------------------------------------------------
@@ -346,7 +347,7 @@ const TOOL_LABELS = {
   lookup_owner_manual: "Checked your owner's manual", riding_coach: "Riding coach", remember_about_rider: "Remembered that",
   forget_about_rider: "Forgot that", recall_rider_memory: "Checked what I know about you",
   get_garage: "Checked your garage", get_profile: "Read your profile", report_road_hazard: "Reported a road hazard",
-  save_place: "Saved a place", get_ride_status: "Checked ride status",
+  save_place: "Saved a place", get_ride_status: "Checked ride status", get_road_conditions: "Checked road conditions",
 };
 function addToFeed(node) {
   $("feedEmpty")?.remove();

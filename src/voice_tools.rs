@@ -234,6 +234,16 @@ pub fn function_declarations() -> Value {
                 }
             },
             {
+                "name": "get_road_conditions",
+                "description": "Check official road conditions around the rider right now: Caltrans lane and road closures, chain controls and highway sign messages, CHP traffic incidents (collisions, hazards, flooding), National Weather Service alerts, and hazards other riders reported. Covers California; weather alerts cover the whole US. Call this for 'any closures or accidents near me', 'what's the road like ahead', 'is there a wind advisory', 'do I need chains'. Results are nearest first with distance in kilometres and a compass bearing from the rider.",
+                "parameters": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "radius_km": {"type": "NUMBER", "description": "How far around the rider to look, in kilometres. Default 25, at most 80."}
+                    }
+                }
+            },
+            {
                 "name": "lookup_traffic_law",
                 "description": "Look up California traffic and motorcycle law and how the California Highway Patrol enforces it: lane splitting, helmets, speed limits, headsets and helmet speakers, phone use, passengers, licensing, DUI, what happens when pulled over, tickets, fines and DMV points. Returns the official code section, a short quote and the source. Always use this for legal questions instead of answering from memory.",
                 "parameters": {
@@ -355,13 +365,13 @@ pub fn function_declarations() -> Value {
             },
             {
                 "name": "report_road_hazard",
-                "description": "Log a road-surface hazard (oil, water, mud, or an unknown slick patch) at the rider's current location so other riders get warned. Call this when the rider says something like 'report oil on the road' or 'there's a wet patch here'.",
+                "description": "Log a road-surface hazard (oil, water, mud, an unknown slick patch, gravel or sand, debris, a pothole, or ice) at the rider's current location so other riders get warned. Call this when the rider says something like 'report oil on the road' or 'there's a wet patch here'.",
                 "parameters": {
                     "type": "OBJECT",
                     "properties": {
                         "material": {
                             "type": "STRING",
-                            "enum": ["oil", "water", "mud", "unknown_liquid"],
+                            "enum": ["oil", "water", "mud", "unknown_liquid", "gravel", "debris", "pothole", "ice"],
                             "description": "The kind of hazard the rider is reporting."
                         }
                     },
@@ -463,6 +473,7 @@ async fn dispatch_tool(state: &VoiceAgentState, session: &SessionContext, name: 
             None => json!({"status": "no_manual", "message": "No owner's manuals are loaded on this server."}),
         },
         "get_ride_status" => get_ride_status(state).await,
+        "get_road_conditions" => get_road_conditions(state, session, args).await,
         "get_profile" => get_profile(session).await,
         "get_garage" => get_garage(state, session).await,
         "get_my_location" => get_my_location(state, session).await,
@@ -902,12 +913,48 @@ async fn get_ride_status(state: &VoiceAgentState) -> Value {
     })
 }
 
+/// Official conditions and rider reports near the rider, trimmed to what is
+/// worth saying aloud.
+async fn get_road_conditions(state: &VoiceAgentState, session: &SessionContext, args: &Value) -> Value {
+    let Some((latitude, longitude)) = rider_location(state, session).await else {
+        return json!({"status": "no_location", "message": "The phone hasn't shared a location yet, so nearby conditions can't be checked."});
+    };
+    let radius_km = args.get("radius_km").and_then(Value::as_f64).unwrap_or(25.0).clamp(1.0, crate::road_conditions::MAX_RADIUS_KM);
+    let report = crate::road_conditions::nearby(latitude, longitude, radius_km).await;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|elapsed| elapsed.as_secs() as i64).unwrap_or(0);
+    let mut conditions = state.hazards.read().await.nearby_conditions(latitude, longitude, radius_km, now);
+    // Signs mostly repeat what the closures and incidents already say.
+    conditions.extend(report.conditions.into_iter().filter(|condition| condition.kind != "sign"));
+    let total = conditions.len();
+    let listed: Vec<Value> = conditions
+        .iter()
+        .take(10)
+        .map(|condition| {
+            json!({
+                "what": condition.title, "detail": condition.detail, "road": condition.road, "where": condition.place,
+                "distance_km": condition.distance_km, "bearing_deg": condition.bearing_deg, "seriousness_1_to_3": condition.severity,
+                "from": match condition.source { "caltrans" => "Caltrans", "chp" => "CHP", "nws" => "National Weather Service", _ => "another rider" },
+            })
+        })
+        .collect();
+    let unavailable: Vec<&str> = report.sources.iter().filter(|source| !source.ok).map(|source| source.name).collect();
+    json!({
+        "status": "ok", "radius_km": radius_km, "count": total, "conditions": listed,
+        "sources_unavailable": unavailable,
+        "note": if total == 0 { "Nothing reported in range. That means no reports, not a guarantee the road is clear." } else { "Nearest first; weather alerts cover the rider's area. Mention only what matters for the question." },
+    })
+}
+
 fn parse_material(value: &str) -> Option<SurfaceMaterial> {
     match value.to_lowercase().as_str() {
         "oil" => Some(SurfaceMaterial::Oil),
         "water" => Some(SurfaceMaterial::Water),
         "mud" => Some(SurfaceMaterial::Mud),
         "unknown_liquid" | "unknown" => Some(SurfaceMaterial::UnknownLiquid),
+        "gravel" | "sand" => Some(SurfaceMaterial::Gravel),
+        "debris" => Some(SurfaceMaterial::Debris),
+        "pothole" => Some(SurfaceMaterial::Pothole),
+        "ice" => Some(SurfaceMaterial::Ice),
         _ => None,
     }
 }

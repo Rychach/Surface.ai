@@ -11,6 +11,14 @@
 
 const PAGE: &str = include_str!("web/marie.html");
 const GARAGE_PAGE: &str = include_str!("web/garage.html");
+const RIDE_PAGE: &str = include_str!("web/ride.html");
+const COMMUNITY_PAGE: &str = include_str!("web/community.html");
+// Shared by the pages: navigation bar, helpers, styles.
+const APP_JS: &str = include_str!("web/app.js");
+const APP_CSS: &str = include_str!("web/app.css");
+// Leaflet 1.9.4 (BSD-2-Clause), vendored: the map on the Ride and Community pages.
+const LEAFLET_JS: &str = include_str!("web/vendor/leaflet-1.9.4.js");
+const LEAFLET_CSS: &str = include_str!("web/vendor/leaflet-1.9.4.css");
 // three.js 0.169.0 (MIT), vendored like the Vapi SDK.
 const THREE_JS: &str = include_str!("web/vendor/three-0.169.0.module.min.js");
 const MANIFEST: &str = include_str!("web/marie.webmanifest");
@@ -36,6 +44,12 @@ pub fn asset(request_line: &str) -> Option<Asset> {
     let (content_type, cache_control, body): (&str, &str, &[u8]) = match path {
         "/marie" | "/marie/" | "/marie/index.html" => ("text/html; charset=utf-8", "no-cache", PAGE.as_bytes()),
         "/marie/garage" | "/marie/garage/" => ("text/html; charset=utf-8", "no-cache", GARAGE_PAGE.as_bytes()),
+        "/marie/ride" | "/marie/ride/" => ("text/html; charset=utf-8", "no-cache", RIDE_PAGE.as_bytes()),
+        "/marie/community" | "/marie/community/" => ("text/html; charset=utf-8", "no-cache", COMMUNITY_PAGE.as_bytes()),
+        "/marie/app.js" => ("text/javascript; charset=utf-8", "no-cache", APP_JS.as_bytes()),
+        "/marie/app.css" => ("text/css; charset=utf-8", "no-cache", APP_CSS.as_bytes()),
+        "/marie/leaflet.js" => ("text/javascript; charset=utf-8", "public, max-age=86400", LEAFLET_JS.as_bytes()),
+        "/marie/leaflet.css" => ("text/css; charset=utf-8", "public, max-age=86400", LEAFLET_CSS.as_bytes()),
         "/marie/three.js" => ("text/javascript; charset=utf-8", "public, max-age=86400", THREE_JS.as_bytes()),
         "/marie/manifest.webmanifest" => ("application/manifest+json", "no-cache", MANIFEST.as_bytes()),
         "/marie/sw.js" => ("text/javascript; charset=utf-8", "no-cache", SERVICE_WORKER.as_bytes()),
@@ -59,6 +73,13 @@ mod tests {
         assert_eq!(asset("GET /marie HTTP/1.1").unwrap().content_type, "text/html; charset=utf-8");
         assert_eq!(asset("GET /marie/icon-512.png HTTP/1.1").unwrap().body[..4], [0x89, b'P', b'N', b'G']);
         assert!(asset("GET /marie/manifest.webmanifest?v=2 HTTP/1.1").is_some());
+        for (path, marker) in [("/marie/ride", "Ride · Surface"), ("/marie/community", "Community · Surface")] {
+            let page = asset(&format!("GET {path} HTTP/1.1")).expect(path);
+            let html = std::str::from_utf8(page.body).unwrap();
+            assert!(html.contains(marker) && html.contains("from \"/marie/app.js\""), "{path}");
+        }
+        assert!(asset("GET /marie/app.css HTTP/1.1").unwrap().content_type.starts_with("text/css"));
+        assert!(std::str::from_utf8(asset("GET /marie/leaflet.js HTTP/1.1").unwrap().body).unwrap().contains("Leaflet 1.9.4"));
         let garage = asset("GET /marie/garage HTTP/1.1").expect("garage page");
         assert!(std::str::from_utf8(garage.body).unwrap().contains("import(\"/marie/three.js\")"));
         assert!(asset("GET /marie/three.js HTTP/1.1").unwrap().content_type.starts_with("text/javascript"));
