@@ -141,6 +141,8 @@ pub enum AuthError {
     MfaNotConfirmed,
     InvalidOrExpiredChallenge,
     InvalidCode,
+    /// A step that needs an authenticator code, on an account without one.
+    SecondFactorNotSetUp,
     ResetRejected,
     AccountLocked { retry_after_seconds: i64 },
     Storage(String),
@@ -165,6 +167,10 @@ impl AuthError {
                 "This verification session has expired. Start again.".to_owned(),
             ),
             AuthError::InvalidCode => ("401 Unauthorized", "That code is incorrect.".to_owned()),
+            AuthError::SecondFactorNotSetUp => (
+                "403 Forbidden",
+                "Set up two-factor sign-in first: sign out, sign in again and follow the authenticator setup. Then you can download your data.".to_owned(),
+            ),
             AuthError::ResetRejected => (
                 "401 Unauthorized",
                 "That email and code don't match. Use the 6-digit code from your authenticator app or one of your recovery codes.".to_owned(),
@@ -173,7 +179,11 @@ impl AuthError {
                 "423 Locked",
                 format!("Too many failed attempts. Try again in {retry_after_seconds} seconds."),
             ),
-            AuthError::Storage(message) => ("500 Internal Server Error", message.clone()),
+            // The detail (a file path, an I/O error) stays in the server log.
+            AuthError::Storage(message) => {
+                tracing::error!(error = %message, "auth_storage_error");
+                ("500 Internal Server Error", "Something went wrong on our side. Please try again.".to_owned())
+            }
         }
     }
 }
@@ -280,19 +290,20 @@ impl AccountStore {
     /// deterministically exercise both policies without racing on a
     /// process-wide environment variable across parallel test threads.
     pub async fn load_with_mfa_required(storage_path: PathBuf, mfa_required: bool) -> Self {
-        let accounts = match tokio::fs::read_to_string(&storage_path).await {
-            Ok(contents) => serde_json::from_str(&contents).unwrap_or_default(),
-            Err(_) => HashMap::new(),
-        };
+        // A damaged or undecryptable accounts file stops the server: loading
+        // it as "no accounts" would erase every rider on the next save.
+        let accounts: HashMap<String, StoredAccount> = crate::secure_store::load_json_or_exit(&storage_path, "the accounts file");
         let now = now_unix();
-        let sessions: HashMap<String, StoredSession> = match tokio::fs::read_to_string(sessions_path(&storage_path)).await {
-            Ok(contents) => serde_json::from_str::<HashMap<String, StoredSession>>(&contents)
-                .unwrap_or_default()
-                .into_iter()
-                .filter(|(_, session)| session.expires_at_unix > now)
-                .collect(),
-            Err(_) => HashMap::new(),
-        };
+        // Remembered sign-ins are replaceable: if they can't be read, riders
+        // sign in again.
+        let sessions: HashMap<String, StoredSession> = crate::secure_store::load_json::<HashMap<String, StoredSession>>(&sessions_path(&storage_path))
+            .unwrap_or_else(|error| {
+                eprintln!("Remembered sign-ins could not be loaded ({error}); riders will sign in again.");
+                HashMap::new()
+            })
+            .into_iter()
+            .filter(|(_, session)| session.expires_at_unix > now)
+            .collect();
         Self {
             accounts: RwLock::new(accounts),
             sessions: RwLock::new(sessions),
@@ -399,7 +410,10 @@ impl AccountStore {
 
         let mut accounts = self.accounts.write().await;
         let Some(account) = accounts.get_mut(&email) else {
-            // Do not reveal whether the email exists.
+            // Do not reveal whether the email exists: spend the same time a
+            // real password check takes, then give the same answer.
+            drop(accounts);
+            verify_password(&request.password, dummy_password_hash());
             return Err(AuthError::InvalidCredentials);
         };
 
@@ -453,7 +467,8 @@ impl AccountStore {
 
         let totp = build_totp(&account.totp_secret_base32, &email).map_err(|error| AuthError::Storage(error.to_string()))?;
         let totp_valid = totp.check_current(request.code.trim()).unwrap_or(false);
-        let recovery_hash = sha256_hex(request.code.trim());
+        // Recovery codes are upper-case; accept them typed in any case.
+        let recovery_hash = sha256_hex(&request.code.trim().to_uppercase());
         let recovery_index = account.recovery_code_hashes.iter().position(|hash| hash == &recovery_hash);
 
         // When HUD_MFA_REQUIRED is off, the second factor is not enforced:
@@ -554,7 +569,7 @@ impl AccountStore {
         self.persist(&accounts).await?;
         drop(accounts);
 
-        self.revoke_sessions(&email).await;
+        self.revoke_sessions(&email).await?;
         if support_code && self.mfa_required {
             return Ok(ResetPasswordResponse { token: None, account: None, setup_required: true });
         }
@@ -579,10 +594,62 @@ impl AccountStore {
         matched
     }
 
-    /// Signs the rider out everywhere (after a password reset).
-    async fn revoke_sessions(&self, email: &str) {
-        self.sessions.write().await.retain(|_, session| session.email != email);
-        self.persist_sessions().await;
+    /// Signs the rider out everywhere: after a password reset, or when they
+    /// ask to. Returns how many sign-ins were ended.
+    ///
+    /// The sign-ins stop working at once. `Err` means the removal could not
+    /// be saved: after a restart the old sign-ins would be read back from
+    /// disk, so the caller must not tell the rider it is done.
+    pub async fn revoke_sessions(&self, email: &str) -> Result<usize, AuthError> {
+        let ended = {
+            let mut sessions = self.sessions.write().await;
+            let before = sessions.len();
+            sessions.retain(|_, session| session.email != email);
+            before - sessions.len()
+        };
+        self.persist_sessions().await.map_err(|error| AuthError::Storage(error.to_string()))?;
+        Ok(ended)
+    }
+
+    /// Checks a current authenticator code for a signed-in rider, before
+    /// something sensitive such as downloading their data. Wrong codes count
+    /// towards the account lockout, like wrong codes at sign-in.
+    pub async fn confirm_code(&self, email: &str, code: &str) -> Result<(), AuthError> {
+        let mut accounts = self.accounts.write().await;
+        let account = accounts.get_mut(email).ok_or(AuthError::InvalidCredentials)?;
+        let now = now_unix();
+        if account.locked_until_unix > now {
+            return Err(AuthError::AccountLocked { retry_after_seconds: account.locked_until_unix - now });
+        }
+        // A sign-in token alone is never enough here, whatever the sign-in
+        // policy is: a rider with an authenticator must give its current
+        // code, and a rider without one sets it up before taking their data.
+        if !account.totp_verified {
+            return Err(AuthError::SecondFactorNotSetUp);
+        }
+        let totp = build_totp(&account.totp_secret_base32, email).map_err(|error| AuthError::Storage(error.to_string()))?;
+        if totp.check_current(code.trim()).unwrap_or(false) {
+            return Ok(());
+        }
+        self.register_failure(account, now);
+        self.persist(&accounts).await?;
+        Err(AuthError::InvalidCode)
+    }
+
+    /// What the account itself holds about a rider, for "Download my data".
+    /// Never includes the password hash, authenticator secret or recovery codes.
+    pub async fn export_profile(&self, email: &str) -> serde_json::Value {
+        let active_sessions = self.sessions.read().await.values().filter(|session| session.email == email && session.expires_at_unix > now_unix()).count();
+        let accounts = self.accounts.read().await;
+        match accounts.get(email) {
+            Some(account) => serde_json::json!({
+                "name": account.name, "email": account.email,
+                "two_factor_set_up": account.totp_verified,
+                "recovery_codes_left": account.recovery_code_hashes.len(),
+                "devices_signed_in": active_sessions,
+            }),
+            None => serde_json::Value::Null,
+        }
     }
 
     pub async fn authenticate(&self, token: &str) -> Option<AccountPublic> {
@@ -603,7 +670,7 @@ impl AccountStore {
         let digest = sha256_hex(token);
         let removed = self.sessions.write().await.remove(&digest).is_some();
         if removed {
-            self.persist_sessions().await;
+            let _ = self.persist_sessions().await;
         }
     }
 
@@ -626,27 +693,20 @@ impl AccountStore {
             sessions.retain(|_, session| session.expires_at_unix > now);
             sessions.insert(digest, StoredSession { email: email.to_owned(), expires_at_unix: now + SESSION_TTL_SECONDS });
         }
-        self.persist_sessions().await;
+        // A sign-in that couldn't be saved still works until a restart.
+        let _ = self.persist_sessions().await;
         token
     }
 
     /// Saves remembered sign-ins (token digests only) next to the accounts
     /// file, owner-readable only, via a temporary file and rename.
-    async fn persist_sessions(&self) {
-        let snapshot = match serde_json::to_string(&*self.sessions.read().await) {
-            Ok(json) => json,
-            Err(_) => return,
-        };
-        let path = sessions_path(&self.storage_path);
-        let temporary = path.with_extension("json.tmp");
-        if tokio::fs::write(&temporary, snapshot).await.is_ok() {
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                let _ = tokio::fs::set_permissions(&temporary, std::fs::Permissions::from_mode(0o600)).await;
-            }
-            let _ = tokio::fs::rename(&temporary, &path).await;
+    async fn persist_sessions(&self) -> std::io::Result<()> {
+        let snapshot = serde_json::to_vec(&*self.sessions.read().await)?;
+        let saved = crate::secure_store::write_async(&sessions_path(&self.storage_path), snapshot).await;
+        if let Err(error) = &saved {
+            tracing::error!(error = %error, "sessions_not_saved");
         }
+        saved
     }
 
     async fn create_pending(&self, email: String, purpose: PendingPurpose) -> String {
@@ -712,14 +772,10 @@ impl AccountStore {
         true
     }
 
+    /// Saves the accounts: encrypted when a key is set, owner-only, atomic.
     async fn persist(&self, accounts: &HashMap<String, StoredAccount>) -> Result<(), AuthError> {
-        let json = serde_json::to_string_pretty(accounts).map_err(|error| AuthError::Storage(error.to_string()))?;
-        if let Some(parent) = self.storage_path.parent() {
-            let _ = tokio::fs::create_dir_all(parent).await;
-        }
-        tokio::fs::write(&self.storage_path, json)
-            .await
-            .map_err(|error| AuthError::Storage(error.to_string()))
+        let json = serde_json::to_vec_pretty(accounts).map_err(|error| AuthError::Storage(error.to_string()))?;
+        crate::secure_store::write_async(&self.storage_path, json).await.map_err(|error| AuthError::Storage(error.to_string()))
     }
 }
 
@@ -729,21 +785,16 @@ fn support_codes_path(accounts_path: &std::path::Path) -> PathBuf {
     accounts_path.with_extension("reset-codes.json")
 }
 
+/// Support codes are short-lived, so an unreadable file is treated as "none".
 fn read_support_codes(path: &std::path::Path) -> HashMap<String, SupportResetCode> {
-    std::fs::read(path).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default()
+    crate::secure_store::load_json(path).unwrap_or_default()
 }
 
-/// Writes the support codes owner-only, owned like the accounts file (the
-/// `reset-code` command runs as root over SSH; the server runs as appuser).
+/// Writes the support codes through the secure store, which also hands the
+/// file to the data directory's owner (the `reset-code` command runs as root
+/// over SSH; the server runs as appuser).
 fn write_support_codes(path: &std::path::Path, codes: &HashMap<String, SupportResetCode>) -> std::io::Result<()> {
-    use std::os::unix::fs::{MetadataExt, PermissionsExt};
-    let temp = path.with_extension("tmp");
-    std::fs::write(&temp, serde_json::to_vec_pretty(codes)?)?;
-    std::fs::set_permissions(&temp, std::fs::Permissions::from_mode(0o600))?;
-    if let Some(owner) = path.parent().and_then(|dir| std::fs::metadata(dir).ok()) {
-        let _ = std::os::unix::fs::chown(&temp, Some(owner.uid()), Some(owner.gid()));
-    }
-    std::fs::rename(&temp, path)
+    crate::secure_store::write(path, &serde_json::to_vec_pretty(codes)?)
 }
 
 /// Support's last resort for a rider who lost their password *and* their
@@ -752,10 +803,13 @@ fn write_support_codes(path: &std::path::Path, codes: &HashMap<String, SupportRe
 /// server: `fly ssh console -C "/bin/server reset-code <email>"`.
 pub fn issue_support_reset_code(accounts_path: &std::path::Path, email: &str) -> Result<String, String> {
     let email = normalize_email(email).ok_or("That isn't a valid email address.")?;
-    let accounts: HashMap<String, StoredAccount> = std::fs::read(accounts_path)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .ok_or("Couldn't read the accounts file.")?;
+    // In production the accounts are encrypted, so this command needs the
+    // same SURFACE_DATA_KEY in its environment as the server has.
+    let accounts: HashMap<String, StoredAccount> = match crate::secure_store::read(accounts_path) {
+        Ok(Some(bytes)) => serde_json::from_slice(&bytes).map_err(|_| "Couldn't read the accounts file.")?,
+        Ok(None) => return Err("There is no accounts file yet.".to_owned()),
+        Err(error) => return Err(format!("Couldn't read the accounts file: {error}.")),
+    };
     if !accounts.contains_key(&email) {
         return Err("No account has that email.".to_owned());
     }
@@ -840,6 +894,13 @@ fn verify_password(password: &str, stored_hash: &str) -> bool {
         return false;
     };
     Argon2::default().verify_password(password.as_bytes(), &parsed_hash).is_ok()
+}
+
+/// A real Argon2 hash of a throwaway password, checked when the email is
+/// unknown so that sign-in takes the same time either way.
+fn dummy_password_hash() -> &'static str {
+    static HASH: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    HASH.get_or_init(|| hash_password("not a real account"))
 }
 
 fn sha256_hex(value: &str) -> String {
@@ -1138,6 +1199,108 @@ mod tests {
         let old = store.login(LoginRequest { email: "reset@example.com".into(), password: "old-password-1".into() }).await;
         assert!(matches!(old, Err(AuthError::InvalidCredentials)));
         assert!(store.login(LoginRequest { email: "reset@example.com".into(), password: "new-password-2".into() }).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn signing_out_everywhere_ends_every_session_for_that_rider_only() {
+        let store = AccountStore::load_with_mfa_required(temp_path("revoke_all"), true).await;
+        let first = register_and_confirm(&store, "many@example.com", "old-password-1").await.token;
+        let second = store.issue_session("many@example.com").await;
+        let other = register_and_confirm(&store, "other@example.com", "old-password-1").await.token;
+        assert_eq!(store.revoke_sessions("many@example.com").await.unwrap(), 2);
+        assert!(store.authenticate(&first).await.is_none() && store.authenticate(&second).await.is_none());
+        assert!(store.authenticate(&other).await.is_some(), "other riders stay signed in");
+        // And it holds after a restart.
+        let reloaded = AccountStore::load_with_mfa_required(temp_path("revoke_all"), true).await;
+        assert!(reloaded.authenticate(&first).await.is_none());
+    }
+
+    #[tokio::test]
+    async fn downloading_data_needs_a_current_code_and_wrong_codes_lock_the_account() {
+        let store = AccountStore::load_with_mfa_required(temp_path("confirm_code"), true).await;
+        register_and_confirm(&store, "export@example.com", "old-password-1").await;
+        let code = current_code(&store, "export@example.com").await;
+        assert!(store.confirm_code("export@example.com", &format!(" {code} ")).await.is_ok());
+        for _ in 0..MAX_FAILED_ATTEMPTS {
+            assert!(store.confirm_code("export@example.com", "000000").await.is_err());
+        }
+        let locked = store.confirm_code("export@example.com", &code).await;
+        assert!(matches!(locked, Err(AuthError::AccountLocked { .. })), "guessing codes locks the account");
+        assert!(matches!(store.confirm_code("nobody@example.com", &code).await, Err(AuthError::InvalidCredentials)));
+    }
+
+    #[tokio::test]
+    async fn the_code_check_does_not_depend_on_the_sign_in_policy() {
+        // 2FA not enforced at sign-in: a rider who has an authenticator must still give its code.
+        let relaxed = AccountStore::load_with_mfa_required(temp_path("confirm_relaxed"), false).await;
+        register_and_confirm(&relaxed, "has@example.com", "old-password-1").await;
+        relaxed.accounts.write().await.get_mut("has@example.com").unwrap().totp_verified = true;
+        assert!(matches!(relaxed.confirm_code("has@example.com", "").await, Err(AuthError::InvalidCode)), "an empty code must not pass");
+        let code = current_code(&relaxed, "has@example.com").await;
+        assert!(relaxed.confirm_code("has@example.com", &code).await.is_ok());
+        // No authenticator at all: refused, under either policy.
+        for enforced in [false, true] {
+            let store = AccountStore::load_with_mfa_required(temp_path(&format!("confirm_none_{enforced}")), enforced).await;
+            register_and_confirm(&store, "none@example.com", "old-password-1").await;
+            store.accounts.write().await.get_mut("none@example.com").unwrap().totp_verified = false;
+            assert!(matches!(store.confirm_code("none@example.com", "123456").await, Err(AuthError::SecondFactorNotSetUp)));
+        }
+    }
+
+    #[tokio::test]
+    async fn sign_out_everywhere_reports_failure_when_it_cannot_be_saved() {
+        // The sessions file's directory is replaced by a plain file, so saving must fail.
+        let dir = std::env::temp_dir().join(format!("cloud_surf_revoke_fail_{}", now_unix()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = AccountStore::load_with_mfa_required(dir.join("accounts.json"), true).await;
+        let token = register_and_confirm(&store, "fail@example.com", "old-password-1").await.token;
+        std::fs::remove_dir_all(&dir).unwrap();
+        std::fs::write(&dir, b"not a directory").unwrap();
+        assert!(matches!(store.revoke_sessions("fail@example.com").await, Err(AuthError::Storage(_))), "the caller must learn it wasn't saved");
+        assert!(store.authenticate(&token).await.is_none(), "the sign-in is still ended in memory");
+        let _ = std::fs::remove_file(&dir);
+    }
+
+    #[tokio::test]
+    async fn the_account_export_never_contains_secrets() {
+        let store = AccountStore::load_with_mfa_required(temp_path("export_profile"), true).await;
+        let completed = register_and_confirm(&store, "data@example.com", "old-password-1").await;
+        let profile = store.export_profile("data@example.com").await;
+        assert_eq!(profile["email"], "data@example.com");
+        assert_eq!(profile["devices_signed_in"], 1);
+        let text = profile.to_string();
+        let stored = store.accounts.read().await.get("data@example.com").unwrap().clone();
+        for secret in [stored.password_hash.as_str(), stored.totp_secret_base32.as_str(), completed.recovery_codes[0].as_str(), completed.token.as_str()] {
+            assert!(!text.contains(secret), "the export must not contain secrets");
+        }
+        assert!(store.export_profile("nobody@example.com").await.is_null());
+    }
+
+    #[tokio::test]
+    async fn the_accounts_file_is_owner_only_and_a_damaged_one_is_not_treated_as_empty() {
+        let path = temp_path("private_file");
+        let store = AccountStore::load_with_mfa_required(path.clone(), true).await;
+        register_and_confirm(&store, "file@example.com", "old-password-1").await;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            for file in [path.clone(), sessions_path(&path)] {
+                assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600, "{}", file.display());
+            }
+        }
+        // What the loader does with a damaged file: an error, not an empty store.
+        std::fs::write(&path, b"{ not json").unwrap();
+        assert!(crate::secure_store::load_json::<HashMap<String, StoredAccount>>(&path).is_err());
+    }
+
+    #[tokio::test]
+    async fn recovery_codes_work_at_sign_in_in_any_letter_case() {
+        let store = AccountStore::load_with_mfa_required(temp_path("recovery_case"), true).await;
+        let completed = register_and_confirm(&store, "case@example.com", "old-password-1").await;
+        let challenge = store.login(LoginRequest { email: "case@example.com".into(), password: "old-password-1".into() }).await.unwrap();
+        let signed_in = store.verify_login_mfa(VerifyMfaRequest { pending_token: challenge.pending_token, code: completed.recovery_codes[0].to_lowercase() }).await;
+        assert!(signed_in.is_ok());
     }
 
     #[tokio::test]

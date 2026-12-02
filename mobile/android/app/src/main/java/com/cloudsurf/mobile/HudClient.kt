@@ -11,8 +11,16 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
-/** Talks to the same Rust HUD server the iOS app uses. */
-class HudClient(private val baseUrl: String) {
+/**
+ * Talks to the same Rust HUD server the iOS app uses. Ride frames are
+ * personal (they carry the rider's position), so the server only accepts and
+ * returns them for a signed-in rider: [token] supplies the session token.
+ */
+class HudClient(private val baseUrl: String, private val token: () -> String? = { null }) {
+    private fun Request.Builder.signedIn(): Request.Builder = apply {
+        token()?.takeIf { it.isNotBlank() }?.let { header("Authorization", "Bearer $it") }
+    }
+
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val client = OkHttpClient.Builder()
         .connectTimeout(4, TimeUnit.SECONDS)
@@ -27,9 +35,12 @@ class HudClient(private val baseUrl: String) {
     suspend fun postFrame(telemetry: HudTelemetry): Result<HudFramePacket> = withContext(Dispatchers.IO) {
         try {
             val body = json.encodeToString(telemetry).toRequestBody("application/json".toMediaType())
-            val request = Request.Builder().url("$baseUrl/frame").post(body).build()
+            val request = Request.Builder().url("$baseUrl/frame").post(body).signedIn().build()
             client.newCall(request).execute().use { response ->
                 val text = response.body?.string().orEmpty()
+                if (response.code == 401) {
+                    return@withContext Result.Failure("Sign in to send ride data")
+                }
                 if (!response.isSuccessful) {
                     return@withContext Result.Failure("HUD server returned ${response.code}")
                 }

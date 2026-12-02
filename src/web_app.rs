@@ -9,6 +9,8 @@
 //! `/marie/garage` is the Garage page: a 3D motorcycle whose parts carry the
 //! rider's maintenance and repair log (see `garage.rs`).
 
+use std::sync::LazyLock;
+
 const PAGE: &str = include_str!("web/marie.html");
 const GARAGE_PAGE: &str = include_str!("web/garage.html");
 const RIDE_PAGE: &str = include_str!("web/ride.html");
@@ -32,7 +34,56 @@ pub struct Asset {
     pub content_type: &'static str,
     pub cache_control: &'static str,
     pub body: &'static [u8],
+    /// A complete `Content-Security-Policy` header line for pages; empty for
+    /// scripts, styles and images.
+    pub content_security_policy: &'static str,
 }
+
+/// The base64 SHA-256 of a page's one inline `<script type="module">`, which
+/// is the form a Content-Security-Policy uses to allow exactly that script.
+fn inline_script_hash(page: &str) -> String {
+    use base64::Engine;
+    use sha2::{Digest, Sha256};
+    let open = "<script type=\"module\">";
+    let script = page.find(open).and_then(|start| {
+        let rest = &page[start + open.len()..];
+        rest.find("</script>").map(|end| &rest[..end])
+    });
+    base64::engine::general_purpose::STANDARD.encode(Sha256::digest(script.unwrap_or("").as_bytes()))
+}
+
+/// What a page may load and where it may connect. Only the page's own inline
+/// script (by hash) and files from this server run; nothing may frame the
+/// page; forms and plugins are off. Injected markup therefore can't run
+/// script or send data to another site.
+///
+/// `voice` adds what a call with Marie needs (Vapi and its audio provider,
+/// Daily). That page's policy is sent in report-only mode for now: it has not
+/// been checked against a live call from this build, and a policy that is too
+/// tight would silently stop Marie from connecting.
+fn page_policy(page: &str, voice: bool) -> String {
+    let hash = inline_script_hash(page);
+    let (name, script_extra, connect_extra, more) = if voice {
+        (
+            "Content-Security-Policy-Report-Only",
+            " https://c.daily.co 'wasm-unsafe-eval'",
+            " https://api.vapi.ai https://*.vapi.ai wss://*.vapi.ai https://*.daily.co wss://*.daily.co https://*.wss.daily.co wss://*.wss.daily.co",
+            " media-src 'self' blob:; worker-src 'self' blob:; frame-src https://*.daily.co; report-uri /api/csp-report;",
+        )
+    } else {
+        ("Content-Security-Policy", "", "", " worker-src 'self';")
+    };
+    format!(
+        "{name}: default-src 'self'; script-src 'self' 'sha256-{hash}'{script_extra}; style-src 'self' 'unsafe-inline'; \
+         img-src 'self' data: blob: https://tile.openstreetmap.org; connect-src 'self'{connect_extra}; font-src 'self';{more} \
+         object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'\r\n"
+    )
+}
+
+static MARIE_POLICY: LazyLock<String> = LazyLock::new(|| page_policy(PAGE, true));
+static GARAGE_POLICY: LazyLock<String> = LazyLock::new(|| page_policy(GARAGE_PAGE, false));
+static RIDE_POLICY: LazyLock<String> = LazyLock::new(|| page_policy(RIDE_PAGE, false));
+static COMMUNITY_POLICY: LazyLock<String> = LazyLock::new(|| page_policy(COMMUNITY_PAGE, false));
 
 /// The asset for a request line such as `GET /marie/ HTTP/1.1`, if it is one.
 pub fn asset(request_line: &str) -> Option<Asset> {
@@ -41,6 +92,13 @@ pub fn asset(request_line: &str) -> Option<Asset> {
         return None;
     }
     let path = parts.next()?.split(['?', '#']).next().unwrap_or("");
+    let content_security_policy: &'static str = match path {
+        "/marie" | "/marie/" | "/marie/index.html" => MARIE_POLICY.as_str(),
+        "/marie/garage" | "/marie/garage/" => GARAGE_POLICY.as_str(),
+        "/marie/ride" | "/marie/ride/" => RIDE_POLICY.as_str(),
+        "/marie/community" | "/marie/community/" => COMMUNITY_POLICY.as_str(),
+        _ => "",
+    };
     let (content_type, cache_control, body): (&str, &str, &[u8]) = match path {
         "/marie" | "/marie/" | "/marie/index.html" => ("text/html; charset=utf-8", "no-cache", PAGE.as_bytes()),
         "/marie/garage" | "/marie/garage/" => ("text/html; charset=utf-8", "no-cache", GARAGE_PAGE.as_bytes()),
@@ -58,7 +116,7 @@ pub fn asset(request_line: &str) -> Option<Asset> {
         "/marie/icon-512.png" => ("image/png", "public, max-age=86400", ICON_512),
         _ => return None,
     };
-    Some(Asset { content_type, cache_control, body })
+    Some(Asset { content_type, cache_control, body, content_security_policy })
 }
 
 #[cfg(test)]
@@ -83,6 +141,31 @@ mod tests {
         let garage = asset("GET /marie/garage HTTP/1.1").expect("garage page");
         assert!(std::str::from_utf8(garage.body).unwrap().contains("import(\"/marie/three.js\")"));
         assert!(asset("GET /marie/three.js HTTP/1.1").unwrap().content_type.starts_with("text/javascript"));
+    }
+
+    #[test]
+    fn pages_carry_a_policy_that_allows_only_their_own_script() {
+        use base64::Engine;
+        use sha2::{Digest, Sha256};
+        for path in ["/marie/ride", "/marie/garage", "/marie/community"] {
+            let page = asset(&format!("GET {path} HTTP/1.1")).unwrap();
+            let policy = page.content_security_policy;
+            assert!(policy.starts_with("Content-Security-Policy: ") && policy.ends_with("\r\n"), "{path}");
+            for needed in ["default-src 'self'", "object-src 'none'", "frame-ancestors 'none'", "base-uri 'none'"] {
+                assert!(policy.contains(needed), "{path} policy lacks {needed}");
+            }
+            assert!(!policy.contains("'unsafe-inline'; img") || policy.contains("style-src 'self' 'unsafe-inline'"));
+            assert!(!policy.split("script-src").nth(1).unwrap().split(';').next().unwrap().contains("unsafe"), "{path}: scripts must not allow unsafe sources");
+            // The hash in the policy is the hash of the script actually in the page.
+            let html = std::str::from_utf8(page.body).unwrap();
+            let script = html.split("<script type=\"module\">").nth(1).unwrap().split("</script>").next().unwrap();
+            let hash = base64::engine::general_purpose::STANDARD.encode(Sha256::digest(script.as_bytes()));
+            assert!(policy.contains(&format!("'sha256-{hash}'")), "{path}");
+            assert_eq!(html.matches("<script").count(), 1, "{path} must have exactly one script block for the hash to cover it");
+        }
+        let marie = asset("GET /marie/ HTTP/1.1").unwrap().content_security_policy;
+        assert!(marie.starts_with("Content-Security-Policy-Report-Only: ") && marie.contains("https://api.vapi.ai"));
+        assert_eq!(asset("GET /marie/app.js HTTP/1.1").unwrap().content_security_policy, "");
     }
 
     #[test]

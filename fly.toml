@@ -15,6 +15,10 @@ primary_region = "sjc"
   # up are walked through setup at their next sign-in; sign-ins are
   # remembered for 30 days per device, so codes are needed only occasionally.
   HUD_MFA_REQUIRED = "true"
+  # Rider data on the volume is encrypted with the SURFACE_DATA_KEY secret.
+  # With this on, the server refuses to start without that key rather than
+  # run unencrypted. Keep a copy of the key: without it the data is lost.
+  HUD_REQUIRE_DATA_KEY = "true"
 
 [http_service]
   internal_port = 8787

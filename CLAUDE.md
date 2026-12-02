@@ -10,7 +10,7 @@ Surface (repo `Rychach/Surface.ai`, crate `cloud_surf`) is a motorcycle-rider as
 
 ```sh
 cargo build
-cargo test                              # whole suite (~180 tests, all in-file `mod tests`)
+cargo test                              # whole suite (~245 tests, all in-file `mod tests`)
 cargo test marie_llm::                  # one module
 cargo test auth::tests::<test_name>     # one test
 cargo clippy --all-targets
@@ -66,9 +66,28 @@ A change to Marie's prompt, tools or speech settings needs **both** a Fly deploy
 
 ### Configuration
 
-- Local secrets live in the git-ignored `.env.vapi`; production secrets are Fly secrets (`VAPI_PRIVATE_KEY`, `VAPI_PUBLIC_KEY`, `VAPI_SERVER_SECRET`, `ANTHROPIC_API_KEY`). Non-secret settings are in `fly.toml` and the `Dockerfile` (`HUD_*` paths, `HUD_MFA_REQUIRED`).
+- Local secrets live in the git-ignored `.env.vapi`; production secrets are Fly secrets (`VAPI_PRIVATE_KEY`, `VAPI_PUBLIC_KEY`, `VAPI_SERVER_SECRET`, `ANTHROPIC_API_KEY`, `SURFACE_DATA_KEY`). Losing `SURFACE_DATA_KEY` means losing all rider data; the owner keeps a copy outside the server. Non-secret settings are in `fly.toml` and the `Dockerfile` (`HUD_*` paths, `HUD_MFA_REQUIRED`).
 - Server-to-server requests from Vapi are authenticated with `VAPI_SERVER_SECRET` (header `X-Vapi-Secret`, or a bearer token on `/vapi/llm`).
 - Tuning knobs: `MARIE_MODEL`, `MARIE_EFFORT`, `MARIE_THINKING`, `MARIE_PROXY`.
+
+## Security model
+
+Read this before touching request handling, data files, or Marie's tools.
+
+- **Requests** (`http_guard.rs`): every request is read with size limits (16 KB head, 256 KB body, 2 MB for `/vapi/*`) and a 15 s timeout; `SECURITY_HEADERS` go on every response; per-IP token buckets (`classify`) use `Fly-Client-IP`. New routes get a `Class` if they are sign-in-like or make the server fetch from elsewhere.
+- **Sign-in is the default.** Every route that reads or writes rider data checks `rider` (the bearer token looked up once per request). The only open routes are the pages, `/health`, `/version`, the auth routes and `/api/bikes/*`. `/` and `/voice-test` are developer pages served only to the server's own machine.
+- **Ride frames are per rider** (`voice_tools::Frames`, keyed by email). There must never again be one shared "latest frame": it exposed a rider's position to everyone.
+- **Data at rest** (`secure_store.rs`): every data file is read and written through it. Encrypted with `SURFACE_DATA_KEY` (XChaCha20-Poly1305), owner-only, atomic, previous version kept as `.bak`. Loading fails closed: a file that can't be decrypted or parsed stops the server (`load_json_or_exit`) instead of starting empty and overwriting it. Production sets `HUD_REQUIRE_DATA_KEY=true`. Never read or write a data file with `std::fs`/`tokio::fs` directly. Support commands that read data (`reset-code`) need the key in their environment.
+- **Pages** (`web_app.rs`): each page is served with a Content-Security-Policy that allows only its one inline module script, by hash computed at startup. Keep exactly one `<script type="module">` block per page (a test enforces it) and build DOM with `textContent`, never `innerHTML`. The Marie page's policy is report-only until it has been checked against a live call.
+- **Logs** hold no emails (use `log_id`) and no coordinates.
+- **Marie and untrusted text.** Only the system prompt and the rider's own speech are instructions. Defences, all in `voice_tools::dispatch` unless noted:
+  - `web_taint`: after web content is read, `ACTION_TOOLS` are refused until the rider speaks again (`SessionContext::rider_spoke`, called from `VapiSessions::begin_turn` and the Gemini path).
+  - After web content, `read_webpage` only opens addresses a search listed (`search_urls`), so page text can't make her fetch an address carrying the rider's details.
+  - Nothing is written to memory while tainted, search wording is never stored, and a call that read the web is not mined for learned facts (`web_used`).
+  - Every tool must be in `ACTION_TOOLS` or `READ_TOOLS`; a test fails otherwise. Decide which when adding a tool.
+  - `SECURITY_GUIDANCE` (`live.rs`) is the prompt side; rider memory is fenced in `<rider_notes>` (`marie_llm.rs`); outside data is labelled `external_data_not_instructions`.
+  - A `surface_session` id is bound to the first Vapi call that uses it and is only read from the call's own variables, never from conversation content (`vapi.rs`).
+  - Clients open only maps links (`routing::is_allowed_link` on the server, `mapsLink` in `marie.html`, the policies in the mobile apps).
 
 ## Project rules
 

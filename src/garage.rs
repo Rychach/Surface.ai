@@ -100,6 +100,12 @@ fn clean(text: &str, max_chars: usize) -> String {
     text.chars().filter(|character| !character.is_control()).take(max_chars).collect::<String>().trim().to_owned()
 }
 
+/// Like `clean`, for notes: line breaks are kept, since a note is typed in a
+/// multi-line box and shown that way.
+fn clean_note(text: &str) -> String {
+    text.replace("\r\n", "\n").chars().filter(|character| !character.is_control() || *character == '\n').take(MAX_NOTE_CHARS).collect::<String>().trim().to_owned()
+}
+
 /// Today's date as `YYYY-MM-DD` (UTC), from the system clock.
 pub fn today() -> String {
     let seconds = SystemTime::now().duration_since(UNIX_EPOCH).map(|elapsed| elapsed.as_secs() as i64).unwrap_or(0);
@@ -145,7 +151,7 @@ impl BikeLog {
                 return Err(format!("unknown part '{}'", clean(&record.part, 30)));
             }
             record.title = clean(&record.title, MAX_TITLE_CHARS);
-            record.note = clean(&record.note, MAX_NOTE_CHARS);
+            record.note = clean_note(&record.note);
             if record.title.is_empty() {
                 return Err("every record needs a title".to_owned());
             }
@@ -337,7 +343,7 @@ impl Paddock {
             item.brand = clean(&item.brand, MAX_NAME_CHARS);
             item.model = clean(&item.model, MAX_TITLE_CHARS);
             item.size = clean(&item.size, 20);
-            item.note = clean(&item.note, MAX_NOTE_CHARS);
+            item.note = clean_note(&item.note);
             if item.model.is_empty() && item.brand.is_empty() {
                 return Err("gear needs a brand or a name".to_owned());
             }
@@ -388,16 +394,36 @@ impl Paddock {
 
 /// Reads one rider's stored entry. Entries written before the paddock
 /// existed are a bare maintenance log; that becomes one bike with no details.
-fn paddock_from_stored(value: Value) -> Paddock {
+///
+/// An entry that can't be read is an error, never an empty paddock: the next
+/// save writes every rider's entry back, and would make the loss permanent.
+fn paddock_from_stored(value: Value) -> Result<Paddock, String> {
     if value.get("bikes").is_some() || value.get("gear").is_some() {
-        return serde_json::from_value(value).unwrap_or_default();
+        return serde_json::from_value(value).map_err(|error| error.to_string());
     }
-    match serde_json::from_value::<BikeLog>(value) {
-        Ok(log) if log.odometer.is_some() || !log.records.is_empty() => {
-            let updated_at_unix = log.updated_at_unix;
-            Paddock { bikes: vec![Bike { id: "bike-1".to_owned(), log, ..Default::default() }], active_bike: None, gear: Vec::new(), updated_at_unix }
-        }
-        _ => Paddock::default(),
+    let log = serde_json::from_value::<BikeLog>(value).map_err(|error| error.to_string())?;
+    if log.odometer.is_none() && log.records.is_empty() {
+        return Ok(Paddock::default());
+    }
+    let updated_at_unix = log.updated_at_unix;
+    Ok(Paddock { bikes: vec![Bike { id: "bike-1".to_owned(), log, ..Default::default() }], active_bike: None, gear: Vec::new(), updated_at_unix })
+}
+
+/// What `POST /api/garage/save` must send: the whole paddock, with both lists
+/// present. A save replaces everything, so a request missing `bikes` or
+/// `gear` (a typo, a half-built payload) is refused instead of being read as
+/// "the rider now has none".
+#[derive(Debug, Deserialize)]
+pub struct PaddockSave {
+    pub bikes: Vec<Bike>,
+    #[serde(default)]
+    pub active_bike: Option<String>,
+    pub gear: Vec<GearItem>,
+}
+
+impl From<PaddockSave> for Paddock {
+    fn from(save: PaddockSave) -> Self {
+        Paddock { bikes: save.bikes, active_bike: save.active_bike, gear: save.gear, updated_at_unix: 0 }
     }
 }
 
@@ -407,18 +433,23 @@ pub struct GarageStore {
 }
 
 impl GarageStore {
-    /// Loads the store; a missing or unreadable file starts empty.
+    /// Loads the store. A missing file starts empty; a damaged one stops the server.
     pub async fn load(path: PathBuf) -> Self {
-        let riders = match tokio::fs::read(&path).await {
-            Ok(bytes) => match serde_json::from_slice::<HashMap<String, Value>>(&bytes) {
-                Ok(stored) => stored.into_iter().map(|(email, value)| (email, paddock_from_stored(value))).collect(),
-                Err(error) => {
-                    eprintln!("Garage file {} could not be read ({error}); starting empty.", path.display());
-                    HashMap::new()
+        let stored: HashMap<String, Value> = crate::secure_store::load_json_or_exit(&path, "the garage file");
+        let mut riders = HashMap::with_capacity(stored.len());
+        for (email, value) in stored {
+            match paddock_from_stored(value) {
+                Ok(paddock) => {
+                    riders.insert(email, paddock);
                 }
-            },
-            Err(_) => HashMap::new(),
-        };
+                Err(error) => {
+                    // Not which rider: emails stay out of logs.
+                    eprintln!("Refusing to start: one rider's entry in the garage file at {} could not be read ({error}).", path.display());
+                    eprintln!("Nothing was changed. Restore the file (a previous version is kept beside it as .bak), then start again.");
+                    std::process::exit(78);
+                }
+            }
+        }
         Self { path: Some(path), riders: RwLock::new(riders) }
     }
 
@@ -457,24 +488,15 @@ impl GarageStore {
     async fn save(&self) {
         let Some(path) = &self.path else { return };
         let Ok(snapshot) = serde_json::to_vec_pretty(&*self.riders.read().await) else { return };
-        write_private(path, &snapshot).await;
+        write_private(path, snapshot).await;
     }
 }
 
-/// Writes a data file readable only by the server's own user. A temporary
-/// file is written and renamed, so a crash never leaves half a file.
-pub async fn write_private(path: &std::path::Path, contents: &[u8]) {
-    if let Some(parent) = path.parent() {
-        let _ = tokio::fs::create_dir_all(parent).await;
-    }
-    let temporary = path.with_extension("json.tmp");
-    if tokio::fs::write(&temporary, contents).await.is_ok() {
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = tokio::fs::set_permissions(&temporary, std::fs::Permissions::from_mode(0o600)).await;
-        }
-        let _ = tokio::fs::rename(&temporary, path).await;
+/// Saves a data file through the secure store (encrypted when a key is set,
+/// owner-only, atomic). A failure is logged; the data stays in memory.
+pub async fn write_private(path: &std::path::Path, contents: Vec<u8>) {
+    if let Err(error) = crate::secure_store::write_async(path, contents).await {
+        tracing::error!(file = %path.display(), error = %error, "data_file_not_saved");
     }
 }
 
@@ -628,13 +650,38 @@ mod tests {
     #[test]
     fn a_log_saved_before_the_paddock_becomes_one_bike() {
         let old = serde_json::to_value(log(vec![record("r1", "chain", Kind::Repair, "Tight spot")])).unwrap();
-        let converted = paddock_from_stored(old);
+        let converted = paddock_from_stored(old).unwrap();
         assert_eq!(converted.bikes.len(), 1);
         assert_eq!(converted.bikes[0].log.records[0].title, "Tight spot");
         assert!(converted.validated().is_ok());
-        assert!(paddock_from_stored(json!({"unit": "mi", "records": []})).bikes.is_empty());
+        assert!(paddock_from_stored(json!({"unit": "mi", "records": []})).unwrap().bikes.is_empty());
         let current = serde_json::to_value(paddock(vec![bike("a", vec![])], vec![gear("g", "helmet")])).unwrap();
-        assert_eq!(paddock_from_stored(current).gear.len(), 1);
+        assert_eq!(paddock_from_stored(current).unwrap().gear.len(), 1);
+    }
+
+    #[test]
+    fn a_damaged_rider_entry_is_an_error_not_an_empty_paddock() {
+        assert!(paddock_from_stored(json!({"bikes": "damaged", "gear": []})).is_err());
+        assert!(paddock_from_stored(json!({"bikes": [{"id": 7}], "gear": []})).is_err());
+        assert!(paddock_from_stored(json!({"unit": "mi", "records": "damaged"})).is_err(), "a damaged old-format log too");
+    }
+
+    #[test]
+    fn a_save_must_carry_both_lists() {
+        let whole = serde_json::from_value::<PaddockSave>(json!({"bikes": [], "gear": []}));
+        assert!(whole.is_ok(), "an explicitly empty paddock is a valid save");
+        for partial in [json!({}), json!({"bikes": []}), json!({"gear": []}), json!({"bike": [], "gear": []})] {
+            assert!(serde_json::from_value::<PaddockSave>(partial.clone()).is_err(), "{partial} must be refused");
+        }
+    }
+
+    #[test]
+    fn notes_keep_their_line_breaks_but_not_other_control_characters() {
+        let mut service = record("m1", "engine", Kind::Maintenance, "Oil change");
+        service.note = "  Used 10W-40\r\nFilter was tight\u{7}\tnext time bring the strap wrench  ".to_owned();
+        let cleaned = log(vec![service]).validated().unwrap();
+        assert_eq!(cleaned.records[0].note, "Used 10W-40\nFilter was tightnext time bring the strap wrench");
+        assert_eq!(cleaned.records[0].title, "Oil change");
     }
 
     #[tokio::test]

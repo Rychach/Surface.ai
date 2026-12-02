@@ -5,6 +5,7 @@ mod build_info;
 mod community;
 mod coyote;
 mod garage;
+mod http_guard;
 mod hud;
 mod hud_transport;
 mod knowledge;
@@ -23,6 +24,7 @@ mod road_conditions;
 mod riding_coach;
 mod route_safety;
 mod safety;
+mod secure_store;
 mod surface;
 mod telemetry;
 mod ui;
@@ -76,6 +78,13 @@ impl From<serde_json::Error> for NavigationError {
     fn from(error: serde_json::Error) -> Self {
         Self::Json(error)
     }
+}
+
+/// A short one-way label for a rider in logs, so log lines about the same
+/// rider can be matched up without the log holding their email address.
+fn log_id(email: &str) -> String {
+    use sha2::{Digest, Sha256};
+    hex::encode(&Sha256::digest(email.to_lowercase().as_bytes())[..5])
 }
 
 fn now_unix() -> i64 {
@@ -416,7 +425,7 @@ async fn run_voice_bridge(
 
 async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
     use std::sync::Arc;
-    use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+    use tokio::io::{AsyncWriteExt, BufReader};
     use tokio::net::TcpListener;
     use tokio::sync::RwLock;
 
@@ -424,9 +433,23 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
 
     let bind_host = env::var("HUD_BIND_HOST").unwrap_or_else(|_| "127.0.0.1".to_owned());
     let listener = TcpListener::bind((bind_host.as_str(), port.parse::<u16>()?)).await?;
-    let latest = Arc::new(RwLock::new(None::<serde_json::Value>));
+    // Rider data is encrypted on disk when SURFACE_DATA_KEY is set; production
+    // (HUD_REQUIRE_DATA_KEY=true) refuses to run without it.
+    match secure_store::check() {
+        Ok(true) => eprintln!("Rider data is encrypted at rest."),
+        Ok(false) => eprintln!("WARNING: SURFACE_DATA_KEY is not set; rider data is stored unencrypted (owner-only files)."),
+        Err(error) => {
+            eprintln!("Refusing to start: {error}.");
+            std::process::exit(78);
+        }
+    }
+    // Each rider's latest ride frame, keyed by account email.
+    let latest: voice_tools::Frames = Arc::new(RwLock::new(std::collections::HashMap::new()));
+    let rate_limiter = Arc::new(http_guard::RateLimiter::new());
+    let connection_slots = Arc::new(tokio::sync::Semaphore::new(http_guard::MAX_CONNECTIONS));
+    let body_budget = Arc::new(http_guard::BodyBudget::default());
     let hazards = Arc::new(RwLock::new(route_safety::HazardMap::new()));
-    let last_spoken = Arc::new(RwLock::new(None::<String>));
+    let last_spoken = Arc::new(RwLock::new(std::collections::HashMap::<String, Option<String>>::new()));
     let accounts = Arc::new(
         auth::AccountStore::load(
             env::var("HUD_ACCOUNTS_PATH")
@@ -484,6 +507,38 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
         }
     });
 
+    // Files written before encryption was turned on are encrypted now, not
+    // whenever they next happen to change. (They have all just been loaded
+    // successfully, so their contents are known to be good.)
+    {
+        let path_of = |variable: &str, default: &str| env::var(variable).map(std::path::PathBuf::from).unwrap_or_else(|_| std::path::PathBuf::from(default));
+        let accounts_path = path_of("HUD_ACCOUNTS_PATH", "data/accounts.json");
+        let files = [
+            accounts_path.with_extension("sessions.json"),
+            accounts_path.with_extension("reset-codes.json"),
+            accounts_path,
+            path_of("HUD_MEMORY_PATH", "data/rider_memory.json"),
+            path_of("HUD_GARAGE_PATH", "data/garage.json"),
+            path_of("HUD_RIDES_PATH", "data/rides.json"),
+            path_of("HUD_COMMUNITY_PATH", "data/community.json"),
+        ];
+        for file in files {
+            match secure_store::encrypt_existing(&file) {
+                Ok(true) => eprintln!("Encrypted {}.", file.file_name().and_then(|name| name.to_str()).unwrap_or("a data file")),
+                Ok(false) => {}
+                // A file left in plain form must not go unnoticed. Where
+                // encryption is required, the server does not run beside it.
+                Err(error) => {
+                    eprintln!("Could not encrypt {}: {error}", file.display());
+                    if env::var("HUD_REQUIRE_DATA_KEY").is_ok_and(|value| matches!(value.trim().to_lowercase().as_str(), "1" | "true" | "yes" | "on")) {
+                        eprintln!("Refusing to start with an unencrypted data file. Nothing was changed.");
+                        std::process::exit(78);
+                    }
+                }
+            }
+        }
+    }
+
     eprintln!(
         "Marie knows {} verified California law entries, {} rider-aid entries and {} riding-coach entries",
         rider_law::entry_count(),
@@ -492,7 +547,12 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
     );
     eprintln!("HUD dashboard listening on http://{bind_host}:{port}");
     loop {
+        // Wait for a free slot before accepting, so a flood of connections
+        // queues in the kernel instead of piling up tasks and memory here.
+        let slot = Arc::clone(&connection_slots).acquire_owned().await?;
         let (mut socket, _) = listener.accept().await?;
+        let rate_limiter = Arc::clone(&rate_limiter);
+        let body_budget = Arc::clone(&body_budget);
         let latest = Arc::clone(&latest);
         let hazards = Arc::clone(&hazards);
         let last_spoken = Arc::clone(&last_spoken);
@@ -502,6 +562,7 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
         let vapi_agent_state = vapi_agent_state.clone();
         let vapi_sessions = Arc::clone(&vapi_sessions);
         tokio::spawn(async move {
+            let _slot = slot;
             let peer_addr = socket.peer_addr().ok();
             // True when the request comes from the machine running the server,
             // so the voice test page can send it to `localhost` (secure context).
@@ -510,53 +571,93 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                 _ => false,
             };
             let result: Result<(), Box<dyn Error + Send + Sync>> = async {
+                // Size limits and a time limit apply to every request. The head is
+                // read first, so a caller can be refused before its body is held.
                 let mut reader = BufReader::new(&mut socket);
-                let mut request_line = String::new();
-                reader.read_line(&mut request_line).await?;
-                let mut headers = String::new();
-                loop {
-                    let mut line = String::new();
-                    reader.read_line(&mut line).await?;
-                    if line == "\r\n" || line.is_empty() { break; }
-                    headers.push_str(&line);
+                let refuse = |status: &str, message: &str, extra: &str| {
+                    let reply = serde_json::json!({"error": message}).to_string();
+                    format!("HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nCache-Control: no-store\r\n{extra}{}Connection: close\r\n\r\n{reply}", reply.len(), http_guard::SECURITY_HEADERS)
+                };
+                let head = match http_guard::read_head(&mut reader).await {
+                    Ok(head) => head,
+                    Err(reject) => {
+                        if let Some((status, message)) = reject.response() {
+                            let _ = reader.get_mut().write_all(refuse(status, message, "").as_bytes()).await;
+                        }
+                        return Ok(());
+                    }
+                };
+                // Per-address limits. Behind Fly the real caller is in Fly-Client-IP.
+                if let Some(ip) = http_guard::client_ip(&head.headers, peer_addr.map(|peer| peer.ip())) {
+                    if !rate_limiter.allow(ip, http_guard::classify(&head.request_line)) {
+                        reader.get_mut().write_all(refuse("429 Too Many Requests", "Too many requests. Wait a moment and try again.", "Retry-After: 30\r\n").as_bytes()).await?;
+                        return Ok(());
+                    }
                 }
-                let content_length = headers.lines().find_map(|line| {
-                    line.strip_prefix("Content-Length:").or_else(|| line.strip_prefix("content-length:"))
-                }).and_then(|value| value.trim().parse::<usize>().ok()).unwrap_or(0);
-                let mut body = vec![0; content_length];
-                reader.read_exact(&mut body).await?;
+                // Vapi's routes are the only ones that accept large bodies, and
+                // they carry a shared secret: check it now, so a stranger can't
+                // make the server hold megabytes it will only throw away.
+                if head.request_line.starts_with("POST /vapi/") {
+                    let authorization = http_guard::header(&head.headers, "Authorization");
+                    let secret = http_guard::header(&head.headers, "X-Vapi-Secret");
+                    let known = if head.request_line.starts_with("POST /vapi/llm") {
+                        marie_llm::authorized(authorization.as_deref(), secret.as_deref())
+                    } else {
+                        vapi::secret_matches(&secret.unwrap_or_default(), &env::var("VAPI_SERVER_SECRET").unwrap_or_default())
+                    };
+                    if !known {
+                        reader.get_mut().write_all(refuse("401 Unauthorized", "invalid secret", "").as_bytes()).await?;
+                        return Ok(());
+                    }
+                }
+                let body = match http_guard::read_body(&mut reader, &head, &body_budget).await {
+                    Ok(body) => body,
+                    Err(reject) => {
+                        if let Some((status, message)) = reject.response() {
+                            let _ = reader.get_mut().write_all(refuse(status, message, "").as_bytes()).await;
+                        }
+                        return Ok(());
+                    }
+                };
+                drop(reader);
+                // `body` keeps its share of the body budget until the request ends.
+                let http_guard::Head { request_line, headers, .. } = head;
+                let body_guard = body;
+                let body = &body_guard.bytes;
+                let header = |name: &str| http_guard::header(&headers, name);
                 // The Marie web app (HTML, script, icons) is served as raw bytes.
                 if let Some(asset) = web_app::asset(&request_line) {
                     let head = format!(
-                        "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: {}\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
+                        "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: {}\r\n{}{}Connection: close\r\n\r\n",
                         asset.content_type,
                         asset.body.len(),
-                        asset.cache_control
+                        asset.cache_control,
+                        asset.content_security_policy,
+                        http_guard::SECURITY_HEADERS
                     );
                     socket.write_all(head.as_bytes()).await?;
                     socket.write_all(asset.body).await?;
                     return Ok(());
                 }
-                // Case-insensitive header lookup.
-                let header = |name: &str| -> Option<String> {
-                    headers.lines().find_map(|line| {
-                        let (key, value) = line.split_once(':')?;
-                        key.trim().eq_ignore_ascii_case(name).then(|| value.trim().to_owned())
-                    })
-                };
                 let bearer = header("Authorization").and_then(|value| value.strip_prefix("Bearer ").map(str::to_owned));
+                // The signed-in rider, looked up once for the routes that need one.
+                let rider = match bearer.as_deref() {
+                    Some(token) => accounts.authenticate(token).await,
+                    None => None,
+                };
+                let sign_in_first = || ("401 Unauthorized", "application/json", r#"{"error":"Sign in first."}"#.to_owned());
                 // Marie's model proxy: Vapi's custom-LLM calls, streamed back.
                 if request_line.starts_with("POST /vapi/llm") || request_line.starts_with("GET /vapi/llm/ready") {
                     if !marie_llm::authorized(header("Authorization").as_deref(), header("X-Vapi-Secret").as_deref()) {
                         let reply = r#"{"error":"invalid secret"}"#;
-                        let head = format!("HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", reply.len());
+                        let head = format!("HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: {}\r\nCache-Control: no-store\r\n{}Connection: close\r\n\r\n", reply.len(), http_guard::SECURITY_HEADERS);
                         socket.write_all(head.as_bytes()).await?;
                         socket.write_all(reply.as_bytes()).await?;
                         return Ok(());
                     }
                     if request_line.starts_with("GET ") {
                         let reply = serde_json::json!({"ready": marie_llm::ready()}).to_string();
-                        let head = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", reply.len());
+                        let head = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nCache-Control: no-store\r\n{}Connection: close\r\n\r\n", reply.len(), http_guard::SECURITY_HEADERS);
                         socket.write_all(head.as_bytes()).await?;
                         socket.write_all(reply.as_bytes()).await?;
                         return Ok(());
@@ -589,6 +690,65 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                             }
                             Err(_) => ("400 Bad Request", "application/json", r#"{"error":"invalid JSON"}"#.to_owned()),
                         }
+                    }
+                } else if request_line.starts_with("POST /api/csp-report") {
+                    // A browser telling us a page's security policy blocked (or,
+                    // in report-only mode, would have blocked) something.
+                    if let Some((directive, blocked)) = http_guard::policy_violation(body) {
+                        tracing::info!(directive = %directive, blocked = %blocked, "csp_violation");
+                    }
+                    ("204 No Content", "application/json", String::new())
+                } else if request_line.starts_with("POST /api/account/") {
+                    // Rider controls: download everything Surface holds about
+                    // them, or sign out on every device.
+                    let payload = serde_json::from_slice::<serde_json::Value>(&body).unwrap_or(serde_json::Value::Null);
+                    let path = request_line.split_whitespace().nth(1).unwrap_or("");
+                    match (&rider, path) {
+                        (None, _) => sign_in_first(),
+                        (Some(account), "/api/account/sessions/revoke") => {
+                            match accounts.revoke_sessions(&account.email).await {
+                                Ok(ended) => {
+                                    tracing::info!(rider = %log_id(&account.email), ended, "sessions_revoked");
+                                    ("200 OK", "application/json", serde_json::json!({"signed_out_devices": ended}).to_string())
+                                }
+                                // Not saved: don't claim every device is signed out.
+                                Err(_) => ("500 Internal Server Error", "application/json", r#"{"error":"Signing out everywhere couldn't be completed. Please try again."}"#.to_owned()),
+                            }
+                        }
+                        (Some(account), "/api/account/export") => {
+                            // A current authenticator code is needed: a stolen
+                            // sign-in alone must not be enough to take everything.
+                            let code = payload.get("code").and_then(|value| value.as_str()).unwrap_or("");
+                            match accounts.confirm_code(&account.email, code).await {
+                                Err(error) => {
+                                    let (status, message) = error.status_and_message();
+                                    (status, "application/json", serde_json::json!({"error": message}).to_string())
+                                }
+                                Ok(()) => {
+                                    let email = &account.email;
+                                    let memory = match vapi_agent_state.memory.as_deref() {
+                                        Some(memory) => serde_json::to_value(memory.profile(email).await).unwrap_or_default(),
+                                        None => serde_json::Value::Null,
+                                    };
+                                    let paddock = match vapi_agent_state.garage.as_deref() {
+                                        Some(store) => serde_json::to_value(store.get(email).await).unwrap_or_default(),
+                                        None => serde_json::Value::Null,
+                                    };
+                                    tracing::info!(rider = %log_id(email), "account_exported");
+                                    let export = serde_json::json!({
+                                        "exported_at_unix": now_unix(),
+                                        "about": "Everything Surface stores about your account. Ride routes are kept only on your devices and are not here. Your password and authenticator secret are never exported.",
+                                        "account": accounts.export_profile(email).await,
+                                        "what_marie_remembers": memory,
+                                        "paddock_and_gear": paddock,
+                                        "rides": ride_store.list(email).await,
+                                        "community_posts": meetup_board.posted_by(email).await,
+                                    });
+                                    ("200 OK", "application/json", export.to_string())
+                                }
+                            }
+                        }
+                        _ => ("404 Not Found", "application/json", r#"{"error":"not found"}"#.to_owned()),
                     }
                 } else if request_line.starts_with("POST /api/memory") {
                     // "What Marie knows" in the app: list, or forget one fact / everything.
@@ -732,7 +892,8 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                             let paddock = serde_json::from_slice::<serde_json::Value>(&body)
                                 .ok()
                                 .and_then(|payload| payload.get("paddock").cloned())
-                                .and_then(|paddock| serde_json::from_value::<garage::Paddock>(paddock).ok());
+                                .and_then(|paddock| serde_json::from_value::<garage::PaddockSave>(paddock).ok())
+                                .map(garage::Paddock::from);
                             match paddock {
                                 None => ("400 Bad Request", "application/json", r#"{"error":"Send {\"paddock\": ...}."}"#.to_owned()),
                                 Some(paddock) => match store.replace(&account.email, paddock).await {
@@ -809,6 +970,9 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                         }
                         Some(_) => ("404 Not Found", "application/json", r#"{"error":"not found"}"#.to_owned()),
                     }
+                } else if (request_line.starts_with("GET / ") || request_line.starts_with("GET /voice-test")) && !same_machine {
+                    // Developer pages: only for someone on the server's own machine.
+                    ("404 Not Found", "application/json", r#"{"error":"not found"}"#.to_owned())
                 } else if request_line.starts_with("GET / ") {
                     ("200 OK", "text/html; charset=utf-8", ui::DASHBOARD_HTML.to_owned())
                 } else if request_line.starts_with("GET /voice-test") {
@@ -827,33 +991,46 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                         })
                         .to_string(),
                     )
-                } else if request_line.starts_with("GET /api/frame") {
-                    let frame = latest.read().await.clone().unwrap_or_else(|| serde_json::json!({"type":"hud_frame","status":"waiting"}));
-                    ("200 OK", "application/json", frame.to_string())
-                } else if request_line.starts_with("GET /api/alert-audio") {
-                    let audio = latest.read().await.clone().and_then(|value| value.get("audio_pcm_base64").cloned()).unwrap_or(serde_json::Value::Null);
-                    ("200 OK", "application/json", serde_json::json!({"pcm_base64": audio}).to_string())
+                } else if request_line.starts_with("GET /api/frame") || request_line.starts_with("GET /api/alert-audio") {
+                    // A rider's own latest ride frame, never anyone else's.
+                    match &rider {
+                        None => sign_in_first(),
+                        Some(account) => {
+                            let frames = latest.read().await;
+                            // A Coyote alert ("*") is for everyone; it carries no rider data.
+                            let frame = frames.get(&account.email).or_else(|| frames.get("*")).cloned();
+                            if request_line.starts_with("GET /api/frame") {
+                                ("200 OK", "application/json", frame.unwrap_or_else(|| serde_json::json!({"type":"hud_frame","status":"waiting"})).to_string())
+                            } else {
+                                let audio = frame.and_then(|value| value.get("audio_pcm_base64").cloned()).unwrap_or(serde_json::Value::Null);
+                                ("200 OK", "application/json", serde_json::json!({"pcm_base64": audio}).to_string())
+                            }
+                        }
+                    }
                 } else if request_line.starts_with("POST /api/community/search") {
-                    let search: community::RideSearch = serde_json::from_slice(&body)?;
+                    let Ok(search) = serde_json::from_slice::<community::RideSearch>(&body) else {
+                        return Err("invalid community search".into());
+                    };
                     tracing::info!(country = %search.country, radius_km = search.radius_km, "community_search");
                     ("200 OK", "application/json", serde_json::to_string(&community::search(search))?)
                 } else if request_line.starts_with("POST /coyote/webhook") {
-                    let signature = headers.lines().find_map(|line| {
-                        line.strip_prefix("X-Coyote-Signature:").or_else(|| line.strip_prefix("x-coyote-signature:"))
-                    }).map(str::trim).unwrap_or("");
+                    let signature = header("X-Coyote-Signature").unwrap_or_default();
                     let secret = coyote::webhook_secret()?;
-                    if !coyote::verify_coyote_signature(&body, signature, &secret) {
+                    if !coyote::verify_coyote_signature(&body, &signature, &secret) {
                         ("401 Unauthorized", "application/json", r#"{"error":"invalid signature"}"#.to_owned())
                     } else {
                         let alert = coyote::validate_alert(serde_json::from_slice(&body)?)?;
                         let message = format!("Coyote alert: {} in {} meters. Reduce speed and ride safely.", alert.kind.replace('_', " "), alert.distance_m.round());
                         let audio_error = match alert_audio::generate_spoken_alert(&message).await {
-                            Ok(audio) => { *latest.write().await = Some(serde_json::json!({"type":"coyote_alert","alert":alert,"audio_pcm_base64":base64::engine::general_purpose::STANDARD.encode(audio)})); None },
+                            Ok(audio) => { latest.write().await.insert("*".to_owned(), serde_json::json!({"type":"coyote_alert","alert":alert,"audio_pcm_base64":base64::engine::general_purpose::STANDARD.encode(audio)})); None },
                             Err(error) => Some(error.to_string()),
                         };
                         let response = serde_json::json!({"accepted": audio_error.is_none(), "audio_error": audio_error});
                         ("200 OK", "application/json", response.to_string())
                     }
+                } else if (request_line.starts_with("GET /api/hazards/nearby") || request_line.starts_with("POST /api/hazards/report") || request_line.starts_with("POST /frame")) && rider.is_none() {
+                    // Ride data and hazard reports come only from signed-in riders.
+                    sign_in_first()
                 } else if request_line.starts_with("GET /api/hazards/nearby") {
                     let query = request_line
                         .split_whitespace()
@@ -873,7 +1050,7 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                         (Some(lat), Some(lon)) => {
                             let now = now_unix();
                             let nearby = hazards.read().await.relevant_alerts(lat, lon, heading, now);
-                            tracing::info!(latitude = lat, longitude = lon, hazard_count = nearby.len(), "hazard_query");
+                            tracing::info!(hazard_count = nearby.len(), "hazard_query");
                             ("200 OK", "application/json", serde_json::json!({"hazards": nearby}).to_string())
                         }
                         _ => ("400 Bad Request", "application/json", r#"{"error":"lat and lon query parameters are required"}"#.to_owned()),
@@ -890,6 +1067,8 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                         Ok(payload)
                             if payload.latitude.is_finite()
                                 && payload.longitude.is_finite()
+                                && payload.latitude.abs() <= 90.0
+                                && payload.longitude.abs() <= 180.0
                                 && payload.confidence.is_finite()
                                 && (0.0..=1.0).contains(&payload.confidence) =>
                         {
@@ -901,13 +1080,7 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                                 reported_at_unix: now_unix(),
                                 source: "community".to_owned(),
                             });
-                            tracing::info!(
-                                material = ?payload.material,
-                                confidence = payload.confidence,
-                                latitude = payload.latitude,
-                                longitude = payload.longitude,
-                                "hazard_report"
-                            );
+                            tracing::info!(material = ?payload.material, "hazard_report");
                             ("200 OK", "application/json", r#"{"accepted":true}"#.to_owned())
                         }
                         _ => ("400 Bad Request", "application/json", r#"{"error":"invalid hazard report"}"#.to_owned()),
@@ -916,7 +1089,7 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                     match serde_json::from_slice::<auth::RegisterRequest>(&body) {
                         Ok(payload) => match accounts.register(payload).await {
                             Ok(response) => {
-                                tracing::info!(email = %response.account.email, "auth_register");
+                                tracing::info!(rider = %log_id(&response.account.email), "auth_register");
                                 ("200 OK", "application/json", serde_json::to_string(&response)?)
                             }
                             Err(error) => {
@@ -930,7 +1103,7 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                     match serde_json::from_slice::<auth::ConfirmEnrollmentRequest>(&body) {
                         Ok(payload) => match accounts.confirm_enrollment(payload).await {
                             Ok(response) => {
-                                tracing::info!(email = %response.account.email, "auth_mfa_enrolled");
+                                tracing::info!(rider = %log_id(&response.account.email), "auth_mfa_enrolled");
                                 ("200 OK", "application/json", serde_json::to_string(&response)?)
                             }
                             Err(error) => {
@@ -958,7 +1131,7 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                     match serde_json::from_slice::<auth::VerifyMfaRequest>(&body) {
                         Ok(payload) => match accounts.verify_login_mfa(payload).await {
                             Ok(response) => {
-                                tracing::info!(email = %response.account.email, "auth_login_complete");
+                                tracing::info!(rider = %log_id(&response.account.email), "auth_login_complete");
                                 ("200 OK", "application/json", serde_json::to_string(&response)?)
                             }
                             Err(error) => {
@@ -984,13 +1157,13 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                         Err(_) => ("400 Bad Request", "application/json", r#"{"error":"invalid password reset request"}"#.to_owned()),
                     }
                 } else if request_line.starts_with("POST /api/auth/logout") {
-                    let token = headers.lines().find_map(|line| {
-                        line.strip_prefix("Authorization:").or_else(|| line.strip_prefix("authorization:"))
-                    }).map(str::trim).and_then(|value| value.strip_prefix("Bearer ")).unwrap_or("");
-                    accounts.logout(token).await;
+                    accounts.logout(bearer.as_deref().unwrap_or("")).await;
                     ("200 OK", "application/json", r#"{"accepted":true}"#.to_owned())
                 } else if request_line.starts_with("POST /frame") {
-                    let input: hud::HudInput = serde_json::from_slice(&body)?;
+                    let rider_email = rider.as_ref().map(|account| account.email.clone()).unwrap_or_default();
+                    let Ok(input) = serde_json::from_slice::<hud::HudInput>(&body) else {
+                        return Err("invalid ride frame".into());
+                    };
                     let gps_lat = input.gps.latitude;
                     let gps_lon = input.gps.longitude;
                     let heading = input.gps.heading_deg;
@@ -1013,12 +1186,8 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                     hazards.write().await.prune(frame_timestamp);
                     let nearby = hazards.read().await.relevant_alerts(gps_lat, gps_lon, heading, frame_timestamp);
                     let frame = frame.with_nearby_hazards(nearby);
-                    tracing::info!(
-                        speed_kmh = ?frame.speed_kmh,
+                    tracing::debug!(
                         speed_limit_kmh = ?frame.speed_limit_kmh,
-                        latitude = gps_lat,
-                        longitude = gps_lon,
-                        heading_deg = ?heading,
                         nearby_hazard_count = frame.nearby_hazards.len(),
                         proximity_alert = ?frame.proximity_alert.as_ref().map(|a| &a.severity),
                         coyote_alert = frame.coyote_alert.is_some(),
@@ -1026,13 +1195,21 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                         "ride_frame"
                     );
                     let packet = hud_transport::encode_phone(&frame);
-                    *latest.write().await = Some(packet.clone());
+                    {
+                        let mut frames = latest.write().await;
+                        // Riders who stopped sending frames long ago are dropped.
+                        if frames.len() > 5_000 {
+                            let cutoff = now_unix() - 3_600;
+                            frames.retain(|_, packet| packet.pointer("/frame/timestamp_unix").and_then(|value| value.as_i64()).unwrap_or(i64::MAX) > cutoff);
+                        }
+                        frames.insert(rider_email.clone(), packet.clone());
+                    }
 
                     let spoken_text = spoken_alert_text(&frame);
                     let should_speak = {
                         let mut guard = last_spoken.write().await;
-                        let changed = *guard != spoken_text;
-                        *guard = spoken_text.clone();
+                        let changed = guard.get(&rider_email) != Some(&spoken_text);
+                        guard.insert(rider_email.clone(), spoken_text.clone());
                         changed
                     };
                     if should_speak {
@@ -1043,7 +1220,7 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                                     Ok(audio) => {
                                         let encoded = base64::engine::general_purpose::STANDARD.encode(audio);
                                         let mut guard = latest.write().await;
-                                        if let Some(serde_json::Value::Object(map)) = guard.as_mut() {
+                                        if let Some(serde_json::Value::Object(map)) = guard.get_mut(&rider_email) {
                                             map.insert("audio_pcm_base64".to_owned(), serde_json::Value::String(encoded));
                                         }
                                     }
@@ -1057,14 +1234,19 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                 } else {
                     ("404 Not Found", "application/json", r#"{"error":"not found"}"#.to_owned())
                 };
-                let response = format!("HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{response_body}", response_body.len());
+                let response = format!("HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store\r\n{}Connection: close\r\n\r\n{response_body}", response_body.len(), http_guard::SECURITY_HEADERS);
                 socket.write_all(response.as_bytes()).await?;
                 Ok(())
             }
-            .instrument(tracing::info_span!("hud_request", peer = ?peer_addr))
+            .instrument(tracing::info_span!("hud_request"))
             .await;
             if let Err(error) = result {
-                eprintln!("HUD request failed: {error}");
+                // A request that couldn't be handled (bad JSON and the like)
+                // still gets an answer; the detail stays in the log.
+                tracing::warn!(error = %error, "request_failed");
+                let reply = r#"{"error":"That request couldn't be processed."}"#;
+                let head = format!("HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: {}\r\nCache-Control: no-store\r\n{}Connection: close\r\n\r\n{reply}", reply.len(), http_guard::SECURITY_HEADERS);
+                let _ = socket.write_all(head.as_bytes()).await;
             }
         });
     }

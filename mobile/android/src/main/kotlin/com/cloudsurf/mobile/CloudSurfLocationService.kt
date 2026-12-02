@@ -76,7 +76,9 @@ class CoyoteBridge(
 class CloudSurfLocationService(
     private val locationClient: FusedLocationProviderClient,
     private val serverBaseUrl: String,
-    private val coyote: CoyoteTelemetrySource = CoyoteBridge()
+    private val coyote: CoyoteTelemetrySource = CoyoteBridge(),
+    /** The rider's session token; the server refuses ride frames without one. */
+    private val sessionToken: () -> String? = { null }
 ) {
     private val http = OkHttpClient()
     private val json = Json { ignoreUnknownKeys = true }
@@ -124,6 +126,7 @@ class CloudSurfLocationService(
         val request = Request.Builder()
             .url("${serverBaseUrl.trimEnd('/')}/frame")
             .post(body)
+            .apply { sessionToken()?.takeIf { it.isNotBlank() }?.let { header("Authorization", "Bearer $it") } }
             .build()
         http.newCall(request).enqueue(object : okhttp3.Callback {
             override fun onFailure(call: okhttp3.Call, e: java.io.IOException) = Unit
