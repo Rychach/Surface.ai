@@ -23,6 +23,8 @@ const RIDER_KEYS = ["marie.token", "marie.name", "marie.preferredName", "marie.b
 export function clearRiderData() {
   for (const key of RIDER_KEYS) { try { localStorage.removeItem(key); } catch {} }
   try { sessionStorage.removeItem("marie.greeted"); } catch {}
+  // The rider's own photos of their bikes (Garage, "My photos").
+  try { indexedDB.deleteDatabase("surface-garage"); } catch {}
 }
 // A one-way id for the account this device's data belongs to (not the email itself).
 export async function ownerId(email) {
