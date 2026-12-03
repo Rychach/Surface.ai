@@ -26,3 +26,6 @@ google-services.json
 GoogleService-Info.plist
 secrets/
 *.secret
+
+# Claude Code worktrees (other sessions work in these; never part of the project)
+/.claude/worktrees/
