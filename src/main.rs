@@ -743,6 +743,7 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                                         "paddock_and_gear": paddock,
                                         "rides": ride_store.list(email).await,
                                         "community_posts": meetup_board.posted_by(email).await,
+                                        "clubs_you_listed": meetup_board.clubs_added_by(email).await,
                                     });
                                     ("200 OK", "application/json", export.to_string())
                                 }
@@ -787,6 +788,7 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                 } else if request_line.starts_with("POST /api/road/conditions")
                     || request_line.starts_with("POST /api/rides")
                     || request_line.starts_with("POST /api/community/meetups")
+                    || request_line.starts_with("POST /api/community/clubs")
                 {
                     // The Ride and Community pages. All of it needs a signed-in rider.
                     let account = match bearer.as_deref() {
@@ -846,6 +848,26 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                                 None => ("404 Not Found", "application/json", r#"{"error":"That post is no longer there."}"#.to_owned()),
                             }
                         }
+                        (Some(account), "/api/community/clubs", Some((lat, lon))) => {
+                            let radius_km = number("radius_km").unwrap_or(150.0);
+                            ok(serde_json::json!({"clubs": meetup_board.clubs_nearby(&account.email, lat, lon, radius_km).await}))
+                        }
+                        (Some(_), "/api/community/clubs", None) => bad("latitude and longitude are required"),
+                        (Some(account), "/api/community/clubs/create", _) => match serde_json::from_value::<meetups::NewClub>(payload.clone()) {
+                            Err(_) => bad("A name and your location are required."),
+                            Ok(new) => match meetup_board.add_club(&account.email, new, now_unix()).await {
+                                Ok(club) => ok(serde_json::json!({"club": club})),
+                                Err(reason) => bad(&reason),
+                            },
+                        },
+                        (Some(account), "/api/community/clubs/follow", _) => {
+                            let follow = payload.get("follow").and_then(|value| value.as_bool()).unwrap_or(true);
+                            match meetup_board.follow_club(&account.email, id, follow).await {
+                                Some(club) => ok(serde_json::json!({"club": club})),
+                                None => ("404 Not Found", "application/json", r#"{"error":"That club is no longer listed."}"#.to_owned()),
+                            }
+                        }
+                        (Some(account), "/api/community/clubs/delete", _) => ok(serde_json::json!({"deleted": meetup_board.remove_club(&account.email, id).await})),
                         (Some(account), "/api/community/meetups/delete", _) => ok(serde_json::json!({"deleted": meetup_board.delete(&account.email, id).await})),
                         _ => ("404 Not Found", "application/json", r#"{"error":"not found"}"#.to_owned()),
                     }
@@ -877,6 +899,12 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                             Err(reason) if reason.contains("vPIC") => unavailable(reason),
                             Err(reason) => ("400 Bad Request", "application/json", serde_json::json!({"error": reason}).to_string()),
                         },
+                        // The maker's own page for a bike, where their official 360° view is.
+                        ("/api/bikes/official", year, Some(make)) => {
+                            let model = params.get("model").map(String::as_str).unwrap_or("");
+                            let trim = params.get("trim").map(String::as_str).unwrap_or("");
+                            ("200 OK", "application/json", serde_json::json!({"url": bike_catalog::view_360(year.unwrap_or(0), make, model, trim).await}).to_string())
+                        }
                         _ => ("400 Bad Request", "application/json", r#"{"error":"Use /api/bikes/years, /api/bikes/makes?year=, or /api/bikes/models?year=&make=."}"#.to_owned()),
                     }
                 } else if request_line.starts_with("POST /api/garage") {

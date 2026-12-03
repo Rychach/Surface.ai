@@ -58,14 +58,15 @@ fn inline_script_hash(page: &str) -> String {
 /// script or send data to another site.
 ///
 /// `voice` adds what a call with Marie needs (Vapi and its audio provider,
-/// Daily). That page's policy is sent in report-only mode for now: it has not
-/// been checked against a live call from this build, and a policy that is too
-/// tight would silently stop Marie from connecting.
+/// Daily). Two live calls under the report-only form of this policy reported
+/// no violations (2026-12-02) before it was enforced. Violations are still
+/// reported to `/api/csp-report`, so a change in what the SDK loads shows up
+/// in the log as `csp_violation`.
 fn page_policy(page: &str, voice: bool) -> String {
     let hash = inline_script_hash(page);
     let (name, script_extra, connect_extra, more) = if voice {
         (
-            "Content-Security-Policy-Report-Only",
+            "Content-Security-Policy",
             " https://c.daily.co 'wasm-unsafe-eval'",
             " https://api.vapi.ai https://*.vapi.ai wss://*.vapi.ai https://*.daily.co wss://*.daily.co https://*.wss.daily.co wss://*.wss.daily.co",
             " media-src 'self' blob:; worker-src 'self' blob:; frame-src https://*.daily.co; report-uri /api/csp-report;",
@@ -164,7 +165,7 @@ mod tests {
             assert_eq!(html.matches("<script").count(), 1, "{path} must have exactly one script block for the hash to cover it");
         }
         let marie = asset("GET /marie/ HTTP/1.1").unwrap().content_security_policy;
-        assert!(marie.starts_with("Content-Security-Policy-Report-Only: ") && marie.contains("https://api.vapi.ai"));
+        assert!(marie.starts_with("Content-Security-Policy: ") && marie.contains("https://api.vapi.ai") && marie.contains("report-uri /api/csp-report"));
         assert_eq!(asset("GET /marie/app.js HTTP/1.1").unwrap().content_security_policy, "");
     }
 

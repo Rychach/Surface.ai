@@ -4,193 +4,361 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b0b0f">
-<meta name="description" content="Group rides and meetups posted by riders near you, and their road reports.">
+<meta name="description" content="Group rides, events and clubs near you, with links to where they live on Facebook, Instagram and other platforms.">
 <title>Community · Surface</title>
 <link rel="manifest" href="/marie/manifest.webmanifest">
 <link rel="icon" href="/marie/icon-192.png">
 <link rel="apple-touch-icon" href="/marie/icon-192.png">
 <link rel="stylesheet" href="/marie/app.css">
+<style>
+  /* A single feed column, like a social app, not the Ride page's map layout. */
+  .feed { max-width: 640px; margin: 0 auto; padding: 4px 14px 28px; display: flex; flex-direction: column; gap: 14px; }
+  header { max-width: 640px; }
+  .scroller { display: flex; gap: 8px; overflow-x: auto; padding: 2px 0 6px; scrollbar-width: none; }
+  .scroller::-webkit-scrollbar { display: none; }
+  .scroller .chip { flex: none; border-radius: 999px; padding: 8px 14px; }
+  .avatar { flex: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; color: #fff; }
+  .composer { display: flex; align-items: center; gap: 12px; }
+  .composer button { flex: 1; text-align: left; background: var(--bg); border: 1px solid var(--line); border-radius: 999px; padding: 11px 16px; color: var(--muted); }
+  .section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin: 6px 2px 0; }
+  .section-head h2 { margin: 0; }
+  .link-btn { background: none; border: 0; padding: 0; color: var(--text); font-size: 14px; font-weight: 600; text-decoration: underline; }
+
+  /* Clubs strip */
+  .clubs { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 6px; scroll-snap-type: x proximity; }
+  .club { flex: none; width: 216px; scroll-snap-align: start; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; display: flex; flex-direction: column; gap: 6px; }
+  .club .top { display: flex; gap: 10px; align-items: center; }
+  .club .name { font-weight: 700; overflow-wrap: anywhere; }
+  .club .meta, .post .meta { font-size: 13px; color: var(--muted); }
+  .club .about { font-size: 14px; overflow-wrap: anywhere; }
+  .club .grow { flex: 1; }
+
+  /* Posts */
+  .posts { display: flex; flex-direction: column; gap: 14px; }
+  .post { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+  .post .head { display: flex; align-items: center; gap: 10px; padding: 12px 14px 10px; }
+  .post .who { font-weight: 600; }
+  .post .cover { display: flex; align-items: stretch; gap: 14px; padding: 16px 14px; background: linear-gradient(135deg, var(--c1), var(--c2)); }
+  .post .date { flex: none; width: 64px; border-radius: 14px; background: rgba(11, 11, 15, .78); text-align: center; padding: 8px 4px; align-self: center; }
+  .post .date .month { font-size: 12px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; color: #ffb4ad; }
+  .post .date .day { font-size: 26px; font-weight: 800; line-height: 1.1; }
+  .post .date .weekday { font-size: 12px; color: var(--muted); }
+  .post .cover h3 { margin: 0 0 4px; font-size: 20px; line-height: 1.25; overflow-wrap: anywhere; }
+  .post .cover .when { font-size: 14px; color: rgba(255, 255, 255, .86); }
+  .post .kind { display: inline-block; font-size: 11px; font-weight: 800; letter-spacing: .8px; text-transform: uppercase; background: rgba(11, 11, 15, .6); border-radius: 999px; padding: 3px 9px; margin-bottom: 6px; }
+  .post .body { padding: 12px 14px 4px; display: flex; flex-direction: column; gap: 8px; }
+  .post .details { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .tags { display: flex; flex-wrap: wrap; gap: 6px; }
+  .tag { font-size: 12px; font-weight: 600; border: 1px solid var(--line); border-radius: 999px; padding: 3px 9px; color: var(--muted); }
+  .socials { display: flex; flex-wrap: wrap; gap: 8px; }
+  .social { display: inline-flex; align-items: center; gap: 8px; border-radius: 12px; padding: 8px 12px; font-size: 14px; font-weight: 600; text-decoration: none; color: #fff; border: 1px solid rgba(255, 255, 255, .14); background: var(--surface-2); }
+  .social .mark { width: 20px; height: 20px; border-radius: 6px; display: grid; place-items: center; font-size: 12px; font-weight: 800; background: var(--brand, #555); }
+  .post .bar { display: flex; border-top: 1px solid var(--line); margin-top: 8px; }
+  .post .bar button, .post .bar a { flex: 1; background: none; border: 0; padding: 12px 6px; font-size: 14px; font-weight: 600; color: var(--muted); text-align: center; text-decoration: none; }
+  .post .bar > * + * { border-left: 1px solid var(--line); }
+  .post .bar .on { color: var(--ok); }
+  .going { font-size: 14px; }
+  .going b { font-weight: 700; }
+
+  /* Sheets (post a ride, add a club) */
+  .sheet-backdrop { position: fixed; inset: 0; z-index: 1500; background: rgba(0, 0, 0, .6); display: flex; align-items: flex-end; justify-content: center; }
+  .sheet { width: 100%; max-width: 640px; max-height: 92dvh; overflow-y: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 22px 22px 0 0; padding: 18px 16px calc(18px + env(safe-area-inset-bottom)); }
+  @media (min-width: 700px) { .sheet-backdrop { align-items: center; } .sheet { border-radius: 22px; } }
+  .sheet .map { height: 220px !important; min-height: 0; margin-top: 8px; }
+  .sheet .second { margin-top: 8px; }
+  .pick { display: flex; flex-wrap: wrap; gap: 6px; }
+  .pick .chip { border-radius: 999px; padding: 6px 12px; font-size: 13px; }
+  #radius { width: auto; }
+  .signin-link { display: block; text-align: center; text-decoration: none; color: inherit; }
+</style>
 </head>
 <body>
 <header>
   <div class="brand">Community<small id="where">Finding your location…</small></div>
-  <button class="icon-btn" id="refresh" type="button">Refresh</button>
+  <select id="radius" aria-label="How far to look"></select>
 </header>
 
-<div class="layout">
-  <div class="map-col">
-    <div class="map" id="map" role="application" aria-label="Map of rides and rider reports near you"></div>
-    <p class="note-line" id="mapHint">Red pins are rides and meetups; amber dots are hazards riders reported.</p>
+<div class="feed">
+  <div class="card hidden" id="signin">
+    <h2>Sign in to join the community</h2>
+    <p class="sub">Rides, events and clubs are shown to signed-in riders.</p>
+    <a class="primary signin-link" href="/marie/">Sign in</a>
   </div>
 
-  <div class="panel">
-    <div class="card hidden" id="signin">
-      <h2>Sign in to join the community</h2>
-      <p class="sub">Posts are only shown to signed-in riders.</p>
-      <a class="primary" href="/marie/" style="display:block;text-align:center;text-decoration:none;color:inherit">Sign in</a>
-    </div>
-
-    <div class="card" id="board">
-      <h2>Rides and meetups</h2>
-      <div class="row" style="align-items:end;margin-bottom:10px">
-        <div><label for="radius" style="margin-top:0">Within</label><select id="radius"></select></div>
-        <button class="primary" id="postOpen" type="button">Post a ride</button>
-      </div>
-      <ul class="items" id="meetups"></ul>
-      <p class="empty" id="meetupsEmpty">Waiting for your location.</p>
-    </div>
-
-    <form class="card hidden" id="postForm">
-      <h2>Post a ride</h2>
-      <p class="sub">Riders near the meeting place will see this, with your first name.</p>
-      <label for="pTitle">Title</label><input id="pTitle" type="text" maxlength="80" placeholder="e.g. Sunday morning coast ride" required autocomplete="off">
-      <label for="pWhen">When</label><input id="pWhen" type="datetime-local" required>
-      <label for="pPlace">Meeting place</label><input id="pPlace" type="text" maxlength="100" placeholder="Name of a cafe, car park or landmark" required autocomplete="off">
-      <p class="note-line" id="pinNote" style="margin-top:8px">Tap the map to drop the pin on the meeting place. Choose somewhere public, not your home.</p>
-      <div class="actions" style="margin-top:8px"><button class="ghost" type="button" id="pinHere">Use where I am now</button></div>
-      <label for="pDetails">Details (optional)</label><textarea id="pDetails" maxlength="500" placeholder="Route, pace, where you'll stop"></textarea>
-      <div class="error" id="postError" role="status"></div>
-      <div class="actions">
-        <button class="primary" type="submit" id="postSubmit">Post</button>
-        <button class="ghost" type="button" id="postCancel">Cancel</button>
-      </div>
-    </form>
-
-    <div class="card">
-      <h2>Rider reports nearby</h2>
-      <p class="sub">Hazards riders reported in the last 30 minutes.</p>
-      <ul class="items" id="reports"></ul>
-      <p class="empty" id="reportsEmpty">Waiting for your location.</p>
-      <div class="actions"><button class="ghost" id="reportOpen" type="button">Report a hazard where I am</button></div>
-      <div class="hidden" id="reportBox" style="margin-top:12px"><div class="chips" id="reportKinds"></div></div>
-      <p class="note-line" id="reportNote"></p>
-    </div>
-
-    <p class="note-line" style="margin:0 4px">Posts aren't reviewed before they appear. Meet in public places and ride your own ride.</p>
+  <div class="card composer" id="composer">
+    <div class="avatar" id="myAvatar" aria-hidden="true"></div>
+    <button type="button" id="postOpen">Planning a ride or event? Share it…</button>
   </div>
+
+  <div class="section-head"><h2>Clubs and pages</h2><button class="link-btn" type="button" id="clubOpen">Add one</button></div>
+  <div class="clubs" id="clubs"></div>
+  <p class="empty hidden" id="clubsEmpty"></p>
+
+  <div class="section-head"><h2>Rides and events</h2></div>
+  <div class="scroller" id="filters" role="group" aria-label="Filter the feed"></div>
+  <div class="posts" id="posts"></div>
+  <p class="empty" id="postsEmpty">Waiting for your location.</p>
+
+  <p class="note-line">Posts and links come from riders and aren't reviewed before they appear. Links open the event or page on its own platform; Surface doesn't read your Facebook or Instagram. Meet in public places and ride your own ride.</p>
+</div>
+
+<!-- Post a ride or event -->
+<div class="sheet-backdrop hidden" id="postSheet">
+  <form class="sheet" id="postForm" role="dialog" aria-label="Post a ride or event">
+    <h2>Share a ride or event</h2>
+    <p class="sub">Riders near the meeting place will see it, with your first name.</p>
+    <label id="pKindLabel">What is it?</label>
+    <div class="pick" id="pKind" role="group" aria-labelledby="pKindLabel"></div>
+    <label for="pTitle">Title</label><input id="pTitle" type="text" maxlength="80" placeholder="e.g. Sunday morning coast ride" required autocomplete="off">
+    <label for="pWhen">When</label><input id="pWhen" type="datetime-local" required>
+    <label for="pPlace">Meeting place</label><input id="pPlace" type="text" maxlength="100" placeholder="Name of a cafe, car park or landmark" required autocomplete="off">
+    <div class="map" id="map" role="application" aria-label="Map to place the meeting point"></div>
+    <p class="note-line" id="pinNote">Tap the map to drop the pin on the meeting place. Choose somewhere public, not your home.</p>
+    <div class="actions"><button class="ghost" type="button" id="pinHere">Use where I am now</button></div>
+    <label for="pLink1">Where is it posted? (optional)</label>
+    <input id="pLink1" type="text" inputmode="url" maxlength="300" placeholder="Facebook event or page link" autocomplete="off">
+    <input class="second" id="pLink2" type="text" inputmode="url" maxlength="300" placeholder="Instagram post or profile link" autocomplete="off" aria-label="A second link">
+    <p class="note-line">Facebook, Instagram, Meetup, Eventbrite, Strava, Discord, WhatsApp or YouTube links.</p>
+    <label id="pTagsLabel">Tags (optional, up to four)</label>
+    <div class="pick" id="pTags" role="group" aria-labelledby="pTagsLabel"></div>
+    <label for="pDetails">Details (optional)</label><textarea id="pDetails" maxlength="500" placeholder="Route, pace, where you'll stop"></textarea>
+    <div class="error" id="postError" role="status"></div>
+    <div class="actions">
+      <button class="primary" type="submit" id="postSubmit">Post</button>
+      <button class="ghost" type="button" id="postCancel">Cancel</button>
+    </div>
+  </form>
+</div>
+
+<!-- Add a club or page -->
+<div class="sheet-backdrop hidden" id="clubSheet">
+  <form class="sheet" id="clubForm" role="dialog" aria-label="Add a club or page">
+    <h2>Add a club or page</h2>
+    <p class="sub">A riding club, group or page other riders near you might want to follow.</p>
+    <label for="cName">Name</label><input id="cName" type="text" maxlength="80" required autocomplete="off">
+    <label for="cArea">Where they ride (optional)</label><input id="cArea" type="text" maxlength="100" placeholder="e.g. East Bay, Santa Cruz mountains" autocomplete="off">
+    <label for="cLink1">Their page</label>
+    <input id="cLink1" type="text" inputmode="url" maxlength="300" placeholder="Facebook group or page link" autocomplete="off">
+    <input class="second" id="cLink2" type="text" inputmode="url" maxlength="300" placeholder="Instagram profile link" autocomplete="off" aria-label="A second link">
+    <label for="cAbout">About (optional)</label><textarea id="cAbout" maxlength="240" placeholder="What kind of riding, how often"></textarea>
+    <div class="error" id="clubError" role="status"></div>
+    <div class="actions">
+      <button class="primary" type="submit" id="clubSubmit">Add</button>
+      <button class="ghost" type="button" id="clubCancel">Cancel</button>
+    </div>
+  </form>
 </div>
 
 <script type="module">
-import { $, store, el, token, api, distanceText, compass, bearingBetween, locate, lastPosition, HAZARDS, reportHazard, loadMap, addTiles } from "/marie/app.js";
+import { $, store, el, token, api, distanceText, locate, lastPosition, loadMap, addTiles } from "/marie/app.js";
 
-const state = { position: null, located: false, meetups: [], reports: [], radiusKm: store.get("marie.community.radius", 150), pin: null, posting: false };
-let L = null, map = null, layer = null, pinMarker = null, meMarker = null;
-
-// ---- Map -------------------------------------------------------------------
-async function startMap() {
-  try { L = await loadMap(); } catch (error) { $("map").textContent = error.message; return; }
-  const start = lastPosition() || { lat: 37.6, lon: -121.9 };
-  map = L.map("map").setView([start.lat, start.lon], lastPosition() ? 10 : 7);
-  addTiles(L, map);
-  layer = L.layerGroup().addTo(map);
-  map.on("click", (event) => { if (state.posting) setPin(event.latlng.lat, event.latlng.lng); });
-}
-function setPin(lat, lon) {
-  state.pin = { lat, lon };
-  if (!pinMarker) pinMarker = L.marker([lat, lon], { icon: pinIcon("#35c27a"), draggable: true }).addTo(map).on("dragend", () => { const at = pinMarker.getLatLng(); state.pin = { lat: at.lat, lon: at.lng }; });
-  pinMarker.setLatLng([lat, lon]);
-  $("pinNote").textContent = "Pin placed. Drag it, or tap the map again, to move it.";
-}
-function pinIcon(colour) {
-  return L.divIcon({ className: "", iconSize: [22, 22], iconAnchor: [11, 22],
-    html: `<svg viewBox="0 0 24 24" width="22" height="22"><path fill="${colour}" stroke="#0b0b0f" stroke-width="1.2" d="M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7z"/></svg>` });
-}
-function draw() {
-  if (!map) return;
-  layer.clearLayers();
-  if (state.position && state.located) {
-    if (!meMarker) meMarker = L.marker([state.position.lat, state.position.lon], { icon: L.divIcon({ className: "", html: '<div class="me-dot"></div>', iconSize: [18, 18], iconAnchor: [9, 9] }), keyboard: false }).addTo(map);
-    meMarker.setLatLng([state.position.lat, state.position.lon]);
-  }
-  for (const meetup of state.meetups) {
-    const box = el("div"); box.append(el("b", "", meetup.title), el("div", "", whenText(meetup.starts_unix)), el("div", "", meetup.place));
-    L.marker([meetup.latitude, meetup.longitude], { icon: pinIcon("#e8453c") }).bindPopup(box).addTo(layer);
-  }
-  for (const report of state.reports) {
-    const box = el("div"); box.append(el("b", "", report.title), el("div", "", report.detail));
-    L.circleMarker([report.latitude, report.longitude], { radius: 7, color: "#0b0b0f", weight: 2, fillColor: "#f0a63a", fillOpacity: 0.95 }).bindPopup(box).addTo(layer);
-  }
+const state = { position: null, located: false, posts: [], clubs: [], filter: "all", radiusKm: store.get("marie.community.radius", 150),
+  pin: null, kind: "ride", tags: new Set(), error: null };
+const KINDS = [{ id: "ride", name: "Group ride" }, { id: "event", name: "Event" }, { id: "meetup", name: "Meetup" }];
+const TAGS = ["Chill pace", "Spirited", "Twisties", "Coffee stop", "Beginner friendly", "Bike night", "Track day", "Charity", "Overnight", "Off-road"];
+// Plain lettered marks in each platform's usual colour, not their logos.
+const PLATFORMS = { Facebook: ["f", "#1877f2"], Instagram: ["ig", "#c13584"], Meetup: ["m", "#ed1c40"], Eventbrite: ["e", "#f05537"], Strava: ["s", "#fc4c02"],
+  Discord: ["d", "#5865f2"], WhatsApp: ["w", "#25a244"], YouTube: ["▶", "#d32f2f"] };
+const COVERS = { ride: ["#7a1f1a", "#2a1a3a"], event: ["#1d3f7a", "#2a1a3a"], meetup: ["#1f5a43", "#17303a"] };
+const AVATARS = ["#c2410c", "#1d4ed8", "#0f766e", "#7e22ce", "#b91c1c", "#4d7c0f", "#be185d", "#0369a1"];
+const avatarColour = (name) => AVATARS[[...(name || "?")].reduce((sum, letter) => sum + letter.codePointAt(0), 0) % AVATARS.length];
+function avatar(name) {
+  const node = el("div", "avatar", (name || "?").trim().charAt(0).toUpperCase() || "?");
+  node.style.background = avatarColour(name); node.setAttribute("aria-hidden", "true");
+  return node;
 }
 
 // ---- Loading ---------------------------------------------------------------
-const whenText = (unix) => new Date(unix * 1000).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 async function load() {
-  if (!token()) { $("signin").classList.remove("hidden"); $("meetupsEmpty").textContent = "Sign in to see rides near you."; $("reportsEmpty").textContent = "Sign in to see reports."; return; }
+  if (!token()) { $("signin").classList.remove("hidden"); $("composer").classList.add("hidden"); $("postsEmpty").textContent = "Sign in to see rides and events near you."; return; }
   if (!state.position) return;
-  const here = { latitude: state.position.lat, longitude: state.position.lon };
+  const here = { latitude: state.position.lat, longitude: state.position.lon, radius_km: state.radiusKm };
   try {
-    const [board, road] = await Promise.all([api("/api/community/meetups", { ...here, radius_km: state.radiusKm }), api("/api/road/conditions", { ...here, radius_km: 25 })]);
-    state.meetups = board.meetups; state.reports = road.conditions.filter((condition) => condition.source === "riders"); state.error = null;
+    const [board, clubs] = await Promise.all([api("/api/community/meetups", here), api("/api/community/clubs", here)]);
+    state.posts = board.meetups; state.clubs = clubs.clubs; state.error = null;
   } catch (error) {
     state.error = error.status === 401 ? "Your sign-in has expired. Sign in again on the Marie tab." : error.message;
     if (error.status === 401) $("signin").classList.remove("hidden");
   }
-  render(); draw();
+  render();
+}
+
+// ---- Feed ------------------------------------------------------------------
+const FILTERS = [
+  { id: "all", name: "For you", match: () => true },
+  { id: "week", name: "This week", match: (post) => post.starts_unix * 1000 < Date.now() + 7 * 86400000 },
+  { id: "ride", name: "Rides", match: (post) => post.kind === "ride" },
+  { id: "event", name: "Events", match: (post) => post.kind !== "ride" },
+  { id: "going", name: "I'm going", match: (post) => post.im_going },
+  { id: "mine", name: "My posts", match: (post) => post.mine },
+];
+function timeUntil(unix) {
+  const minutes = Math.round((unix * 1000 - Date.now()) / 60000);
+  if (minutes < -1) return "started";
+  if (minutes < 60) return `in ${Math.max(minutes, 1)} min`;
+  if (minutes < 60 * 24) return `in ${Math.round(minutes / 60)} h`;
+  const days = Math.round(minutes / 1440);
+  return days === 1 ? "tomorrow" : `in ${days} days`;
+}
+function socialLink(link) {
+  const [mark, colour] = Object.hasOwn(PLATFORMS, link.platform) ? PLATFORMS[link.platform] : ["↗", "#555"];
+  // The server only stores https links on known platforms; checked again here before it becomes a link.
+  let safe; try { safe = new URL(link.url); } catch { return null; }
+  if (safe.protocol !== "https:") return null;
+  const anchor = el("a", "social"); anchor.href = safe.href; anchor.target = "_blank"; anchor.rel = "noopener noreferrer";
+  const badge = el("span", "mark", mark); badge.style.setProperty("--brand", colour); badge.setAttribute("aria-hidden", "true");
+  anchor.append(badge, `Open on ${link.platform}`);
+  return anchor;
+}
+function postCard(post) {
+  const card = el("article", "post");
+  const start = new Date(post.starts_unix * 1000);
+  const kind = KINDS.find((each) => each.id === post.kind) || KINDS[0];
+
+  const head = el("div", "head");
+  const who = el("div"); who.append(el("div", "who", post.mine ? "You" : post.host), el("div", "meta", `shared a ${kind.name.toLowerCase()}`));
+  head.append(avatar(post.host), who); card.append(head);
+
+  const cover = el("div", "cover"); const [c1, c2] = COVERS[post.kind] || COVERS.ride;
+  cover.style.setProperty("--c1", c1); cover.style.setProperty("--c2", c2);
+  const date = el("div", "date");
+  date.append(el("div", "month", start.toLocaleDateString(undefined, { month: "short" })), el("div", "day", String(start.getDate())), el("div", "weekday", start.toLocaleDateString(undefined, { weekday: "short" })));
+  const headline = el("div");
+  headline.append(el("span", "kind", kind.name), el("h3", "", post.title),
+    el("div", "when", `${start.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })} · ${timeUntil(post.starts_unix)}`));
+  cover.append(date, headline); card.append(cover);
+
+  const body = el("div", "body");
+  const where = [post.place];
+  if (post.distance_km != null && state.located) where.push(`${distanceText(post.distance_km)} away`);
+  body.append(el("div", "meta", where.join(" · ")));
+  if (post.details) body.append(el("div", "details", post.details));
+  if (post.tags?.length) { const tags = el("div", "tags"); for (const tag of post.tags) tags.append(el("span", "tag", tag)); body.append(tags); }
+  const links = (post.links || []).map(socialLink).filter(Boolean);
+  if (links.length) { const socials = el("div", "socials"); socials.append(...links); body.append(socials); }
+  const going = el("div", "going"); going.append(el("b", "", String(post.going)), ` ${post.going === 1 ? "rider" : "riders"} going`);
+  body.append(going); card.append(body);
+
+  const bar = el("div", "bar");
+  if (post.mine) {
+    const remove = el("button", "", "Delete"); remove.type = "button";
+    remove.onclick = async () => { if (!confirm(`Delete "${post.title}"?`)) return; try { await api("/api/community/meetups/delete", { id: post.id }); } catch {} load(); };
+    bar.append(remove);
+  } else {
+    const join = el("button", post.im_going ? "on" : "", post.im_going ? "✓ Going" : "I'm in"); join.type = "button";
+    join.setAttribute("aria-pressed", String(post.im_going));
+    join.onclick = async () => {
+      try { const reply = await api("/api/community/meetups/going", { id: post.id, going: !post.im_going }); Object.assign(post, { going: reply.meetup.going, im_going: reply.meetup.im_going }); render(); }
+      catch (error) { state.error = error.message; load(); }
+    };
+    bar.append(join);
+  }
+  const directions = el("a", "", "Directions"); directions.target = "_blank"; directions.rel = "noopener";
+  directions.href = `https://www.google.com/maps/dir/?api=1&destination=${post.latitude},${post.longitude}`;
+  const share = el("button", "", "Share"); share.type = "button";
+  share.onclick = async () => {
+    const text = `${post.title}: ${start.toLocaleString(undefined, { weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" })} at ${post.place}`;
+    const url = post.links?.[0]?.url;
+    try {
+      if (navigator.share) await navigator.share(url ? { title: post.title, text, url } : { title: post.title, text });
+      else { await navigator.clipboard.writeText(url ? `${text}\n${url}` : text); share.textContent = "Copied"; setTimeout(() => (share.textContent = "Share"), 1800); }
+    } catch {}
+  };
+  bar.append(directions, share); card.append(bar);
+  return card;
+}
+function clubCard(club) {
+  const card = el("div", "club");
+  const top = el("div", "top");
+  const names = el("div"); names.append(el("div", "name", club.name), el("div", "meta", [club.area, `${club.followers} following`].filter(Boolean).join(" · ")));
+  top.append(avatar(club.name), names); card.append(top);
+  if (club.about) card.append(el("div", "about", club.about));
+  card.append(el("div", "grow"));
+  const links = (club.links || []).map(socialLink).filter(Boolean);
+  if (links.length) { const socials = el("div", "socials"); socials.append(...links); card.append(socials); }
+  const follow = el("button", club.following ? "ghost" : "primary", club.following ? "Following" : "Follow"); follow.type = "button";
+  follow.setAttribute("aria-pressed", String(club.following));
+  follow.onclick = async () => {
+    try { const reply = await api("/api/community/clubs/follow", { id: club.id, follow: !club.following }); Object.assign(club, reply.club); render(); } catch {}
+  };
+  card.append(follow);
+  if (club.mine) {
+    const remove = el("button", "link-btn", "Remove listing"); remove.type = "button";
+    remove.onclick = async () => { if (!confirm(`Remove ${club.name} from the list?`)) return; try { await api("/api/community/clubs/delete", { id: club.id }); } catch {} load(); };
+    card.append(remove);
+  }
+  return card;
 }
 function render() {
-  const list = $("meetups"); list.replaceChildren();
-  for (const meetup of state.meetups) {
-    const item = el("li", "item s1");
-    item.append(el("div", "tag", meetup.mine ? "Your post" : `Posted by ${meetup.host}`), el("div", "title", meetup.title));
-    const meta = [whenText(meetup.starts_unix), meetup.place];
-    if (meetup.distance_km != null && state.located) meta.push(`${distanceText(meetup.distance_km)} ${compass(bearingBetween(state.position, { lat: meetup.latitude, lon: meetup.longitude }))}`);
-    meta.push(`${meetup.going} going`);
-    item.append(el("div", "meta", meta.join(" · ")));
-    if (meetup.details) item.append(el("div", "note", meetup.details));
-    const buttons = el("div", "btns");
-    const add = (text, action) => { const button = el("button", "", text); button.type = "button"; button.onclick = action; buttons.append(button); };
-    if (!meetup.mine) add(meetup.im_going ? "Can't make it" : "I'm in", async () => {
-      try { const reply = await api("/api/community/meetups/going", { id: meetup.id, going: !meetup.im_going }); Object.assign(meetup, { going: reply.meetup.going, im_going: reply.meetup.im_going }); render(); }
-      catch (error) { state.error = error.message; load(); }
-    });
-    add("Show on map", () => { map?.setView([meetup.latitude, meetup.longitude], 14); $("map").scrollIntoView({ behavior: "smooth", block: "nearest" }); });
-    const directions = el("a", "", "Directions"); directions.target = "_blank"; directions.rel = "noopener";
-    directions.href = `https://www.google.com/maps/dir/?api=1&destination=${meetup.latitude},${meetup.longitude}`; buttons.append(directions);
-    if (meetup.mine) add("Delete", async () => { if (!confirm(`Delete "${meetup.title}"?`)) return; try { await api("/api/community/meetups/delete", { id: meetup.id }); } catch {} load(); });
-    item.append(buttons); list.append(item);
+  const filters = $("filters"); filters.replaceChildren();
+  for (const filter of FILTERS) {
+    const chip = el("button", "chip", filter.name); chip.type = "button";
+    chip.setAttribute("aria-pressed", String(state.filter === filter.id));
+    chip.onclick = () => { state.filter = filter.id; render(); };
+    filters.append(chip);
   }
-  const empty = $("meetupsEmpty"); empty.classList.toggle("hidden", state.meetups.length > 0);
-  empty.textContent = state.error || `No rides posted within ${distanceText(state.radiusKm)} yet. Post the first one.`;
+  const filter = FILTERS.find((each) => each.id === state.filter) || FILTERS[0];
+  const shown = state.posts.filter(filter.match);
+  $("posts").replaceChildren(...shown.map(postCard));
+  const empty = $("postsEmpty"); empty.classList.toggle("hidden", shown.length > 0);
+  empty.textContent = state.error || (state.posts.length ? "Nothing matches that filter." : `No rides or events within ${distanceText(state.radiusKm)} yet. Share the first one.`);
 
-  const reports = $("reports"); reports.replaceChildren();
-  for (const report of state.reports) {
-    const item = el("li", "item s2");
-    item.append(el("div", "title", report.title.replace(/^Rider report: /, "").replace(/^./, (letter) => letter.toUpperCase())));
-    item.append(el("div", "meta", [report.distance_km != null ? `${distanceText(report.distance_km)} ${compass(report.bearing_deg)}` : null, report.detail].filter(Boolean).join(" · ")));
-    reports.append(item);
-  }
-  const none = $("reportsEmpty"); none.classList.toggle("hidden", state.reports.length > 0);
-  none.textContent = state.error ? "" : `No rider reports within ${distanceText(25)} right now.`;
+  $("clubs").replaceChildren(...state.clubs.map(clubCard));
+  const none = $("clubsEmpty"); none.classList.toggle("hidden", state.clubs.length > 0 || Boolean(state.error));
+  none.textContent = "No clubs or pages listed near you yet. Add the ones you ride with.";
 }
 const radius = $("radius");
-for (const km of [25, 80, 150, 300]) { const option = el("option", "", distanceText(km)); option.value = String(km); radius.append(option); }
+for (const km of [25, 80, 150, 300]) { const option = el("option", "", `Within ${distanceText(km)}`); option.value = String(km); radius.append(option); }
 radius.value = String(state.radiusKm);
 radius.onchange = () => { state.radiusKm = Number(radius.value); store.set("marie.community.radius", state.radiusKm); load(); };
-$("refresh").onclick = () => start();
 
 // ---- Posting ---------------------------------------------------------------
+let L = null, map = null, pinMarker = null;
 const pad = (n) => String(n).padStart(2, "0");
-function openPost() {
-  if (!token()) return void $("signin").scrollIntoView({ behavior: "smooth" });
-  state.posting = true; state.pin = null; pinMarker?.remove(); pinMarker = null;
+function choices(holder, options, isOn, toggle) {
+  holder.replaceChildren();
+  for (const [value, text] of options) {
+    const chip = el("button", "chip", text); chip.type = "button"; chip.setAttribute("aria-pressed", String(isOn(value)));
+    chip.onclick = () => { toggle(value); choices(holder, options, isOn, toggle); };
+    holder.append(chip);
+  }
+}
+function setPin(lat, lon) {
+  state.pin = { lat, lon };
+  if (!pinMarker) pinMarker = L.marker([lat, lon], { draggable: true, icon: L.divIcon({ className: "", iconSize: [24, 24], iconAnchor: [12, 24],
+    html: '<svg viewBox="0 0 24 24" width="24" height="24"><path fill="#35c27a" stroke="#0b0b0f" stroke-width="1.2" d="M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7z"/></svg>' }) })
+    .addTo(map).on("dragend", () => { const at = pinMarker.getLatLng(); state.pin = { lat: at.lat, lon: at.lng }; });
+  pinMarker.setLatLng([lat, lon]);
+  $("pinNote").textContent = "Pin placed. Drag it, or tap the map again, to move it.";
+}
+async function openPost() {
+  state.pin = null; state.kind = "ride"; state.tags = new Set();
   // Default: next Saturday at 9 in the morning, local time.
   const when = new Date(); when.setDate(when.getDate() + ((6 - when.getDay() + 7) % 7 || 7)); when.setHours(9, 0, 0, 0);
   $("pWhen").value = `${when.getFullYear()}-${pad(when.getMonth() + 1)}-${pad(when.getDate())}T${pad(when.getHours())}:${pad(when.getMinutes())}`;
-  for (const id of ["pTitle", "pPlace", "pDetails"]) $(id).value = "";
+  for (const id of ["pTitle", "pPlace", "pDetails", "pLink1", "pLink2"]) $(id).value = "";
   $("postError").textContent = ""; $("pinNote").textContent = "Tap the map to drop the pin on the meeting place. Choose somewhere public, not your home.";
-  $("postForm").classList.remove("hidden"); $("postOpen").disabled = true;
-  $("mapHint").textContent = "Tap the map to place the meeting point.";
-  $("postForm").scrollIntoView({ behavior: "smooth", block: "nearest" }); $("pTitle").focus({ preventScroll: true });
+  choices($("pKind"), KINDS.map((kind) => [kind.id, kind.name]), (value) => state.kind === value, (value) => { state.kind = value; });
+  choices($("pTags"), TAGS.map((tag) => [tag, tag]), (value) => state.tags.has(value), (value) => {
+    if (state.tags.has(value)) state.tags.delete(value); else if (state.tags.size < 4) state.tags.add(value);
+  });
+  $("postSheet").classList.remove("hidden"); $("pTitle").focus();
+  try {
+    L = await loadMap();
+    const start = state.position || lastPosition() || { lat: 37.6, lon: -121.9 };
+    if (!map) { map = L.map("map").setView([start.lat, start.lon], state.position ? 12 : 8); addTiles(L, map); map.on("click", (event) => setPin(event.latlng.lat, event.latlng.lng)); }
+    else map.setView([start.lat, start.lon], 12);
+    pinMarker?.remove(); pinMarker = null;
+    setTimeout(() => map.invalidateSize(), 60);
+  } catch (error) { $("pinNote").textContent = `${error.message} Use "Use where I am now" instead.`; }
 }
-function closePost() {
-  state.posting = false; pinMarker?.remove(); pinMarker = null; state.pin = null;
-  $("postForm").classList.add("hidden"); $("postOpen").disabled = false;
-  $("mapHint").textContent = "Red pins are rides and meetups; amber dots are hazards riders reported.";
-}
+const closePost = () => $("postSheet").classList.add("hidden");
 $("postOpen").onclick = openPost; $("postCancel").onclick = closePost;
+$("postSheet").onclick = (event) => { if (event.target === $("postSheet")) closePost(); };
 $("pinHere").onclick = () => {
   if (!state.located) return void ($("postError").textContent = "Your location isn't known yet. Tap the map instead.");
-  setPin(state.position.lat, state.position.lon); map?.setView([state.position.lat, state.position.lon], 15);
+  if (map) { setPin(state.position.lat, state.position.lon); map.setView([state.position.lat, state.position.lon], 15); }
+  else { state.pin = { ...state.position }; $("pinNote").textContent = "Meeting point set to where you are now."; }
 };
 $("postForm").onsubmit = async (event) => {
   event.preventDefault();
@@ -199,40 +367,51 @@ $("postForm").onsubmit = async (event) => {
   if (!Number.isFinite(starts) || starts <= Date.now()) return void ($("postError").textContent = "Pick a time in the future.");
   $("postSubmit").disabled = true; $("postError").textContent = "";
   try {
-    await api("/api/community/meetups/create", { title: $("pTitle").value, place: $("pPlace").value, details: $("pDetails").value,
+    await api("/api/community/meetups/create", { title: $("pTitle").value, place: $("pPlace").value, details: $("pDetails").value, kind: state.kind,
+      tags: [...state.tags], links: [$("pLink1").value, $("pLink2").value].filter((link) => link.trim()),
       latitude: state.pin.lat, longitude: state.pin.lon, starts_unix: Math.floor(starts / 1000) });
-    closePost(); await load();
+    closePost(); state.filter = "all"; await load();
   } catch (error) { $("postError").textContent = error.message; }
   $("postSubmit").disabled = false;
 };
 
-// ---- Hazard reports --------------------------------------------------------
-$("reportOpen").onclick = () => $("reportBox").classList.toggle("hidden");
-for (const hazard of HAZARDS) {
-  const chip = el("button", "chip", hazard.name); chip.type = "button";
-  chip.onclick = async () => {
-    if (!state.located) return void ($("reportNote").textContent = "Your location isn't known, so the report can't be placed.");
-    try { await reportHazard(hazard.id, state.position); $("reportBox").classList.add("hidden"); $("reportNote").textContent = `Reported: ${hazard.name.toLowerCase()} where you are. Thank you.`; load(); }
-    catch (error) { $("reportNote").textContent = error.message; }
-  };
-  $("reportKinds").append(chip);
-}
+// ---- Clubs -----------------------------------------------------------------
+const closeClub = () => $("clubSheet").classList.add("hidden");
+$("clubOpen").onclick = () => {
+  if (!token()) return void $("signin").scrollIntoView({ behavior: "smooth" });
+  for (const id of ["cName", "cArea", "cLink1", "cLink2", "cAbout"]) $(id).value = "";
+  $("clubError").textContent = ""; $("clubSheet").classList.remove("hidden"); $("cName").focus();
+};
+$("clubCancel").onclick = closeClub;
+$("clubSheet").onclick = (event) => { if (event.target === $("clubSheet")) closeClub(); };
+$("clubForm").onsubmit = async (event) => {
+  event.preventDefault();
+  if (!state.position) return void ($("clubError").textContent = "Your location is needed so riders nearby can find the club.");
+  $("clubSubmit").disabled = true; $("clubError").textContent = "";
+  try {
+    await api("/api/community/clubs/create", { name: $("cName").value, area: $("cArea").value, about: $("cAbout").value,
+      links: [$("cLink1").value, $("cLink2").value].filter((link) => link.trim()), latitude: state.position.lat, longitude: state.position.lon });
+    closeClub(); await load();
+  } catch (error) { $("clubError").textContent = error.message; }
+  $("clubSubmit").disabled = false;
+};
+document.addEventListener("keydown", (event) => { if (event.key === "Escape") { closePost(); closeClub(); } });
 
 // ---- Start -----------------------------------------------------------------
 async function start() {
-  try {
-    state.position = await locate(); state.located = true; $("where").textContent = "Near you";
-    map?.setView([state.position.lat, state.position.lon], 10);
-  } catch (error) {
+  try { state.position = await locate(); state.located = true; $("where").textContent = "Near you"; }
+  catch (error) {
     // Without a live fix, fall back to the last area this device was in.
     state.position = lastPosition(); state.located = false;
     $("where").textContent = state.position ? "Showing the last area you were in" : error.message;
-    if (!state.position) { $("meetupsEmpty").textContent = error.message; $("reportsEmpty").textContent = ""; }
+    if (!state.position) $("postsEmpty").textContent = error.message;
   }
   load();
 }
-if (!token()) $("signin").classList.remove("hidden");
-startMap().then(start);
+const myName = store.get("marie.preferredName", "") || store.get("marie.name", "") || "You";
+$("myAvatar").textContent = myName.trim().charAt(0).toUpperCase(); $("myAvatar").style.background = avatarColour(myName);
+if (!token()) { $("signin").classList.remove("hidden"); $("composer").classList.add("hidden"); }
+render(); start();
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/marie/sw.js", { scope: "/marie/" }).catch(() => {});
 </script>
 </body>

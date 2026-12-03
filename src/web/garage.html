@@ -86,6 +86,10 @@
   .sync a { color: var(--text); }
   .error { color: #ff8a80; font-size: 14px; min-height: 1em; margin-top: 8px; }
   .view { display: flex; flex-direction: column; gap: 14px; }
+  #spin { cursor: grab; }
+  #spin img { width: 100%; height: 100%; object-fit: contain; user-select: none; -webkit-user-drag: none; pointer-events: none; display: block; }
+  #spin .fallback { flex-direction: column; gap: 12px; }
+  #spin .fallback p { margin: 0; max-width: 34ch; }
   .tabs { display: flex; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 4px; }
   .tabs button { flex: 1; border: 0; background: transparent; padding: 10px 6px; border-radius: 10px; color: var(--muted); font-weight: 600; }
   .tabs button[aria-selected=true] { background: var(--accent-soft); color: var(--text); }
@@ -112,6 +116,26 @@
 
 <div class="layout">
   <div class="viewer-col">
+    <div class="tabs" role="tablist" aria-label="How to see your motorcycle" style="margin-bottom:10px">
+      <button type="button" role="tab" id="showModel" aria-controls="viewer" aria-selected="true">3D model</button>
+      <button type="button" role="tab" id="showPhotos" aria-controls="spin" aria-selected="false">My photos</button>
+    </div>
+    <div class="viewer hidden" id="spin" tabindex="0" role="img" aria-label="Your own photos of your motorcycle. Drag, or use the arrow keys, to turn it.">
+      <img id="spinImage" alt="">
+      <div class="hover hidden" id="spinCount"></div>
+      <div class="tip hidden" id="spinTip">Drag to turn</div>
+      <div class="fallback" id="spinEmpty">
+        <p>Show your actual bike. Walk a full circle around it and take 12 to 24 photos from the same distance, then add them here in order.</p>
+        <button class="primary" type="button" id="addPhotosFirst">Add photos</button>
+      </div>
+    </div>
+    <div class="actions hidden" id="spinActions" style="margin-top:10px">
+      <button class="ghost" type="button" id="addPhotos">Add more photos</button>
+      <button class="ghost" type="button" id="clearPhotos">Remove photos</button>
+    </div>
+    <a class="icon-btn hidden" id="officialView" target="_blank" rel="noopener noreferrer" style="display:block;text-align:center;margin-top:10px"></a>
+    <input type="file" id="photoFiles" accept="image/*" multiple class="hidden" aria-label="Photos of your motorcycle">
+    <p class="sub hidden" id="spinNote" role="status" style="margin:10px 4px 0">Your photos stay on this device. They aren't uploaded, so they won't appear on your other devices.</p>
     <div class="viewer" id="viewer">
       <canvas id="canvas" tabindex="0" aria-label="3D model of your motorcycle. Use the part buttons to select a part."></canvas>
       <div class="hover hidden" id="hover"></div>
@@ -119,7 +143,7 @@
       <div class="tip">Drag to turn · pinch or scroll to zoom · tap a part</div>
       <div class="fallback hidden" id="fallback">3D isn't available on this device. Use the part buttons to open each part's log.</div>
     </div>
-    <div class="legend">
+    <div class="legend" id="legend">
       <span><span class="dot repair"></span>Repair needed</span>
       <span><span class="dot due"></span>Maintenance due</span>
       <span><span class="dot ok"></span>Up to date</span>
@@ -220,6 +244,11 @@
           <div><label for="bTrim">Version (optional)</label><input id="bTrim" type="text" maxlength="60" placeholder="e.g. SP, ABS" autocomplete="off"></div>
           <div><label for="bNick">Nickname (optional)</label><input id="bNick" type="text" maxlength="60" autocomplete="off"></div>
         </div>
+        <div class="row">
+          <div><label for="bStyle">Type of bike</label><select id="bStyle"></select></div>
+          <div><label for="bColor">Colour</label><select id="bColor"></select></div>
+        </div>
+        <p class="sub" style="margin:8px 0 0">These shape and colour the 3D model. "Choose for me" goes by the make and model.</p>
         <div class="error" id="bikeError" role="status"></div>
         <div class="actions">
           <button class="primary" type="submit">Save</button>
@@ -332,6 +361,38 @@ function normalisePaddock(value) {
   const bikes = (Array.isArray(value.bikes) ? value.bikes : []).map((bike) => ({ year: 0, make: "", model: "", trim: "", nickname: "", ...bike, log: normalise(bike.log) }));
   return { ...base, ...value, bikes, gear: Array.isArray(value.gear) ? value.gear : [] };
 }
+// ---- What the 3D model looks like ------------------------------------------
+// The model is a generic one of the right kind and colour, not a replica of
+// the maker's bike. The kind is the rider's choice, or a guess from the name.
+const BIKE_STYLES = [
+  { id: "naked", name: "Naked / standard" }, { id: "sport", name: "Sport" }, { id: "adventure", name: "Adventure / touring" },
+  { id: "cruiser", name: "Cruiser" }, { id: "dirt", name: "Dirt / dual-sport" }, { id: "scooter", name: "Scooter" },
+];
+const BIKE_COLOURS = [
+  { hex: "#1f6feb", name: "Blue" }, { hex: "#c62828", name: "Red" }, { hex: "#23252b", name: "Black" }, { hex: "#e8eaed", name: "White" },
+  { hex: "#7b8088", name: "Grey" }, { hex: "#f2c230", name: "Yellow" }, { hex: "#2e9e5b", name: "Green" }, { hex: "#f07a1c", name: "Orange" },
+];
+const STYLE_HINTS = [
+  ["scooter", /\b(xmax|tmax|zuma|pcx|forza|burgman|metropolitan|ruckus|navi|liberty|gts|gtv|primavera|sprint|scooter|agility|like \d|super 8|buddy|urbano)\b/i],
+  ["adventure", /(t[eé]n[eé]r[eé]|africa twin|v-?strom|versys|\btiger\b|multistrada|adventure|\bklr|\btracer|transalp|pan america|tuareg|desertx|himalayan|\bnc750x|\bcb500x|\bnx\d|\b[rf] ?\d{3,4} ?gs|\bgs\b|norden|\b\d{3,4} ?adv\b)/i],
+  ["sport", /(\byzf|\br1m?\b|\br[3679]\b|\bcbr|gsx-?r|\bzx-?\d|ninja|panigale|rsv4|\brs ?\d{3}|s ?1000 ?rr|daytona|\brc ?\d{3}|supersport|hayabusa|\bf3\b|\bf4\b)/i],
+  ["dirt", /(\byz\d|\bwr\d|tt-?r|\bpw\d|\bcrf|\bxr\d|\bkx\d|\bklx|rm-?z|dr-?z|\b\d{2,3} ?(sx|exc|xc|xcf|sxf)|\b(te|fe|tc|fc|tx|fx) ?\d{3}|tw200|xt250|enduro|motocross|trail ?\d|\bktm \d{2,3}\b)/i],
+  ["cruiser", /(\bbolt\b|v-?star|virago|\brebel|shadow|vulcan|boulevard|\bscout|\bchief|softail|sportster|fat ?boy|fat ?bob|glide|\bfury|diavel|rocket|bonneville bobber|speedmaster|breakout|heritage|low ?rider|street ?bob|nightster|iron \d|forty-?eight|meteor|super meteor|eliminator)/i],
+];
+const CRUISER_MAKES = ["harley-davidson", "indian", "victory"], SCOOTER_MAKES = ["vespa", "kymco", "sym", "genuine", "piaggio", "royal alloy"];
+const MAKE_COLOURS = { yamaha: "#1f6feb", suzuki: "#1f6feb", honda: "#c62828", ducati: "#c62828", aprilia: "#c62828", kawasaki: "#2e9e5b", ktm: "#f07a1c",
+  "harley-davidson": "#23252b", indian: "#c62828", triumph: "#23252b", bmw: "#e8eaed", husqvarna: "#e8eaed", "royal enfield": "#23252b", vespa: "#e8eaed" };
+function styleOf(bike) {
+  if (!bike) return "naked";
+  if (BIKE_STYLES.some((style) => style.id === bike.style)) return bike.style;
+  const name = `${bike.model} ${bike.trim}`, make = (bike.make || "").toLowerCase();
+  for (const [style, pattern] of STYLE_HINTS) if (pattern.test(name)) return style;
+  if (SCOOTER_MAKES.includes(make)) return "scooter";
+  if (CRUISER_MAKES.includes(make)) return "cruiser";
+  return "naked";
+}
+const colourOf = (bike) => (bike && /^#[0-9a-f]{6}$/i.test(bike.color || "") ? bike.color : MAKE_COLOURS[(bike?.make || "").toLowerCase()] || "#1f6feb");
+
 const activeBike = () => paddock.bikes.find((bike) => bike.id === paddock.active_bike) || paddock.bikes[0] || null;
 const bikeName = (bike) => [bike.year || "", bike.make, bike.model, bike.trim].filter(Boolean).join(" ") || "Motorcycle (details not set)";
 function useActiveBike() {
@@ -542,6 +603,8 @@ function render() {
     item.append(buttons);
     list.append(item);
   }
+  loadSpin(bike); showOfficialLink(bike);
+  viewer?.setBike(styleOf(bike), colourOf(bike));
   viewer?.paint(statuses, selected);
 }
 
@@ -593,6 +656,130 @@ $("form").onsubmit = (event) => {
 $("odometer").onchange = () => { log.odometer = number($("odometer").value); changed(); };
 $("unit").onchange = () => { log.unit = $("unit").value === "km" ? "km" : "mi"; changed(); };
 
+// ---- The maker's official 360° view -------------------------------------------
+// Makers' photos are theirs, so Surface links to their page; it doesn't copy them.
+const official = { key: null };
+async function showOfficialLink(bike) {
+  const link = $("officialView");
+  const key = bike ? `${bike.year}|${bike.make}|${bike.model}|${bike.trim}` : "";
+  if (official.key === key) return;
+  official.key = key; link.classList.add("hidden");
+  if (!bike?.make || !bike.model) return;
+  try {
+    const query = new URLSearchParams({ year: String(bike.year || 0), make: bike.make, model: bike.model, trim: bike.trim || "" });
+    const reply = await (await fetch(`/api/bikes/official?${query}`)).json();
+    if (official.key !== key || !reply.url) return;
+    const page = new URL(reply.url);
+    const makers = page.hostname === "yamahamotorsports.com";
+    if (page.protocol !== "https:" || !(makers || page.hostname === "tours.motorstreet360.com")) return;
+    link.href = page.href; link.textContent = makers ? `See the official 360° view on ${bike.make}'s site ↗` : "See a 360° tour of this model ↗";
+    link.classList.remove("hidden"); link.style.display = "block";
+  } catch {}
+}
+
+// ---- My photos: the rider's own 360° view ------------------------------------
+// Photos the rider took of their own bike, shown as a drag-to-turn view.
+// They are kept in this browser's own database and never uploaded.
+const MAX_FRAMES = 48, FRAME_EDGE = 1280;
+const spin = { bikeId: null, frames: [], urls: [], index: 0, view: store.get("marie.garage.view", "model") };
+const photoStore = (mode) => new Promise((resolve, reject) => {
+  const open = indexedDB.open("surface-garage", 1);
+  open.onupgradeneeded = () => open.result.createObjectStore("spins");
+  open.onerror = () => reject(open.error);
+  open.onsuccess = () => resolve(open.result.transaction("spins", mode).objectStore("spins"));
+});
+const request = (made) => new Promise((resolve, reject) => { made.onsuccess = () => resolve(made.result); made.onerror = () => reject(made.error); });
+async function photosOf(bikeId) { try { return (await request((await photoStore("readonly")).get(bikeId))) || []; } catch { return []; } }
+async function savePhotos(bikeId, frames) {
+  const spins = await photoStore("readwrite");
+  await request(frames.length ? spins.put(frames, bikeId) : spins.delete(bikeId));
+}
+// A phone photo is several megabytes; a frame of the spin needn't be.
+async function shrink(file) {
+  const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+  const scale = Math.min(1, FRAME_EDGE / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bitmap.width * scale); canvas.height = Math.round(bitmap.height * scale);
+  canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close?.();
+  return new Promise((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("unreadable"))), "image/jpeg", 0.82));
+}
+function showFrame(index) {
+  const count = spin.urls.length;
+  if (!count) return;
+  spin.index = ((index % count) + count) % count;
+  $("spinImage").src = spin.urls[spin.index];
+  $("spinImage").alt = `Your motorcycle, photo ${spin.index + 1} of ${count}`;
+  $("spinCount").textContent = `${spin.index + 1} / ${count}`;
+}
+function renderSpin() {
+  const photos = spin.view === "photos", has = spin.urls.length > 0, bike = activeBike();
+  $("showModel").setAttribute("aria-selected", String(!photos)); $("showPhotos").setAttribute("aria-selected", String(photos));
+  $("viewer").classList.toggle("hidden", photos); $("legend").classList.toggle("hidden", photos);
+  $("spin").classList.toggle("hidden", !photos); $("spinNote").classList.toggle("hidden", !photos);
+  $("spinActions").classList.toggle("hidden", !photos || !has);
+  $("spinEmpty").classList.toggle("hidden", has); $("spinImage").classList.toggle("hidden", !has);
+  $("spinCount").classList.toggle("hidden", !has); $("spinTip").classList.toggle("hidden", spin.urls.length < 2);
+  $("addPhotosFirst").disabled = !bike;
+  if (!bike) $("spinEmpty").firstElementChild.textContent = "Add a motorcycle to your paddock first, then you can add your own photos of it.";
+}
+async function loadSpin(bike) {
+  const bikeId = bike?.id || null;
+  if (spin.bikeId === bikeId) return renderSpin();
+  spin.bikeId = bikeId;
+  for (const url of spin.urls) URL.revokeObjectURL(url);
+  spin.frames = bikeId ? await photosOf(bikeId) : [];
+  if (spin.bikeId !== bikeId) return;   // the rider switched bikes while this was loading
+  spin.urls = spin.frames.map((frame) => URL.createObjectURL(frame));
+  showFrame(0); renderSpin();
+}
+async function addPhotos(files) {
+  const bike = activeBike();
+  if (!bike || !files.length) return;
+  // Camera files are named in the order they were taken.
+  const ordered = [...files].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  const room = MAX_FRAMES - spin.frames.length;
+  $("spinNote").textContent = `Preparing ${Math.min(ordered.length, room)} photo${ordered.length === 1 ? "" : "s"}…`;
+  const added = []; let skipped = 0;
+  for (const file of ordered.slice(0, Math.max(room, 0))) { try { added.push(await shrink(file)); } catch { skipped++; } }
+  if (activeBike()?.id !== bike.id) return;
+  const frames = [...spin.frames, ...added];
+  try { await savePhotos(bike.id, frames); }
+  catch { $("spinNote").textContent = "These photos couldn't be saved: this browser's storage is full or turned off."; return; }
+  spin.bikeId = null; await loadSpin(bike);
+  const notes = ["Your photos stay on this device. They aren't uploaded, so they won't appear on your other devices."];
+  if (ordered.length > room) notes.unshift(`A spin holds ${MAX_FRAMES} photos, so ${ordered.length - Math.max(room, 0)} were left out.`);
+  if (skipped) notes.unshift(`${skipped} file${skipped === 1 ? " wasn't a photo this browser can read" : "s weren't photos this browser can read"}.`);
+  $("spinNote").textContent = notes.join(" ");
+}
+$("showModel").onclick = () => { spin.view = "model"; store.set("marie.garage.view", "model"); renderSpin(); };
+$("showPhotos").onclick = () => { spin.view = "photos"; store.set("marie.garage.view", "photos"); renderSpin(); };
+$("addPhotosFirst").onclick = $("addPhotos").onclick = () => $("photoFiles").click();
+$("photoFiles").onchange = async () => { const files = [...$("photoFiles").files]; $("photoFiles").value = ""; await addPhotos(files); };
+$("clearPhotos").onclick = async () => {
+  const bike = activeBike();
+  if (!bike || !confirm(`Remove your ${spin.frames.length} photos of ${bikeName(bike)} from this device?`)) return;
+  await savePhotos(bike.id, []).catch(() => {});
+  spin.bikeId = null; await loadSpin(bike);
+};
+{
+  // Drag sideways to turn: one photo for every few pixels.
+  const stage = $("spin"); let last = null, carried = 0;
+  stage.addEventListener("pointerdown", (event) => { if (spin.urls.length < 2) return; stage.setPointerCapture(event.pointerId); last = event.clientX; carried = 0; stage.style.cursor = "grabbing"; });
+  stage.addEventListener("pointermove", (event) => {
+    if (last === null) return;
+    carried += event.clientX - last; last = event.clientX;
+    const step = Math.max(6, 220 / spin.urls.length), frames = Math.trunc(carried / step);
+    if (frames) { carried -= frames * step; showFrame(spin.index - frames); }
+  });
+  const stop = () => { last = null; stage.style.cursor = ""; };
+  stage.addEventListener("pointerup", stop); stage.addEventListener("pointercancel", stop);
+  stage.addEventListener("keydown", (event) => {
+    if (event.key === "ArrowLeft") { event.preventDefault(); showFrame(spin.index - 1); }
+    if (event.key === "ArrowRight") { event.preventDefault(); showFrame(spin.index + 1); }
+  });
+}
+
 // ---- Tabs ------------------------------------------------------------------
 function showTab(name) { tab = name; closeBikeForm(); closeGearForm(); render(); }
 $("tabMaint").onclick = () => showTab("maint");
@@ -616,6 +803,7 @@ function renderPaddock() {
     if (bike.log.odometer != null) meta.push(`${bike.log.odometer.toLocaleString()} ${bike.log.unit}`);
     meta.push(`${bike.log.records.length} log entr${bike.log.records.length === 1 ? "y" : "ies"}`);
     if (open) meta.push(`${open} repair${open === 1 ? "" : "s"} needed`);
+    meta.push(BIKE_STYLES.find((style) => style.id === styleOf(bike)).name.toLowerCase());
     item.append(el("div", "meta", meta.join(" · ")));
     const buttons = el("div", "btns");
     const add = (text, action) => { const button = el("button", "", text); button.type = "button"; button.onclick = action; buttons.append(button); };
@@ -628,12 +816,20 @@ function renderPaddock() {
       const entries = bike.log.records.length;
       if (!confirm(`Remove ${bikeName(bike)} from your paddock?${entries ? ` Its ${entries} log entr${entries === 1 ? "y" : "ies"} will be deleted too.` : ""}`)) return;
       paddock.bikes = paddock.bikes.filter((other) => other !== bike);
+      savePhotos(bike.id, []).catch(() => {});   // its photos go with it
       if (paddock.active_bike === bike.id) paddock.active_bike = paddock.bikes[0]?.id || null;
       selected = null; closeForm(); changed();
     });
     item.append(buttons); list.append(item);
   }
   $("bikeActions").classList.toggle("hidden", editingBike !== null);
+}
+
+// A select whose first option leaves the choice to the page.
+function fillChoice(select, options, chosen) {
+  select.replaceChildren();
+  for (const [value, text] of [["", "Choose for me"], ...options]) { const option = el("option", "", text); option.value = value; select.append(option); }
+  select.value = options.some(([value]) => value === chosen) ? chosen : "";
 }
 
 // Cascading dropdowns: the year decides the makes, the make decides the models.
@@ -708,6 +904,8 @@ async function openBikeForm(bike) {
   $("bikeFormTitle").textContent = bike ? "Edit motorcycle" : "Add a motorcycle";
   for (const id of ["bYearText", "bMakeText", "bModelText"]) $(id).value = "";
   $("bTrim").value = bike?.trim || ""; $("bNick").value = bike?.nickname || "";
+  fillChoice($("bStyle"), BIKE_STYLES.map((style) => [style.id, style.name]), bike?.style || "");
+  fillChoice($("bColor"), BIKE_COLOURS.map((colour) => [colour.hex, colour.name]), bike?.color || "");
   typeMode(false);
   $("bikeForm").classList.remove("hidden"); renderPaddock();
   $("bikeForm").scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -734,7 +932,7 @@ $("bikeForm").onsubmit = (event) => {
   if (!Number.isFinite(year) || year < 1900 || year > 2100) return void ($("bikeError").textContent = "Choose the year.");
   if (!make) return void ($("bikeError").textContent = "Choose the make.");
   if (!model) return void ($("bikeError").textContent = "Choose the model.");
-  const details = { year, make, model, trim: $("bTrim").value.trim(), nickname: $("bNick").value.trim() };
+  const details = { year, make, model, trim: $("bTrim").value.trim(), nickname: $("bNick").value.trim(), style: $("bStyle").value, color: $("bColor").value };
   if (editingBike && editingBike !== "new") Object.assign(editingBike, details);
   else {
     if (paddock.bikes.length >= 12) return void ($("bikeError").textContent = "The paddock holds 12 motorcycles. Remove one first.");
@@ -832,15 +1030,22 @@ async function startViewer() {
 
   // Materials are created per part so each part can be tinted by its status.
   const palette = { tire: [0x16161a, 0.95, 0], metal: [0x9aa0aa, 0.35, 0.85], dark: [0x2b2d34, 0.6, 0.5], paint: [0x1f6feb, 0.35, 0.3],
-    seat: [0x101014, 0.9, 0], gold: [0xc9a227, 0.35, 0.8], glass: [0xf5f0d8, 0.2, 0.1], red: [0xb3261e, 0.4, 0.1], chain: [0x6b6f78, 0.45, 0.9] };
+    seat: [0x101014, 0.9, 0], gold: [0xc9a227, 0.35, 0.8], glass: [0xf5f0d8, 0.2, 0.1], red: [0xb3261e, 0.4, 0.1], chain: [0x6b6f78, 0.45, 0.9],
+    screen: [0x1c2733, 0.1, 0.4] };
   const parts = {};   // id -> { group, materials, anchor }
   const part = (id) => parts[id] || (parts[id] = { group: Object.assign(new THREE.Group(), { name: id }), materials: [], anchor: new THREE.Vector3() });
+  // While a style's extra pieces are being built, `building` is true, so they
+  // can be removed again when the bike changes.
+  let building = false;
+  const paints = [];   // every painted material, recoloured to the bike's colour
   const material = (id, look) => {
     const [color, roughness, metalness] = palette[look];
     const made = new THREE.MeshStandardMaterial({ color, roughness, metalness, emissive: 0x000000 });
+    made.userData.extra = building;
+    if (look === "paint") paints.push(made);
     part(id).materials.push(made); return made;
   };
-  const add = (id, mesh) => { mesh.userData.part = id; part(id).group.add(mesh); return mesh; };
+  const add = (id, mesh) => { mesh.userData.part = id; mesh.userData.extra = building; part(id).group.add(mesh); return mesh; };
   const V = (x, y, z) => new THREE.Vector3(x, y, z);
   const boxMesh = (id, look, size, position, rotationZ = 0) => {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), material(id, look));
@@ -904,7 +1109,7 @@ async function startViewer() {
 
   // Front mudguard belongs to the bodywork.
   const guard = new THREE.Mesh(new THREE.TorusGeometry(0.335, 0.03, 8, 24, Math.PI * 0.55), material("body", "paint"));
-  guard.position.copy(FRONT); guard.rotation.z = Math.PI * 0.28; guard.scale.z = 2.6; add("body", guard);
+  guard.position.copy(FRONT); guard.rotation.z = Math.PI * 0.28; guard.scale.z = 2.6; guard.name = "mudguard"; add("body", guard);
 
   // Controls: handlebar, grips, levers, mirrors.
   const BAR = V(HEAD.x - 0.07, HEAD.y + 0.14, 0);
@@ -921,10 +1126,10 @@ async function startViewer() {
   // Lights: headlight, tail light, four indicators.
   blob("lights", "glass", [0.06, 0.075, 0.095], V(HEAD.x + 0.13, HEAD.y - 0.06, 0));
   boxMesh("lights", "dark", [0.09, 0.15, 0.2], V(HEAD.x + 0.08, HEAD.y - 0.06, 0));
-  boxMesh("lights", "red", [0.035, 0.035, 0.12], V(-0.985, 0.87, 0));
+  boxMesh("lights", "red", [0.035, 0.035, 0.12], V(-0.985, 0.87, 0)).name = "rear";
   for (const side of [-1, 1]) {
     blob("lights", "gold", [0.022, 0.016, 0.03], V(HEAD.x + 0.07, HEAD.y - 0.14, side * 0.17));
-    blob("lights", "gold", [0.022, 0.016, 0.03], V(-0.9, 0.8, side * 0.13));
+    blob("lights", "gold", [0.022, 0.016, 0.03], V(-0.9, 0.8, side * 0.13)).name = "rear";
   }
   part("lights").anchor.set(HEAD.x + 0.14, HEAD.y - 0.06, 0);
 
@@ -936,14 +1141,14 @@ async function startViewer() {
 
   // Frame and bodywork: main frame, subframe, seat, tail.
   for (const side of [-1, 1]) {
-    tube("body", "dark", V(HEAD.x - 0.02, HEAD.y - 0.03, side * 0.05), V(PIVOT.x + 0.02, PIVOT.y + 0.06, side * 0.15), 0.028);
-    tube("body", "dark", V(PIVOT.x + 0.02, PIVOT.y + 0.3, side * 0.13), V(-0.88, 0.83, side * 0.07), 0.016);
-    tube("body", "dark", V(PIVOT.x, PIVOT.y + 0.05, side * 0.14), V(-0.62, 0.78, side * 0.09), 0.014);
-    tube("body", "dark", V(PIVOT.x + 0.02, PIVOT.y - 0.12, side * 0.15), V(PIVOT.x + 0.02, PIVOT.y + 0.32, side * 0.14), 0.024);
+    tube("body", "dark", V(HEAD.x - 0.02, HEAD.y - 0.03, side * 0.05), V(PIVOT.x + 0.02, PIVOT.y + 0.06, side * 0.15), 0.028).name = "frame";
+    tube("body", "dark", V(PIVOT.x + 0.02, PIVOT.y + 0.3, side * 0.13), V(-0.88, 0.83, side * 0.07), 0.016).name = "frame";
+    tube("body", "dark", V(PIVOT.x, PIVOT.y + 0.05, side * 0.14), V(-0.62, 0.78, side * 0.09), 0.014).name = "frame";
+    tube("body", "dark", V(PIVOT.x + 0.02, PIVOT.y - 0.12, side * 0.15), V(PIVOT.x + 0.02, PIVOT.y + 0.32, side * 0.14), 0.024).name = "frame";
   }
-  boxMesh("body", "seat", [0.42, 0.06, 0.25], V(-0.33, 0.83, 0), 0.03);
-  boxMesh("body", "seat", [0.24, 0.05, 0.19], V(-0.68, 0.875, 0), 0.12);
-  boxMesh("body", "paint", [0.3, 0.07, 0.17], V(-0.8, 0.845, 0), 0.14);
+  boxMesh("body", "seat", [0.42, 0.06, 0.25], V(-0.33, 0.83, 0), 0.03).name = "seat";
+  boxMesh("body", "seat", [0.24, 0.05, 0.19], V(-0.68, 0.875, 0), 0.12).name = "seat";
+  boxMesh("body", "paint", [0.3, 0.07, 0.17], V(-0.8, 0.845, 0), 0.14).name = "tail";
   tube("body", "dark", V(-0.02, 0.2, -0.17), V(0.07, 0.03, -0.3), 0.012);   // side stand
   part("body").anchor.set(-0.33, 0.87, 0);
 
@@ -975,9 +1180,9 @@ async function startViewer() {
   part("exhaust").anchor.set(-0.42, 0.36, 0.2);
 
   // Swingarm (bodywork) and the rear shock with its spring.
-  for (const side of [-1, 1]) boxMesh("body", "metal", [0.56, 0.06, 0.03], V((PIVOT.x + REAR.x) / 2, (PIVOT.y + REAR.y) / 2, side * 0.135), Math.atan2(PIVOT.y - REAR.y, PIVOT.x - REAR.x));
+  for (const side of [-1, 1]) boxMesh("body", "metal", [0.56, 0.06, 0.03], V((PIVOT.x + REAR.x) / 2, (PIVOT.y + REAR.y) / 2, side * 0.135), Math.atan2(PIVOT.y - REAR.y, PIVOT.x - REAR.x)).name = "swingarm";
   const hugger = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.025, 8, 24, Math.PI * 0.42), material("body", "dark"));
-  hugger.position.copy(REAR); hugger.rotation.z = Math.PI * 0.18; hugger.scale.z = 3.6; add("body", hugger);
+  hugger.position.copy(REAR); hugger.rotation.z = Math.PI * 0.18; hugger.scale.z = 3.6; hugger.name = "hugger"; add("body", hugger);
   tube("shock", "metal", V(-0.3, 0.42, 0), V(-0.24, 0.74, 0), 0.016);
   tube("shock", "red", V(-0.292, 0.46, 0), V(-0.25, 0.69, 0), 0.042);
   part("shock").anchor.set(-0.27, 0.58, 0.05);
@@ -1000,10 +1205,154 @@ async function startViewer() {
   for (const [id, entry] of Object.entries(parts)) {
     const marker = new THREE.Mesh(new THREE.SphereGeometry(0.03, 16, 12), new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true }));
     marker.renderOrder = 10; marker.userData.part = id; marker.visible = false;
-    const side = entry.anchor.z < -0.01 ? -1 : 1;
-    marker.position.copy(entry.anchor).add(V(0, 0.05, side * 0.14));
+    entry.baseAnchor = entry.anchor.clone();
     markers[id] = marker; scene.add(marker);
   }
+
+  // ---- Bike styles ---------------------------------------------------------
+  // Every style starts from the naked bike above and then moves, resizes or
+  // hides some parts and adds a few pieces of its own. Part ids never change,
+  // so the log and the tappable parts work the same on every style.
+  const group = (id) => parts[id].group;
+  // Resize a part around a fixed point (e.g. a wheel around its axle).
+  const scaleAbout = (id, centre, sx, sy = sx, sz = sx) => {
+    const g = group(id); g.scale.set(sx, sy, sz);
+    g.position.set(centre.x * (1 - sx), centre.y * (1 - sy), centre.z * (1 - sz));
+  };
+  const shift = (id, dx, dy, dz = 0) => { const g = group(id); g.position.x += dx; g.position.y += dy; g.position.z += dz; };
+  // Turn a part about a point, in the plane of the bike (e.g. rake the fork out).
+  const tiltAbout = (id, pivot, angle) => {
+    const g = group(id); g.rotation.z = angle;
+    const offset = pivot.clone().sub(pivot.clone().applyAxisAngle(V(0, 0, 1), angle));
+    g.position.add(offset);
+  };
+  const hide = (id, name) => { for (const mesh of group(id).children) if (!name || mesh.name === name) mesh.visible = false; };
+  const STYLES = {
+    naked() {},
+    sport() {
+      // Low clip-on bars, a full fairing, a screen and a raised tail.
+      shift("controls", 0.07, -0.11); group("controls").scale.z = 0.8;
+      hide("body", "mudguard");
+      for (const side of [-1, 1]) {
+        boxMesh("body", "paint", [0.52, 0.3, 0.025], V(0.2, 0.5, side * 0.175), -0.18);
+        boxMesh("body", "paint", [0.2, 0.2, 0.025], V(0.5, 0.74, side * 0.15), -0.5);
+      }
+      blob("body", "paint", [0.17, 0.12, 0.15], V(0.57, 0.88, 0));
+      blob("body", "screen", [0.11, 0.1, 0.11], V(0.5, 1.0, 0));
+      boxMesh("body", "paint", [0.44, 0.07, 0.27], V(0.07, 0.24, 0));
+      boxMesh("body", "paint", [0.3, 0.09, 0.16], V(-0.8, 0.93, 0), 0.32);
+      boxMesh("body", "paint", [0.36, 0.02, 0.1], V(FRONT.x, FRONT.y + 0.34, 0), -0.05);
+      group("lights").position.set(0.02, -0.02, 0);
+    },
+    adventure() {
+      // Tall, with a bigger front wheel, a beak, a tall screen, wide bars and luggage.
+      scaleAbout("front_tire", FRONT, 1.1); shift("front_tire", 0, 0.03);
+      scaleAbout("front_brake", FRONT, 1.1); shift("front_brake", 0, 0.03);
+      shift("controls", -0.02, 0.1); group("controls").scale.z = 1.08;
+      hide("body", "mudguard");
+      boxMesh("body", "paint", [0.34, 0.035, 0.13], V(0.8, 0.74, 0), -0.22);                     // beak
+      boxMesh("body", "screen", [0.02, 0.3, 0.26], V(0.5, 1.22, 0), -0.35);                     // tall screen
+      boxMesh("body", "dark", [0.36, 0.03, 0.3], V(0.08, 0.2, 0));                              // bash plate
+      boxMesh("body", "dark", [0.26, 0.02, 0.22], V(-0.86, 0.93, 0));                           // rack
+      boxMesh("body", "dark", [0.26, 0.2, 0.24], V(-0.88, 1.05, 0));                            // top box
+      for (const side of [-1, 1]) {
+        boxMesh("body", "dark", [0.3, 0.24, 0.13], V(-0.72, 0.66, side * 0.25));                // panniers
+        boxMesh("controls", "dark", [0.05, 0.07, 0.12], V(HEAD.x - 0.04, HEAD.y + 0.14, side * 0.33));   // hand guards
+        tube("body", "metal", V(0.3, 0.3, side * 0.19), V(0.3, 0.62, side * 0.2), 0.012);       // crash bars
+      }
+      scaleAbout("tank", V(0.13, 0.8, 0), 1.15);
+    },
+    cruiser() {
+      // Long and low: a raked-out fork, pulled-back bars, a fat rear tire, twin pipes and a sissy bar.
+      shift("front_tire", 0.16, 0); shift("front_brake", 0.16, 0);
+      tiltAbout("fork", V(HEAD.x - 0.03, HEAD.y + 0.06, 0), -0.2); group("fork").scale.y = 1.06;
+      hide("body", "mudguard"); hide("body", "hugger"); hide("body", "tail");
+      shift("controls", -0.17, 0.1); group("controls").scale.z = 1.05;
+      shift("lights", 0.03, -0.03);
+      scaleAbout("rear_tire", REAR, 1, 1, 1.35);
+      scaleAbout("tank", V(0.13, 0.8, 0), 1.0, 0.85, 1.0);
+      const fender = (centre, radius, start, arc, width) => {
+        const mesh = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.03, 8, 24, arc), material("body", "paint"));
+        mesh.position.copy(centre); mesh.rotation.z = start; mesh.scale.z = width; add("body", mesh);
+      };
+      fender(REAR, 0.345, Math.PI * 0.12, Math.PI * 0.62, 4.6);
+      fender(V(FRONT.x + 0.16, FRONT.y, 0), 0.335, Math.PI * 0.3, Math.PI * 0.5, 2.6);
+      for (const side of [-1, 1]) {
+        tube("body", "metal", V(-0.78, 0.82, side * 0.1), V(-0.9, 1.16, side * 0.1), 0.012);     // sissy bar
+        tube("controls", "metal", V(0.42, 0.3, side * 0.12), V(0.42, 0.3, side * 0.26), 0.014);  // forward pegs
+      }
+      tube("body", "metal", V(-0.9, 1.16, -0.1), V(-0.9, 1.16, 0.1), 0.012);
+      boxMesh("body", "seat", [0.16, 0.14, 0.2], V(-0.86, 0.98, 0), 0.2);                       // backrest pad
+      tube("exhaust", "metal", V(-0.2, 0.3, 0.13), V(-0.78, 0.33, 0.21), 0.045);                // second pipe
+    },
+    dirt() {
+      // Tall and thin: narrow tires, a high front fender, a long flat seat and a high pipe.
+      scaleAbout("front_tire", FRONT, 1.08, 1.08, 0.62); shift("front_tire", 0, 0.025);
+      scaleAbout("front_brake", FRONT, 1.08, 1.08, 0.62); shift("front_brake", 0, 0.025);
+      scaleAbout("rear_tire", REAR, 1, 1, 0.72);
+      hide("body", "mudguard"); hide("body", "seat"); hide("body", "tail"); hide("body", "hugger");
+      boxMesh("body", "paint", [0.52, 0.02, 0.13], V(0.72, 0.74, 0), -0.12);                    // high front fender
+      boxMesh("body", "seat", [0.72, 0.06, 0.17], V(-0.38, 0.9, 0), 0.02);                      // long flat seat
+      boxMesh("body", "paint", [0.36, 0.02, 0.14], V(-0.86, 0.9, 0), 0.22);                     // rear fender
+      for (const side of [-1, 1]) boxMesh("body", "paint", [0.3, 0.2, 0.02], V(0.22, 0.72, side * 0.16), -0.5);   // shrouds
+      boxMesh("lights", "paint", [0.02, 0.2, 0.18], V(HEAD.x + 0.16, HEAD.y - 0.04, 0), 0.15);  // number plate
+      scaleAbout("tank", V(0.13, 0.86, 0), 0.72);
+      shift("controls", 0, 0.08);
+      shift("exhaust", 0, 0.16);
+    },
+    scooter() {
+      // Small wheels, a step-through floor, a front apron and a body over the engine.
+      const drop = 0.118, small = 0.62;
+      for (const [id, centre] of [["front_tire", FRONT], ["front_brake", FRONT], ["rear_tire", REAR], ["rear_brake", REAR]]) { scaleAbout(id, centre, small); shift(id, 0, -drop); }
+      scaleAbout("fork", V(HEAD.x - 0.03, HEAD.y + 0.06, 0), 1, 1.173, 1);
+      hide("tank"); hide("radiator"); hide("shock");
+      for (const name of ["mudguard", "hugger", "frame", "seat", "tail", "swingarm"]) hide("body", name);
+      scaleAbout("engine", V(0.07, 0.4, 0), 0.7); shift("engine", -0.5, -0.12);
+      // A short silencer low on the right, and the tail light on the body, not out behind a tail that isn't there.
+      scaleAbout("exhaust", V(-0.42, 0.36, 0.2), 0.5); shift("exhaust", -0.2, -0.16);
+      hide("lights", "rear");
+      boxMesh("lights", "red", [0.03, 0.05, 0.14], V(-0.9, 0.56, 0));
+      for (const side of [-1, 1]) blob("lights", "gold", [0.02, 0.016, 0.03], V(-0.86, 0.6, side * 0.15));
+      scaleAbout("chain", V(-0.42, 0.4, -0.15), 0.6); shift("chain", -0.4, -0.3, 0);
+      shift("electrics", 0, -0.08);
+      boxMesh("body", "paint", [0.05, 0.6, 0.36], V(0.44, 0.6, 0), -0.22);                       // front apron
+      boxMesh("body", "dark", [0.5, 0.04, 0.32], V(0.12, 0.25, 0));                             // floorboard
+      blob("body", "paint", [0.44, 0.2, 0.2], V(-0.48, 0.52, 0));                               // rear body
+      boxMesh("body", "seat", [0.62, 0.07, 0.27], V(-0.44, 0.75, 0), 0.03);                     // long seat
+      boxMesh("body", "paint", [0.3, 0.02, 0.14], V(FRONT.x, FRONT.y - drop + 0.2, 0));          // front mudguard
+      tube("body", "metal", V(-0.74, 0.74, -0.12), V(-0.74, 0.74, 0.12), 0.012);                // grab rail
+    },
+  };
+
+  let shown = { style: null, colour: null };
+  function applyStyle(style, colour) {
+    if (!STYLES[style]) style = "naked";
+    if (shown.style === style && shown.colour === colour) return;
+    // Back to the plain bike: remove the last style's pieces and undo its moves.
+    for (const entry of Object.values(parts)) {
+      for (const mesh of entry.group.children.filter((child) => child.userData.extra)) { entry.group.remove(mesh); mesh.geometry.dispose(); }
+      entry.materials = entry.materials.filter((made) => { if (made.userData.extra) made.dispose(); return !made.userData.extra; });
+      entry.group.position.set(0, 0, 0); entry.group.scale.set(1, 1, 1); entry.group.rotation.set(0, 0, 0);
+      for (const mesh of entry.group.children) mesh.visible = true;
+    }
+    for (let index = paints.length - 1; index >= 0; index--) if (paints[index].userData.extra) paints.splice(index, 1);
+    building = true;
+    try { STYLES[style](); } finally { building = false; }
+    for (const made of paints) made.color.set(colour);
+    // Parts moved, so the points the camera and the markers aim at move too.
+    bikeGroup.position.y = 0; bikeGroup.updateMatrixWorld(true);
+    const lowest = new THREE.Box3().setFromObject(bikeGroup).min.y;
+    bikeGroup.position.y = -lowest;   // wheels on the ground whatever their size
+    bikeGroup.updateMatrixWorld(true);
+    for (const [id, entry] of Object.entries(parts)) {
+      entry.group.updateMatrixWorld(true);
+      entry.anchor.copy(entry.baseAnchor).applyMatrix4(entry.group.matrixWorld);
+      const side = entry.baseAnchor.z < -0.01 ? -1 : 1;
+      markers[id].position.copy(entry.anchor).add(V(0, 0.05, side * 0.14));
+    }
+    shown = { style, colour };
+  }
+  applyStyle("naked", "#1f6feb");
 
   // Camera: orbit around a target; drag to turn, wheel or pinch to zoom.
   const HOME = { theta: 0.85, phi: 1.2, radius: 3.6, target: V(0, 0.55, 0) };
@@ -1088,6 +1437,12 @@ async function startViewer() {
   });
 
   return {
+    // Reshape and recolour the model for the rider's bike.
+    setBike(style, colour) {
+      const before = shown.style;
+      applyStyle(style, colour);
+      if (before !== shown.style && current.selected) this.focus(current.selected);
+    },
     // Tint each part by status; dim the others when one is selected.
     paint(statuses, selectedId) {
       current = { statuses, selected: selectedId };

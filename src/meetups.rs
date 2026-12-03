@@ -6,6 +6,17 @@
 //! Only the host's first name is shown. Who is going is kept as a count: the
 //! list of accounts never leaves the server.
 //!
+//! **Social links.** A post can carry up to three links to where the event
+//! lives elsewhere: its Facebook event or page, an Instagram post or profile,
+//! and a few other platforms riders organise on. Surface does not read those
+//! sites (their terms and APIs don't allow it without each page's consent);
+//! it shows the link, labelled with the platform worked out from the address.
+//! Only https links to the hosts in `PLATFORMS` are accepted, so a post can't
+//! be used to send riders to an arbitrary site.
+//!
+//! **Clubs.** Riders can also list a club, group or page (name, area, links)
+//! for others nearby to follow; kept in a second file beside the first.
+//!
 //! Stored in one JSON file (`HUD_COMMUNITY_PATH`, default
 //! `data/community.json`), written owner-only. There is no moderation yet
 //! beyond the host or nobody being able to delete a post.
@@ -41,7 +52,111 @@ pub struct Meetup {
     #[serde(default)]
     pub going: Vec<String>,
     pub created_unix: i64,
+    /// `ride`, `event` or `meetup`.
+    #[serde(default = "default_kind")]
+    pub kind: String,
+    /// Short labels from `TAGS`, e.g. "Beginner friendly".
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub links: Vec<SocialLink>,
 }
+
+fn default_kind() -> String {
+    "ride".to_owned()
+}
+
+/// A link to the event or group on another platform.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SocialLink {
+    /// One of the names in `PLATFORMS`, decided by the server from the address.
+    pub platform: String,
+    pub url: String,
+}
+
+pub const KINDS: [&str; 3] = ["ride", "event", "meetup"];
+pub const TAGS: [&str; 10] =
+    ["Chill pace", "Spirited", "Twisties", "Coffee stop", "Beginner friendly", "Bike night", "Track day", "Charity", "Overnight", "Off-road"];
+/// Platform name and the hosts that belong to it.
+const PLATFORMS: [(&str, &[&str]); 8] = [
+    ("Facebook", &["facebook.com", "www.facebook.com", "m.facebook.com", "fb.me", "fb.com"]),
+    ("Instagram", &["instagram.com", "www.instagram.com"]),
+    ("Meetup", &["meetup.com", "www.meetup.com"]),
+    ("Eventbrite", &["eventbrite.com", "www.eventbrite.com"]),
+    ("Strava", &["strava.com", "www.strava.com"]),
+    ("Discord", &["discord.gg", "discord.com"]),
+    ("WhatsApp", &["chat.whatsapp.com"]),
+    ("YouTube", &["youtube.com", "www.youtube.com", "youtu.be"]),
+];
+const MAX_LINKS: usize = 3;
+
+/// A link the board will show, or why not. Must be a plain https address on
+/// one of the known platforms: no logins, ports or odd schemes.
+pub fn social_link(raw: &str) -> Result<SocialLink, String> {
+    let raw = raw.trim();
+    if raw.len() > 300 {
+        return Err("That link is too long.".to_owned());
+    }
+    // People paste addresses without the scheme.
+    let with_scheme = if raw.contains("://") { raw.to_owned() } else { format!("https://{raw}") };
+    let parsed = url::Url::parse(&with_scheme).map_err(|_| "That doesn't look like a web link.".to_owned())?;
+    if parsed.scheme() != "https" || !parsed.username().is_empty() || parsed.password().is_some() || parsed.port().is_some() {
+        return Err("Links must be ordinary https addresses.".to_owned());
+    }
+    let host = parsed.host_str().unwrap_or("").to_lowercase();
+    let platform = PLATFORMS.iter().find(|(_, hosts)| hosts.contains(&host.as_str())).map(|(name, _)| *name);
+    match platform {
+        Some(platform) => Ok(SocialLink { platform: platform.to_owned(), url: parsed.to_string() }),
+        None => Err("Links can go to Facebook, Instagram, Meetup, Eventbrite, Strava, Discord, WhatsApp or YouTube.".to_owned()),
+    }
+}
+
+fn social_links(raw: &[String]) -> Result<Vec<SocialLink>, String> {
+    let wanted: Vec<&String> = raw.iter().filter(|link| !link.trim().is_empty()).collect();
+    if wanted.len() > MAX_LINKS {
+        return Err(format!("At most {MAX_LINKS} links."));
+    }
+    let mut links: Vec<SocialLink> = Vec::new();
+    for link in wanted {
+        let link = social_link(link)?;
+        if !links.contains(&link) {
+            links.push(link);
+        }
+    }
+    Ok(links)
+}
+
+/// A club, group or page riders can follow.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Club {
+    pub id: String,
+    pub name: String,
+    /// Where it rides, in the lister's words: "East Bay", "Santa Cruz mountains".
+    pub area: String,
+    pub about: String,
+    pub latitude: f64,
+    pub longitude: f64,
+    pub links: Vec<SocialLink>,
+    pub added_by: String,
+    #[serde(default)]
+    pub followers: Vec<String>,
+    pub created_unix: i64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct NewClub {
+    pub name: String,
+    #[serde(default)]
+    pub area: String,
+    #[serde(default)]
+    pub about: String,
+    pub latitude: f64,
+    pub longitude: f64,
+    #[serde(default)]
+    pub links: Vec<String>,
+}
+
+const MAX_CLUBS_PER_RIDER: usize = 10;
 
 /// What a rider submits to post a meetup.
 #[derive(Debug, Clone, Deserialize)]
@@ -53,6 +168,13 @@ pub struct NewMeetup {
     pub latitude: f64,
     pub longitude: f64,
     pub starts_unix: i64,
+    #[serde(default = "default_kind")]
+    pub kind: String,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    /// Addresses as typed; checked and labelled by `social_link`.
+    #[serde(default)]
+    pub links: Vec<String>,
 }
 
 fn clean(text: &str, max_chars: usize) -> String {
@@ -67,17 +189,23 @@ fn first_name(name: &str) -> String {
 pub struct MeetupBoard {
     path: Option<PathBuf>,
     meetups: RwLock<Vec<Meetup>>,
+    clubs: RwLock<Vec<Club>>,
+}
+
+fn clubs_path(path: &std::path::Path) -> PathBuf {
+    path.with_extension("clubs.json")
 }
 
 impl MeetupBoard {
     pub async fn load(path: PathBuf) -> Self {
         let meetups = crate::secure_store::load_json_or_exit(&path, "the community file");
-        Self { path: Some(path), meetups: RwLock::new(meetups) }
+        let clubs = crate::secure_store::load_json_or_exit(&clubs_path(&path), "the clubs file");
+        Self { path: Some(path), meetups: RwLock::new(meetups), clubs: RwLock::new(clubs) }
     }
 
     #[cfg(test)]
     pub fn in_memory() -> Self {
-        Self { path: None, meetups: RwLock::new(Vec::new()) }
+        Self { path: None, meetups: RwLock::new(Vec::new()), clubs: RwLock::new(Vec::new()) }
     }
 
     /// What one rider sees of a meetup: no account emails, only a count and
@@ -89,7 +217,117 @@ impl MeetupBoard {
             "host": first_name(&meetup.host_name), "mine": meetup.host_email == viewer,
             "going": meetup.going.len() + 1, "im_going": meetup.host_email == viewer || meetup.going.iter().any(|email| email == viewer),
             "distance_km": distance_km.map(|d| (d * 10.0).round() / 10.0),
+            "kind": meetup.kind, "tags": meetup.tags, "links": meetup.links, "posted_unix": meetup.created_unix,
         })
+    }
+
+    /// A club is stored near where its lister was standing, which may be
+    /// their home. So no position and no distance is ever sent back: with
+    /// distances from a few places, anyone could work out that spot.
+    fn club_view(club: &Club, viewer: &str) -> Value {
+        json!({
+            "id": club.id, "name": club.name, "area": club.area, "about": club.about, "links": club.links,
+            "followers": club.followers.len(), "following": club.followers.iter().any(|email| email == viewer),
+            "mine": club.added_by == viewer,
+        })
+    }
+
+    /// Clubs and pages within range, most followed first.
+    pub async fn clubs_nearby(&self, viewer: &str, latitude: f64, longitude: f64, radius_km: f64) -> Vec<Value> {
+        let viewer = viewer.to_lowercase();
+        let radius_km = radius_km.clamp(1.0, MAX_RADIUS_KM);
+        let clubs = self.clubs.read().await;
+        let mut found: Vec<(&Club, f64)> = clubs
+            .iter()
+            .map(|club| (club, crate::road_conditions::distance_km(latitude, longitude, club.latitude, club.longitude)))
+            .filter(|(club, distance)| *distance <= radius_km || club.added_by == viewer)
+            .collect();
+        found.sort_by(|a, b| b.0.followers.len().cmp(&a.0.followers.len()).then(a.1.total_cmp(&b.1)));
+        found.into_iter().take(60).map(|(club, _)| Self::club_view(club, &viewer)).collect()
+    }
+
+    pub async fn add_club(&self, email: &str, new: NewClub, now: i64) -> Result<Value, String> {
+        let email = email.to_lowercase();
+        let name = clean(&new.name, MAX_TITLE_CHARS);
+        if name.len() < 3 {
+            return Err("Give the club or page a name.".to_owned());
+        }
+        if !new.latitude.is_finite() || !new.longitude.is_finite() || new.latitude.abs() > 90.0 || new.longitude.abs() > 180.0 {
+            return Err("Your location is needed to place the club.".to_owned());
+        }
+        let links = social_links(&new.links)?;
+        if links.is_empty() {
+            return Err("Add the club's Facebook, Instagram or other page link.".to_owned());
+        }
+        let club = {
+            let mut clubs = self.clubs.write().await;
+            if clubs.iter().filter(|club| club.added_by == email).count() >= MAX_CLUBS_PER_RIDER {
+                return Err(format!("You've listed {MAX_CLUBS_PER_RIDER} clubs already. Remove one first."));
+            }
+            if clubs.iter().any(|club| club.links.iter().any(|link| links.contains(link))) {
+                return Err("That page is already listed.".to_owned());
+            }
+            let club = Club {
+                id: format!("c{:x}{:08x}", now, rand::random::<u32>()),
+                name,
+                area: clean(&new.area, MAX_PLACE_CHARS),
+                about: clean(&new.about, 240),
+                // Placed only to the nearest tenth of a degree (roughly 10 km),
+                // enough to decide which riders are "nearby".
+                latitude: (new.latitude * 10.0).round() / 10.0,
+                longitude: (new.longitude * 10.0).round() / 10.0,
+                links,
+                added_by: email.clone(),
+                followers: vec![email.clone()],
+                created_unix: now,
+            };
+            clubs.push(club.clone());
+            club
+        };
+        self.persist_clubs().await;
+        Ok(Self::club_view(&club, &email))
+    }
+
+    pub async fn follow_club(&self, email: &str, id: &str, follow: bool) -> Option<Value> {
+        let email = email.to_lowercase();
+        let view = {
+            let mut clubs = self.clubs.write().await;
+            let club = clubs.iter_mut().find(|club| club.id == id)?;
+            club.followers.retain(|existing| existing != &email);
+            if follow && club.followers.len() < 5_000 {
+                club.followers.push(email.clone());
+            }
+            Self::club_view(club, &email)
+        };
+        self.persist_clubs().await;
+        Some(view)
+    }
+
+    /// Removes a club the rider listed.
+    pub async fn remove_club(&self, email: &str, id: &str) -> bool {
+        let email = email.to_lowercase();
+        let removed = {
+            let mut clubs = self.clubs.write().await;
+            let before = clubs.len();
+            clubs.retain(|club| !(club.id == id && club.added_by == email));
+            clubs.len() != before
+        };
+        if removed {
+            self.persist_clubs().await;
+        }
+        removed
+    }
+
+    /// Clubs the rider listed, for "Download my data".
+    pub async fn clubs_added_by(&self, email: &str) -> Vec<Value> {
+        let email = email.to_lowercase();
+        self.clubs.read().await.iter().filter(|club| club.added_by == email).map(|club| Self::club_view(club, &email)).collect()
+    }
+
+    async fn persist_clubs(&self) {
+        let Some(path) = &self.path else { return };
+        let Ok(snapshot) = serde_json::to_vec_pretty(&*self.clubs.read().await) else { return };
+        crate::garage::write_private(&clubs_path(path), snapshot).await;
     }
 
     /// Upcoming meetups within range, soonest first.
@@ -127,6 +365,19 @@ impl MeetupBoard {
         if new.starts_unix > now + MAX_AHEAD_SECONDS {
             return Err("Pick a time within the next year.".to_owned());
         }
+        if !KINDS.contains(&new.kind.as_str()) {
+            return Err("Choose ride, event or meetup.".to_owned());
+        }
+        // Only known tags, each once, at most four.
+        let mut tags: Vec<String> = Vec::new();
+        for tag in &new.tags {
+            if let Some(known) = TAGS.iter().find(|known| known.eq_ignore_ascii_case(tag.trim())) {
+                if !tags.iter().any(|existing| existing == known) && tags.len() < 4 {
+                    tags.push((*known).to_owned());
+                }
+            }
+        }
+        let links = social_links(&new.links)?;
         let meetup = {
             let mut meetups = self.meetups.write().await;
             meetups.retain(|meetup| meetup.starts_unix + LINGER_SECONDS > now);
@@ -146,6 +397,9 @@ impl MeetupBoard {
                 host_email: host_email.clone(),
                 going: Vec::new(),
                 created_unix: now,
+                kind: new.kind.clone(),
+                tags,
+                links,
             };
             meetups.push(meetup.clone());
             meetup
@@ -206,7 +460,7 @@ mod tests {
     const NOW: i64 = 1_796_000_000;
 
     fn new(title: &str, starts: i64) -> NewMeetup {
-        NewMeetup { title: title.to_owned(), details: "Coffee, then the coast road.".to_owned(), place: "Example Cafe".to_owned(), latitude: 37.80, longitude: -122.27, starts_unix: starts }
+        NewMeetup { title: title.to_owned(), details: "Coffee, then the coast road.".to_owned(), place: "Example Cafe".to_owned(), latitude: 37.80, longitude: -122.27, starts_unix: starts, kind: "ride".to_owned(), tags: Vec::new(), links: Vec::new() }
     }
 
     #[tokio::test]
@@ -255,6 +509,77 @@ mod tests {
         assert_eq!(mine.len(), 1);
         let text = serde_json::to_string(&mine).unwrap();
         assert!(text.contains("Sunday coast ride") && !text.contains("Evening loop") && !text.contains("example.com"), "{text}");
+    }
+
+    #[test]
+    fn social_links_are_https_on_known_platforms_and_labelled_by_the_server() {
+        let facebook = social_link("  https://www.facebook.com/events/1234567890/ ").unwrap();
+        assert_eq!((facebook.platform.as_str(), facebook.url.as_str()), ("Facebook", "https://www.facebook.com/events/1234567890/"));
+        assert_eq!(social_link("instagram.com/example_riders").unwrap().platform, "Instagram", "a pasted address without https:// is accepted");
+        assert_eq!(social_link("https://fb.me/e/abc").unwrap().platform, "Facebook");
+        for bad in [
+            "http://www.facebook.com/events/1",                 // not https
+            "https://facebook.com.attacker.example/events/1",   // look-alike host
+            "https://attacker.example/?u=facebook.com",
+            "https://user:pass@www.facebook.com/x",
+            "https://www.facebook.com:8443/x",
+            "javascript:alert(1)",
+            "data:text/html,hi",
+            "",
+        ] {
+            assert!(social_link(bad).is_err(), "{bad:?} must be refused");
+        }
+        assert!(social_links(&["a".repeat(400)]).is_err());
+        assert!(social_links(&vec!["instagram.com/a".to_owned(); 4]).is_err(), "too many");
+        assert_eq!(social_links(&["instagram.com/a".to_owned(), " ".to_owned(), "https://instagram.com/a".to_owned()]).unwrap().len(), 1, "blanks and repeats are dropped");
+    }
+
+    #[tokio::test]
+    async fn a_post_carries_its_kind_tags_and_social_links() {
+        let board = MeetupBoard::in_memory();
+        let mut post = new("Bike night at the diner", NOW + 86_400);
+        post.kind = "event".to_owned();
+        post.tags = vec!["bike night".to_owned(), "Made-up tag".to_owned(), "Coffee stop".to_owned(), "Bike night".to_owned()];
+        post.links = vec!["https://www.facebook.com/events/42".to_owned(), "instagram.com/example_riders".to_owned()];
+        let posted = board.create("host@example.com", "Sam", post, NOW).await.unwrap();
+        assert_eq!(posted["kind"], "event");
+        assert_eq!(posted["tags"], json!(["Bike night", "Coffee stop"]), "only known tags, once each");
+        assert_eq!(posted["links"][0]["platform"], "Facebook");
+        assert_eq!(posted["links"][1]["url"], "https://instagram.com/example_riders");
+        let mut bad_link = new("Shady ride", NOW + 86_400);
+        bad_link.links = vec!["https://attacker.example/phish".to_owned()];
+        assert!(board.create("host@example.com", "Sam", bad_link, NOW).await.is_err());
+        let mut bad_kind = new("Odd kind", NOW + 86_400);
+        bad_kind.kind = "rally<script>".to_owned();
+        assert!(board.create("host@example.com", "Sam", bad_kind, NOW).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn clubs_can_be_listed_followed_and_removed_by_their_lister() {
+        let board = MeetupBoard::in_memory();
+        let club = |name: &str, link: &str| NewClub { name: name.to_owned(), area: "East Bay".to_owned(), about: "Sunday rides".to_owned(), latitude: 37.8044, longitude: -122.2712, links: vec![link.to_owned()] };
+        let listed = board.add_club("Lister@example.com", club("Example Riders", "https://www.facebook.com/groups/example"), NOW).await.unwrap();
+        let id = listed["id"].as_str().unwrap().to_owned();
+        assert_eq!((listed["followers"].as_u64(), listed["following"].as_bool(), listed["mine"].as_bool()), (Some(1), Some(true), Some(true)));
+        assert!(board.add_club("x@example.com", club("Copy", "https://www.facebook.com/groups/example"), NOW).await.is_err(), "the same page isn't listed twice");
+        assert!(board.add_club("x@example.com", club("No link", " "), NOW).await.is_err());
+        assert!(board.add_club("x@example.com", club("Bad link", "https://attacker.example"), NOW).await.is_err());
+        assert_eq!(board.follow_club("fan@example.com", &id, true).await.unwrap()["followers"], 2);
+        assert_eq!(board.follow_club("fan@example.com", &id, true).await.unwrap()["followers"], 2, "following twice counts once");
+        let seen = board.clubs_nearby("other@example.com", 37.77, -122.42, 50.0).await;
+        assert_eq!(seen.len(), 1);
+        for hidden in ["latitude", "longitude", "distance_km", "added_by"] {
+            assert!(seen[0].get(hidden).is_none(), "'{hidden}' would help locate the rider who listed the club");
+        }
+        let stored = board.clubs.read().await[0].clone();
+        assert_eq!((stored.latitude, stored.longitude), (37.8, -122.3), "kept only to a tenth of a degree");
+        let text = serde_json::to_string(&seen).unwrap();
+        assert!(!text.contains("example.com\"") && !text.contains("@"), "no account emails: {text}");
+        assert!(board.clubs_nearby("other@example.com", 34.05, -118.24, 50.0).await.is_empty());
+        assert_eq!(board.follow_club("fan@example.com", &id, false).await.unwrap()["followers"], 1);
+        assert!(!board.remove_club("fan@example.com", &id).await, "only the lister can remove it");
+        assert_eq!(board.clubs_added_by("lister@example.com").await.len(), 1);
+        assert!(board.remove_club("lister@example.com", &id).await);
     }
 
     #[tokio::test]

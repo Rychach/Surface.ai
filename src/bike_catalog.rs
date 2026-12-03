@@ -184,6 +184,96 @@ pub async fn makes(year: u16) -> Result<Vec<&'static str>, String> {
     Ok(makes)
 }
 
+/// The address form of a model name on a maker's site: "YZF-R1M" ->
+/// "yzf-r1m", "MT-10" + "SP" -> "mt-10-sp". Only letters, digits and single
+/// hyphens, so nothing typed by a rider can change where the request goes.
+fn page_slug(model: &str, trim: &str) -> String {
+    let mut slug = String::new();
+    for character in format!("{model} {trim}").trim().to_lowercase().chars() {
+        let character = match character {
+            'é' | 'è' | 'ê' => 'e',
+            other => other,
+        };
+        if character.is_ascii_alphanumeric() {
+            slug.push(character);
+        } else if !slug.ends_with('-') && !slug.is_empty() {
+            slug.push('-');
+        }
+    }
+    slug.trim_end_matches('-').chars().take(40).collect()
+}
+
+/// (make, slug) -> the page's address, or `None` when the maker has no such page.
+static OFFICIAL_PAGES: LazyLock<RwLock<HashMap<String, Option<String>>>> = LazyLock::new(|| RwLock::new(HashMap::new()));
+
+/// The maker's own page for a model, where their official photos and 360°
+/// view live. Surface links to it; it never copies the maker's images, which
+/// are theirs to license. Only Yamaha's site layout is known so far. The page
+/// is checked once so riders aren't sent to a broken link.
+pub async fn official_page(make: &str, model: &str, trim: &str) -> Option<String> {
+    if !make.trim().eq_ignore_ascii_case("yamaha") {
+        return None;
+    }
+    official_yamaha_page(model, trim).await
+}
+
+/// 360° tours of particular models hosted by others, by (year, make, model
+/// with spaces and punctuation removed). Linked, never embedded or copied:
+/// the tour host only lets its own dealers' sites show it in a frame.
+/// A tour of one dealer's bike can be taken down, so each is checked before
+/// it is offered.
+const KNOWN_TOURS: [(u16, &str, &str, &str); 1] = [(2022, "kawasaki", "klr650", "https://tours.motorstreet360.com/ML5KLEG17NDA00876")];
+
+fn known_tour(year: u16, make: &str, model: &str) -> Option<&'static str> {
+    let squash = |text: &str| text.to_lowercase().chars().filter(char::is_ascii_alphanumeric).collect::<String>();
+    let (make, model) = (squash(make), squash(model));
+    KNOWN_TOURS.iter().find(|(tour_year, tour_make, tour_model, _)| *tour_year == year && *tour_make == make && *tour_model == model).map(|(_, _, _, url)| *url)
+}
+
+/// Where a rider can see this bike in 360°: the maker's own page, or a
+/// known tour of that model. `None` when there is none or it is unreachable.
+pub async fn view_360(year: u16, make: &str, model: &str, trim: &str) -> Option<String> {
+    if let Some(page) = official_page(make, model, trim).await {
+        return Some(page);
+    }
+    let tour = known_tour(year, make, model)?;
+    if let Some(known) = OFFICIAL_PAGES.read().await.get(tour) {
+        return known.clone();
+    }
+    let found = match CLIENT.get(tour).header("User-Agent", "Mozilla/5.0 (compatible; surface-app)").send().await {
+        Ok(response) => response.status().is_success(),
+        Err(_) => return None,
+    };
+    OFFICIAL_PAGES.write().await.insert(tour.to_owned(), found.then(|| tour.to_owned()));
+    found.then(|| tour.to_owned())
+}
+
+async fn official_yamaha_page(model: &str, trim: &str) -> Option<String> {
+    // With the version first ("mt-10-sp"), then the base model ("mt-10").
+    let mut slugs = vec![page_slug(model, trim), page_slug(model, "")];
+    slugs.dedup();
+    for slug in slugs.into_iter().filter(|slug| slug.len() >= 2) {
+        if let Some(known) = OFFICIAL_PAGES.read().await.get(&slug) {
+            match known {
+                Some(url) => return Some(url.clone()),
+                None => continue,
+            }
+        }
+        let url = format!("https://yamahamotorsports.com/models/{slug}");
+        // A browser-like agent: the site refuses unidentified clients.
+        let found = match CLIENT.get(&url).header("User-Agent", "Mozilla/5.0 (compatible; surface-app)").send().await {
+            Ok(response) => response.status().is_success(),
+            // Unreachable now: don't remember a failure as "no such page".
+            Err(_) => return None,
+        };
+        OFFICIAL_PAGES.write().await.insert(slug, found.then(|| url.clone()));
+        if found {
+            return Some(url);
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -219,6 +309,36 @@ mod tests {
         ]});
         assert_eq!(models_from_reply(&reply, find_brand("Indian").unwrap()), ["Chief", "Scout"]);
         assert!(models_from_reply(&json!({"Results": null}), find_brand("Indian").unwrap()).is_empty());
+    }
+
+    #[test]
+    fn model_names_become_safe_page_addresses() {
+        assert_eq!(page_slug("YZF-R1M", ""), "yzf-r1m");
+        assert_eq!(page_slug("MT-10", "SP"), "mt-10-sp");
+        assert_eq!(page_slug("Ténéré 700", ""), "tenere-700");
+        assert_eq!(page_slug("  XV250 (Virago 250/V-Star 250) ", ""), "xv250-virago-250-v-star-250");
+        // Nothing a rider types can leave the /models/ folder or add a query.
+        for hostile in ["../../admin", "r1m?x=1#y", "r1m/../../etc", "a%2f..%2fb", "r1m\r\nHost: evil"] {
+            let slug = page_slug(hostile, "");
+            assert!(slug.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'), "{slug}");
+        }
+        assert!(page_slug(&"x".repeat(200), "").len() <= 40);
+    }
+
+    #[test]
+    fn a_known_tour_matches_its_exact_year_make_and_model_however_it_is_written() {
+        for model in ["KLR 650", "KLR650", "klr-650", "KLR®650"] {
+            assert!(known_tour(2022, "Kawasaki", model).is_some_and(|url| url.starts_with("https://tours.motorstreet360.com/")), "{model}");
+        }
+        assert_eq!(known_tour(2023, "Kawasaki", "KLR 650"), None, "another year is another bike");
+        assert_eq!(known_tour(2022, "Kawasaki", "KLR 650 Adventure"), None);
+        assert_eq!(known_tour(2022, "Honda", "KLR 650"), None);
+    }
+
+    #[tokio::test]
+    async fn only_known_makers_get_an_official_page_lookup() {
+        assert_eq!(official_page("Acme", "Rocket", "").await, None);
+        assert_eq!(official_page("Yamaha", "", "").await, None, "no model, no request");
     }
 
     #[test]
