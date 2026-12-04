@@ -18,6 +18,7 @@ final class MarieController: NSObject, ObservableObject {
 
     @Published private(set) var inCall = false
     @Published private(set) var loadError: String?
+    private var checkedPageLocation = false
 
     let webView: WKWebView
 
@@ -123,6 +124,30 @@ extension MarieController: WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         loadError = nil
+        checkPageLocation()
+    }
+
+    /// Asks the page for the rider's position once per launch. This brings up
+    /// the web view's own "allow location" prompt early, and records whether
+    /// the pages (Ride, Community, Marie) can actually get a position, where
+    /// it can be checked from outside the app
+    /// (`defaults read com.cloudsurf.surface.mac pageLocation`).
+    private func checkPageLocation() {
+        guard !checkedPageLocation else { return }
+        checkedPageLocation = true
+        let probe = """
+        return await new Promise((resolve) => {
+          if (!navigator.geolocation) return resolve("no location service in this web view");
+          navigator.geolocation.getCurrentPosition(
+            () => resolve("working"),
+            (error) => resolve(["", "refused", "position unavailable", "timed out"][error.code] || "failed"),
+            { timeout: 20000, maximumAge: 60000 });
+        });
+        """
+        webView.callAsyncJavaScript(probe, arguments: [:], in: nil, in: .page) { result in
+            let outcome = (try? result.get()) as? String ?? "could not be checked"
+            UserDefaults.standard.set(outcome, forKey: "pageLocation")
+        }
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {

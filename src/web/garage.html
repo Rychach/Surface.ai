@@ -87,6 +87,10 @@
   .error { color: #ff8a80; font-size: 14px; min-height: 1em; margin-top: 8px; }
   .view { display: flex; flex-direction: column; gap: 14px; }
   #spin { cursor: grab; }
+  /* With photos in it, the stage is a bright studio, like a maker's 360° view. */
+  #spin.studio { background: radial-gradient(ellipse at 50% 42%, #ffffff 0%, #f1f2f5 55%, #d6dae0 100%); }
+  #spin.studio .tip { color: #4a4d55; }
+  #spin .ring { position: absolute; left: 50%; bottom: 6px; width: min(74%, 440px); transform: translateX(-50%); color: #23252b; opacity: .6; pointer-events: none; }
   #spin img { width: 100%; height: 100%; object-fit: contain; user-select: none; -webkit-user-drag: none; pointer-events: none; display: block; }
   #spin .fallback { flex-direction: column; gap: 12px; }
   #spin .fallback p { margin: 0; max-width: 34ch; }
@@ -118,14 +122,19 @@
   <div class="viewer-col">
     <div class="tabs" role="tablist" aria-label="How to see your motorcycle" style="margin-bottom:10px">
       <button type="button" role="tab" id="showModel" aria-controls="viewer" aria-selected="true">3D model</button>
-      <button type="button" role="tab" id="showPhotos" aria-controls="spin" aria-selected="false">My photos</button>
+      <button type="button" role="tab" id="showPhotos" aria-controls="spin" aria-selected="false">360° view</button>
     </div>
     <div class="viewer hidden" id="spin" tabindex="0" role="img" aria-label="Your own photos of your motorcycle. Drag, or use the arrow keys, to turn it.">
       <img id="spinImage" alt="">
+      <svg class="ring hidden" id="spinRing" viewBox="0 0 400 72" aria-hidden="true">
+        <path d="M150 58 C60 53 10 43 10 32 C10 16 95 6 200 6 C305 6 390 16 390 32 C390 43 340 53 250 58" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+        <path d="M139 49 L151 58 L139 67 M261 49 L249 58 L261 67" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+        <text x="200" y="65" text-anchor="middle" font-size="21" font-weight="700" fill="currentColor" font-family="system-ui, sans-serif">360°</text>
+      </svg>
       <div class="hover hidden" id="spinCount"></div>
       <div class="tip hidden" id="spinTip">Drag to turn</div>
       <div class="fallback" id="spinEmpty">
-        <p>Show your actual bike. Walk a full circle around it and take 12 to 24 photos from the same distance, then add them here in order.</p>
+        <p>A 360° view of your actual bike. Walk a full circle around it and take 12 to 24 photos from the same distance and height, then add them here in order.</p>
         <button class="primary" type="button" id="addPhotosFirst">Add photos</button>
       </div>
     </div>
@@ -143,6 +152,7 @@
       <div class="tip">Drag to turn · pinch or scroll to zoom · tap a part</div>
       <div class="fallback hidden" id="fallback">3D isn't available on this device. Use the part buttons to open each part's log.</div>
     </div>
+    <div class="tabs" id="modelPick" role="tablist" aria-label="Kind of motorcycle shown" style="margin-top:10px"></div>
     <div class="legend" id="legend">
       <span><span class="dot repair"></span>Repair needed</span>
       <span><span class="dot due"></span>Maintenance due</span>
@@ -353,7 +363,7 @@ let editingBike = null, editingGear = null;
 function normalise(value) {
   const base = { odometer: null, unit: "mi", records: [], updated_at_unix: 0 };
   if (!value || typeof value !== "object") return base;
-  return { ...base, ...value, records: Array.isArray(value.records) ? value.records : [] };
+  return { ...base, ...value, unit: value.unit === "km" ? "km" : "mi", records: Array.isArray(value.records) ? value.records : [] };
 }
 function normalisePaddock(value) {
   const base = { bikes: [], active_bike: null, gear: [], updated_at_unix: 0 };
@@ -365,30 +375,26 @@ function normalisePaddock(value) {
 // The model is a generic one of the right kind and colour, not a replica of
 // the maker's bike. The kind is the rider's choice, or a guess from the name.
 const BIKE_STYLES = [
-  { id: "naked", name: "Naked / standard" }, { id: "sport", name: "Sport" }, { id: "adventure", name: "Adventure / touring" },
-  { id: "cruiser", name: "Cruiser" }, { id: "dirt", name: "Dirt / dual-sport" }, { id: "scooter", name: "Scooter" },
+  { id: "sport", name: "Superbike" }, { id: "naked", name: "Naked bike" }, { id: "adventure", name: "Adventure bike" }, { id: "dirt", name: "Dirt bike" },
 ];
 const BIKE_COLOURS = [
   { hex: "#1f6feb", name: "Blue" }, { hex: "#c62828", name: "Red" }, { hex: "#23252b", name: "Black" }, { hex: "#e8eaed", name: "White" },
   { hex: "#7b8088", name: "Grey" }, { hex: "#f2c230", name: "Yellow" }, { hex: "#2e9e5b", name: "Green" }, { hex: "#f07a1c", name: "Orange" },
 ];
 const STYLE_HINTS = [
-  ["scooter", /\b(xmax|tmax|zuma|pcx|forza|burgman|metropolitan|ruckus|navi|liberty|gts|gtv|primavera|sprint|scooter|agility|like \d|super 8|buddy|urbano)\b/i],
   ["adventure", /(t[eé]n[eé]r[eé]|africa twin|v-?strom|versys|\btiger\b|multistrada|adventure|\bklr|\btracer|transalp|pan america|tuareg|desertx|himalayan|\bnc750x|\bcb500x|\bnx\d|\b[rf] ?\d{3,4} ?gs|\bgs\b|norden|\b\d{3,4} ?adv\b)/i],
   ["sport", /(\byzf|\br1m?\b|\br[3679]\b|\bcbr|gsx-?r|\bzx-?\d|ninja|panigale|rsv4|\brs ?\d{3}|s ?1000 ?rr|daytona|\brc ?\d{3}|supersport|hayabusa|\bf3\b|\bf4\b)/i],
   ["dirt", /(\byz\d|\bwr\d|tt-?r|\bpw\d|\bcrf|\bxr\d|\bkx\d|\bklx|rm-?z|dr-?z|\b\d{2,3} ?(sx|exc|xc|xcf|sxf)|\b(te|fe|tc|fc|tx|fx) ?\d{3}|tw200|xt250|enduro|motocross|trail ?\d|\bktm \d{2,3}\b)/i],
-  ["cruiser", /(\bbolt\b|v-?star|virago|\brebel|shadow|vulcan|boulevard|\bscout|\bchief|softail|sportster|fat ?boy|fat ?bob|glide|\bfury|diavel|rocket|bonneville bobber|speedmaster|breakout|heritage|low ?rider|street ?bob|nightster|iron \d|forty-?eight|meteor|super meteor|eliminator)/i],
 ];
-const CRUISER_MAKES = ["harley-davidson", "indian", "victory"], SCOOTER_MAKES = ["vespa", "kymco", "sym", "genuine", "piaggio", "royal alloy"];
 const MAKE_COLOURS = { yamaha: "#1f6feb", suzuki: "#1f6feb", honda: "#c62828", ducati: "#c62828", aprilia: "#c62828", kawasaki: "#2e9e5b", ktm: "#f07a1c",
   "harley-davidson": "#23252b", indian: "#c62828", triumph: "#23252b", bmw: "#e8eaed", husqvarna: "#e8eaed", "royal enfield": "#23252b", vespa: "#e8eaed" };
+// The rider's choice if they made one; otherwise a guess from the model name.
+// (Bikes saved with an earlier kind that no longer exists are guessed again.)
 function styleOf(bike) {
   if (!bike) return "naked";
   if (BIKE_STYLES.some((style) => style.id === bike.style)) return bike.style;
-  const name = `${bike.model} ${bike.trim}`, make = (bike.make || "").toLowerCase();
+  const name = `${bike.model} ${bike.trim}`;
   for (const [style, pattern] of STYLE_HINTS) if (pattern.test(name)) return style;
-  if (SCOOTER_MAKES.includes(make)) return "scooter";
-  if (CRUISER_MAKES.includes(make)) return "cruiser";
   return "naked";
 }
 const colourOf = (bike) => (bike && /^#[0-9a-f]{6}$/i.test(bike.color || "") ? bike.color : MAKE_COLOURS[(bike?.make || "").toLowerCase()] || "#1f6feb");
@@ -606,6 +612,7 @@ function render() {
   loadSpin(bike); showOfficialLink(bike);
   viewer?.setBike(styleOf(bike), colourOf(bike));
   viewer?.paint(statuses, selected);
+  for (const button of $("modelPick").children) { button.setAttribute("aria-selected", String(button.dataset.style === styleOf(bike))); button.disabled = !bike; }
 }
 
 function select(id) {
@@ -715,11 +722,12 @@ function showFrame(index) {
 function renderSpin() {
   const photos = spin.view === "photos", has = spin.urls.length > 0, bike = activeBike();
   $("showModel").setAttribute("aria-selected", String(!photos)); $("showPhotos").setAttribute("aria-selected", String(photos));
-  $("viewer").classList.toggle("hidden", photos); $("legend").classList.toggle("hidden", photos);
+  $("viewer").classList.toggle("hidden", photos); $("legend").classList.toggle("hidden", photos); $("modelPick").classList.toggle("hidden", photos);
   $("spin").classList.toggle("hidden", !photos); $("spinNote").classList.toggle("hidden", !photos);
   $("spinActions").classList.toggle("hidden", !photos || !has);
   $("spinEmpty").classList.toggle("hidden", has); $("spinImage").classList.toggle("hidden", !has);
   $("spinCount").classList.toggle("hidden", !has); $("spinTip").classList.toggle("hidden", spin.urls.length < 2);
+  $("spin").classList.toggle("studio", has); $("spinRing").classList.toggle("hidden", spin.urls.length < 2);
   $("addPhotosFirst").disabled = !bike;
   if (!bike) $("spinEmpty").firstElementChild.textContent = "Add a motorcycle to your paddock first, then you can add your own photos of it.";
 }
@@ -780,6 +788,13 @@ $("clearPhotos").onclick = async () => {
   });
 }
 
+// ---- Which of the four models is shown ---------------------------------------
+for (const style of BIKE_STYLES) {
+  const button = el("button", "", style.name); button.type = "button"; button.setAttribute("role", "tab"); button.dataset.style = style.id;
+  button.onclick = () => { const bike = activeBike(); if (!bike || styleOf(bike) === style.id) return; bike.style = style.id; changed(); };
+  $("modelPick").append(button);
+}
+
 // ---- Tabs ------------------------------------------------------------------
 function showTab(name) { tab = name; closeBikeForm(); closeGearForm(); render(); }
 $("tabMaint").onclick = () => showTab("maint");
@@ -810,6 +825,12 @@ function renderPaddock() {
     // An open maintenance form belongs to the bike it was opened for: close
     // it whenever the active bike changes, so an entry can't land on another.
     if (!isActive) add("Make active", () => { paddock.active_bike = bike.id; selected = null; closeForm(); changed(); });
+    add("360° view", () => {
+      paddock.active_bike = bike.id; selected = null; closeForm();
+      spin.view = "photos"; store.set("marie.garage.view", "photos");
+      changed();
+      $("showPhotos").scrollIntoView({ behavior: "smooth", block: "start" });
+    });
     add("Open log", () => { paddock.active_bike = bike.id; selected = null; closeForm(); tab = "maint"; changed(); });
     add("Edit", () => openBikeForm(bike));
     add("Remove", () => {
@@ -1009,8 +1030,9 @@ $("gearForm").onsubmit = (event) => {
 };
 
 // ---- 3D viewer -------------------------------------------------------------
-// An original, generic naked-bike model built from simple shapes. It isn't a
-// replica of any maker's motorcycle; its job is to show where each part is.
+// Original, generic models of four kinds of bike, built from shapes in code.
+// They aren't replicas of any maker's motorcycle; their job is to show where
+// each part is, in enough detail to recognise it.
 let viewer = null;
 async function startViewer() {
   const THREE = await import("/marie/three.js");
@@ -1028,172 +1050,569 @@ async function startViewer() {
   const ringMark = new THREE.Mesh(new THREE.RingGeometry(1.86, 1.9, 96), new THREE.MeshBasicMaterial({ color: 0x2a2a34 }));
   ringMark.rotation.x = -Math.PI / 2; ringMark.position.y = 0.001; scene.add(ringMark);
 
-  // Materials are created per part so each part can be tinted by its status.
-  const palette = { tire: [0x16161a, 0.95, 0], metal: [0x9aa0aa, 0.35, 0.85], dark: [0x2b2d34, 0.6, 0.5], paint: [0x1f6feb, 0.35, 0.3],
+  // Materials are shared within a part, so a whole part can be tinted by its status.
+  const palette = { tire: [0x141417, 0.95, 0], metal: [0xa3a9b3, 0.32, 0.9], dark: [0x2b2d34, 0.6, 0.5], paint: [0x1f6feb, 0.35, 0.3],
     seat: [0x101014, 0.9, 0], gold: [0xc9a227, 0.35, 0.8], glass: [0xf5f0d8, 0.2, 0.1], red: [0xb3261e, 0.4, 0.1], chain: [0x6b6f78, 0.45, 0.9],
-    screen: [0x1c2733, 0.1, 0.4] };
+    screen: [0x1c2733, 0.1, 0.4], plate: [0xeceef1, 0.6, 0], amber: [0xf0a020, 0.35, 0.1], black: [0x17181c, 0.5, 0.3] };
   const parts = {};   // id -> { group, materials, anchor }
-  const part = (id) => parts[id] || (parts[id] = { group: Object.assign(new THREE.Group(), { name: id }), materials: [], anchor: new THREE.Vector3() });
-  // While a style's extra pieces are being built, `building` is true, so they
-  // can be removed again when the bike changes.
-  let building = false;
+  const part = (id) => parts[id] || (parts[id] = { group: Object.assign(new THREE.Group(), { name: id }), materials: [], anchor: new THREE.Vector3(), baseAnchor: new THREE.Vector3() });
+  for (const each of PARTS) part(each.id);
+  let cache = {};
   const paints = [];   // every painted material, recoloured to the bike's colour
   const material = (id, look) => {
+    const key = `${id}|${look}`;
+    if (cache[key]) return cache[key];
     const [color, roughness, metalness] = palette[look];
-    const made = new THREE.MeshStandardMaterial({ color, roughness, metalness, emissive: 0x000000 });
-    made.userData.extra = building;
+    const made = new THREE.MeshStandardMaterial({ color, roughness, metalness, emissive: 0x000000, side: THREE.DoubleSide });
     if (look === "paint") paints.push(made);
-    part(id).materials.push(made); return made;
+    part(id).materials.push(made); return (cache[key] = made);
   };
-  const add = (id, mesh) => { mesh.userData.part = id; mesh.userData.extra = building; part(id).group.add(mesh); return mesh; };
-  const V = (x, y, z) => new THREE.Vector3(x, y, z);
+  const add = (id, mesh) => { mesh.userData.part = id; part(id).group.add(mesh); return mesh; };
+  const V = (x, y, z = 0) => new THREE.Vector3(x, y, z);
+  const X = V(1, 0, 0), Y = V(0, 1, 0), Z = V(0, 0, 1);
   const boxMesh = (id, look, size, position, rotationZ = 0) => {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), material(id, look));
     mesh.position.copy(position); mesh.rotation.z = rotationZ; return add(id, mesh);
   };
   // A tube from a to b.
-  const tube = (id, look, a, b, radius, radiusB = radius) => {
+  const tube = (id, look, a, b, radius, radiusB = radius, sides = 18) => {
     const direction = b.clone().sub(a);
-    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radiusB, radius, direction.length(), 20), material(id, look));
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radiusB, radius, direction.length(), sides), material(id, look));
     mesh.position.copy(a).addScaledVector(direction, 0.5);
-    mesh.quaternion.setFromUnitVectors(V(0, 1, 0), direction.normalize());
+    mesh.quaternion.setFromUnitVectors(Y, direction.normalize());
     return add(id, mesh);
   };
-  // A disc or wheel whose axle runs across the bike (z axis).
-  const disc = (id, look, radius, width, position) => {
-    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, width, 40), material(id, look));
+  // A bar with a rectangular section from a to b (frame spars, swingarm beams).
+  const beam = (id, look, a, b, height, width) => {
+    const direction = b.clone().sub(a);
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(direction.length(), height, width), material(id, look));
+    mesh.position.copy(a).addScaledVector(direction, 0.5);
+    mesh.quaternion.setFromUnitVectors(X, direction.normalize());
+    return add(id, mesh);
+  };
+  // A disc whose axle runs across the bike (z axis).
+  const disc = (id, look, radius, width, position, sides = 40) => {
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, width, sides), material(id, look));
     mesh.rotation.x = Math.PI / 2; mesh.position.copy(position); return add(id, mesh);
   };
-  const blob = (id, look, scale, position) => {
+  const blob = (id, look, scale, position, rotationZ = 0) => {
     const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 20), material(id, look));
-    mesh.scale.set(...scale); mesh.position.copy(position); return add(id, mesh);
+    mesh.scale.set(...scale); mesh.position.copy(position); mesh.rotation.z = rotationZ; return add(id, mesh);
   };
-
-  // The bike faces +x; y is up; z is across. Axles at x = ±0.72, y = 0.31.
-  const FRONT = V(0.72, 0.31, 0), REAR = V(-0.72, 0.31, 0), HEAD = V(0.46, 0.93, 0), PIVOT = V(-0.2, 0.44, 0);
-  const wheel = (id, centre, tubeRadius) => {
-    const tire = new THREE.Mesh(new THREE.TorusGeometry(0.31 - tubeRadius, tubeRadius, 20, 56), material(id, "tire"));
-    tire.position.copy(centre); add(id, tire);
-    disc(id, "dark", 0.31 - tubeRadius * 1.75, 0.07, centre);
-    disc(id, "metal", 0.045, tubeRadius * 2 + 0.04, centre);
-    for (let spoke = 0; spoke < 5; spoke++) {
-      const angle = (spoke / 5) * Math.PI * 2;
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.03, 0.035), material(id, "dark"));
-      mesh.position.set(centre.x + Math.cos(angle) * 0.11, centre.y + Math.sin(angle) * 0.11, 0); mesh.rotation.z = angle; add(id, mesh);
+  // A smooth bent pipe through points (exhaust headers, handlebars, hoses, frame tubes).
+  const pipe = (id, look, points, radius) => {
+    const curve = new THREE.CatmullRomCurve3(points, false, "catmullrom", 0.4);
+    return add(id, new THREE.Mesh(new THREE.TubeGeometry(curve, points.length * 10, radius, 10, false), material(id, look)));
+  };
+  // A side-view outline given thickness across the bike (tank, seat, fairing panels, cases).
+  const slab = (id, look, outline, width, options = {}) => {
+    const shape = new THREE.Shape();
+    shape.moveTo(...outline[0]);
+    if (options.round) shape.splineThru([...outline.slice(1), outline[0]].map(([x, y]) => new THREE.Vector2(x, y)));
+    else { for (const point of outline.slice(1)) shape.lineTo(...point); shape.closePath(); }
+    const bevel = Math.min(options.bevel ?? 0.008, width * 0.45), depth = Math.max(0.001, width - bevel * 2);
+    const geometry = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: options.edge ?? bevel, bevelSegments: options.round ? 5 : 2, curveSegments: 18, steps: 1 });
+    geometry.translate(0, 0, -depth / 2);
+    const mesh = new THREE.Mesh(geometry, material(id, look));
+    mesh.position.z = options.z || 0;
+    return add(id, mesh);
+  };
+  // A flat ring (brake rotor, sprocket carrier).
+  const annulus = (id, look, outer, inner, thickness, position) => {
+    const shape = new THREE.Shape(); shape.absarc(0, 0, outer, 0, Math.PI * 2, false);
+    const hole = new THREE.Path(); hole.absarc(0, 0, inner, 0, Math.PI * 2, true); shape.holes.push(hole);
+    const geometry = new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: false, curveSegments: 40 });
+    geometry.translate(0, 0, -thickness / 2);
+    const mesh = new THREE.Mesh(geometry, material(id, look)); mesh.position.copy(position); return add(id, mesh);
+  };
+  // A toothed sprocket.
+  const sprocket = (id, radius, teeth, position) => {
+    const shape = new THREE.Shape();
+    for (let i = 0; i < teeth * 2; i++) {
+      const angle = (i / (teeth * 2)) * Math.PI * 2, r = radius + (i % 2 ? -0.006 : 0.004);
+      shape[i ? "lineTo" : "moveTo"](Math.cos(angle) * r, Math.sin(angle) * r);
     }
-    part(id).anchor.copy(centre);
+    shape.closePath();
+    const hole = new THREE.Path(); hole.absarc(0, 0, radius * 0.42, 0, Math.PI * 2, true); shape.holes.push(hole);
+    const geometry = new THREE.ExtrudeGeometry(shape, { depth: 0.008, bevelEnabled: false }); geometry.translate(0, 0, -0.004);
+    const mesh = new THREE.Mesh(geometry, material(id, "chain")); mesh.position.copy(position); return add(id, mesh);
   };
-  wheel("front_tire", FRONT, 0.068);
-  wheel("rear_tire", REAR, 0.092);
-
-  // Brakes: twin discs in front, one behind.
-  for (const side of [-1, 1]) {
-    disc("front_brake", "metal", 0.155, 0.008, V(FRONT.x, FRONT.y, side * 0.088));
-    boxMesh("front_brake", "gold", [0.075, 0.1, 0.045], V(FRONT.x - 0.125, FRONT.y + 0.075, side * 0.1), 0.5);
+  // Many copies of one small shape (spokes, tread blocks, chain links, bolts).
+  const instanced = (id, look, geometry, matrices) => {
+    const mesh = new THREE.InstancedMesh(geometry, material(id, look), matrices.length);
+    matrices.forEach((matrix, index) => mesh.setMatrixAt(index, matrix));
+    mesh.instanceMatrix.needsUpdate = true; return add(id, mesh);
+  };
+  const ONE = V(1, 1, 1);
+  const turned = (position, angle, scale = ONE) => new THREE.Matrix4().compose(position, new THREE.Quaternion().setFromAxisAngle(Z, angle), scale);
+  const spanning = (a, b) => {
+    const direction = b.clone().sub(a), length = direction.length();
+    return new THREE.Matrix4().compose(a.clone().addScaledVector(direction, 0.5), new THREE.Quaternion().setFromUnitVectors(Y, direction.normalize()), V(1, length, 1));
+  };
+  const polar = (centre, radius, angle, z = 0) => V(centre.x + Math.cos(angle) * radius, centre.y + Math.sin(angle) * radius, z);
+  // A coil spring from a to b.
+  class Coil extends THREE.Curve {
+    constructor(radius, turns, length) { super(); Object.assign(this, { radius, turns, length }); }
+    getPoint(t, target = new THREE.Vector3()) { const angle = t * this.turns * Math.PI * 2; return target.set(Math.cos(angle) * this.radius, t * this.length, Math.sin(angle) * this.radius); }
   }
-  part("front_brake").anchor.set(FRONT.x - 0.06, FRONT.y + 0.04, 0.1);
-  disc("rear_brake", "metal", 0.115, 0.008, V(REAR.x, REAR.y, 0.115));
-  boxMesh("rear_brake", "gold", [0.07, 0.06, 0.04], V(REAR.x + 0.02, REAR.y - 0.115, 0.125));
-  part("rear_brake").anchor.set(REAR.x, REAR.y - 0.05, 0.125);
+  const spring = (id, look, a, b, radius, turns) => {
+    const direction = b.clone().sub(a), length = direction.length();
+    const mesh = new THREE.Mesh(new THREE.TubeGeometry(new Coil(radius, turns, length), turns * 18, 0.0075, 7, false), material(id, look));
+    mesh.position.copy(a); mesh.quaternion.setFromUnitVectors(Y, direction.normalize()); return add(id, mesh);
+  };
 
-  // Front suspension: two fork legs and the clamps that hold them.
-  for (const side of [-1, 1]) {
-    const top = V(HEAD.x - 0.03, HEAD.y + 0.06, side * 0.105), bottom = V(FRONT.x, FRONT.y, side * 0.105);
-    const middle = bottom.clone().lerp(top, 0.45);
-    tube("fork", "gold", middle, top, 0.027);
-    tube("fork", "metal", bottom, middle, 0.021);
+  // ---- The four kinds of bike ------------------------------------------------
+  // Each is built from scratch from these measurements. The bike faces +x, y is
+  // up, z is across (+z is the rider's right). Part ids are the same on all
+  // four, so the log and the tappable parts work the same whichever is shown.
+  const SPECS = {
+    sport:     { wheels: "cast", rim: "black", knobs: 0,     wb: 1.42, rf: 0.300, rr: 0.318, wf: 0.118, wr: 0.19,  head: [0.47, 0.87], seat: 0.82, lift: 0,    discF: 0.158, discs: 2, caliper: "gold",  fork: "gold",  spring: "gold",  engine: "four",   rear: 0.1,   frame: "metal", tail: [-0.86, 0.99] },
+    naked:     { wheels: "cast", rim: "black", knobs: 0,     wb: 1.42, rf: 0.300, rr: 0.318, wf: 0.118, wr: 0.19,  head: [0.44, 0.93], seat: 0.81, lift: 0,    discF: 0.158, discs: 2, caliper: "dark",  fork: "gold",  spring: "red",   engine: "four",   rear: 0.1,   frame: "dark",  tail: [-0.78, 0.92] },
+    adventure: { wheels: "wire", rim: "metal", knobs: 0.005, wb: 1.56, rf: 0.345, rr: 0.330, wf: 0.092, wr: 0.15,  head: [0.47, 1.07], seat: 0.89, lift: 0.08, discF: 0.150, discs: 2, caliper: "dark",  fork: "gold",  spring: "plate", engine: "twin",   rear: 0.108, frame: "dark",  tail: [-0.98, 0.97] },
+    dirt:      { wheels: "wire", rim: "black", knobs: 0.012, wb: 1.48, rf: 0.352, rr: 0.335, wf: 0.08,  wr: 0.112, head: [0.42, 1.13], seat: 0.96, lift: 0.13, discF: 0.130, discs: 1, caliper: "dark",  fork: "metal", spring: "plate", engine: "single", rear: 0.125, frame: "metal", tail: [-0.92, 1.02] },
+  };
+
+  function wheel(id, centre, radius, width, spec) {
+    const profile = Math.min(width / 2, 0.075);
+    const tire = new THREE.Mesh(new THREE.TorusGeometry(radius - profile, profile, 18, 72), material(id, "tire"));
+    tire.position.copy(centre); tire.scale.z = (width / 2) / profile; add(id, tire);
+    const rim = radius - 2 * profile + 0.014;
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(rim, rim, width * 0.74, 56, 1, true), material(id, spec.rim));
+    barrel.rotation.x = Math.PI / 2; barrel.position.copy(centre); add(id, barrel);
+    for (const side of [-1, 1]) {
+      const lip = new THREE.Mesh(new THREE.TorusGeometry(rim + 0.004, 0.007, 8, 64), material(id, spec.rim));
+      lip.position.set(centre.x, centre.y, side * width * 0.37); add(id, lip);
+    }
+    if (spec.wheels === "cast") {
+      // Five pairs of cast spokes.
+      disc(id, spec.rim, 0.05, width * 0.6, centre);
+      const length = rim - 0.035, matrices = [];
+      for (let spoke = 0; spoke < 5; spoke++) for (const lean of [-0.17, 0.17]) {
+        const angle = (spoke / 5) * Math.PI * 2 + lean;
+        matrices.push(turned(polar(centre, 0.035 + length / 2, angle), angle));
+      }
+      instanced(id, spec.rim, new THREE.BoxGeometry(length, 0.02, 0.03), matrices);
+    } else {
+      // Laced wire spokes from a hub flange on each side.
+      disc(id, "metal", 0.03, width * 0.8 + 0.05, centre);
+      const matrices = [];
+      for (const side of [-1, 1]) {
+        disc(id, "metal", 0.055, 0.008, V(centre.x, centre.y, side * 0.04));
+        for (let spoke = 0; spoke < 18; spoke++) {
+          const angle = (spoke / 18) * Math.PI * 2 + (side > 0 ? 0.17 : 0);
+          matrices.push(spanning(polar(centre, 0.05, angle, side * 0.04), polar(centre, rim - 0.004, angle + (spoke % 2 ? 0.7 : -0.7), side * 0.012)));
+        }
+      }
+      instanced(id, "metal", new THREE.CylinderGeometry(0.0024, 0.0024, 1, 5), matrices);
+    }
+    disc(id, "metal", 0.013, width + 0.17, centre, 16);   // axle
+    if (spec.knobs) {
+      // Tread blocks, in three staggered rows.
+      const count = Math.round((2 * Math.PI * radius) / 0.05), matrices = [];
+      for (let row = 0; row < count; row++) for (const [stagger, across] of [[0, -0.33], [0.5, 0], [0, 0.33]]) {
+        const angle = ((row + stagger) / count) * Math.PI * 2, z = across * width;
+        const surface = (radius - profile) + profile * Math.sqrt(Math.max(0, 1 - (z / (width / 2)) ** 2));
+        matrices.push(turned(polar(centre, surface, angle, z), angle));
+      }
+      instanced(id, "tire", new THREE.BoxGeometry(spec.knobs * 2, 0.027, width * 0.24), matrices);
+    }
+    part(id).anchor.set(centre.x, centre.y + radius * 0.75, width / 2);
   }
-  boxMesh("fork", "dark", [0.07, 0.03, 0.27], V(HEAD.x - 0.025, HEAD.y + 0.045, 0), 0.4);
-  boxMesh("fork", "dark", [0.07, 0.03, 0.27], V(HEAD.x + 0.045, HEAD.y - 0.11, 0), 0.4);
-  part("fork").anchor.set(0.6, 0.62, 0.105);
 
-  // Front mudguard belongs to the bodywork.
-  const guard = new THREE.Mesh(new THREE.TorusGeometry(0.335, 0.03, 8, 24, Math.PI * 0.55), material("body", "paint"));
-  guard.position.copy(FRONT); guard.rotation.z = Math.PI * 0.28; guard.scale.z = 2.6; guard.name = "mudguard"; add("body", guard);
-
-  // Controls: handlebar, grips, levers, mirrors.
-  const BAR = V(HEAD.x - 0.07, HEAD.y + 0.14, 0);
-  tube("controls", "dark", V(BAR.x, BAR.y, -0.36), V(BAR.x, BAR.y, 0.36), 0.014);
-  for (const side of [-1, 1]) {
-    tube("controls", "seat", V(BAR.x, BAR.y, side * 0.27), V(BAR.x, BAR.y, side * 0.38), 0.02);
-    tube("controls", "metal", V(BAR.x + 0.045, BAR.y - 0.005, side * 0.24), V(BAR.x + 0.06, BAR.y - 0.005, side * 0.37), 0.007);
-    tube("controls", "dark", V(BAR.x, BAR.y, side * 0.22), V(BAR.x - 0.04, BAR.y + 0.16, side * 0.3), 0.006);
-    blob("controls", "dark", [0.012, 0.035, 0.055], V(BAR.x - 0.04, BAR.y + 0.17, side * 0.31));
+  function brake(id, centre, z, radius, angle, look) {
+    const at = V(centre.x, centre.y, z);
+    annulus(id, "metal", radius, radius * 0.74, 0.006, at);
+    annulus(id, "dark", radius * 0.5, radius * 0.3, 0.009, at);
+    const arms = [], holes = [];
+    for (let arm = 0; arm < 5; arm++) { const a = (arm / 5) * Math.PI * 2 + 0.3; arms.push(turned(polar(centre, radius * 0.62, a, z), a)); }
+    instanced(id, "dark", new THREE.BoxGeometry(radius * 0.3, 0.016, 0.008), arms);
+    for (let hole = 0; hole < 22; hole++) { const a = (hole / 22) * Math.PI * 2; holes.push(turned(polar(centre, radius * (hole % 2 ? 0.9 : 0.82), a, z), 0)); }
+    const drilled = new THREE.CylinderGeometry(0.0055, 0.0055, 0.0075, 8); drilled.rotateX(Math.PI / 2);
+    instanced(id, "black", drilled, holes);
+    const outward = z < 0 ? -1 : 1;
+    boxMesh(id, look, [0.105, 0.052, 0.05], polar(centre, radius * 0.9, angle, z + outward * 0.006), angle + Math.PI / 2);
+    boxMesh(id, "dark", [0.04, 0.09, 0.02], polar(centre, radius * 1.12, angle + 0.25, z + outward * 0.02), angle + Math.PI / 2);
   }
-  boxMesh("controls", "dark", [0.05, 0.05, 0.09], V(BAR.x, BAR.y - 0.03, 0));
-  part("controls").anchor.set(BAR.x, BAR.y, 0.3);
 
-  // Lights: headlight, tail light, four indicators.
-  blob("lights", "glass", [0.06, 0.075, 0.095], V(HEAD.x + 0.13, HEAD.y - 0.06, 0));
-  boxMesh("lights", "dark", [0.09, 0.15, 0.2], V(HEAD.x + 0.08, HEAD.y - 0.06, 0));
-  boxMesh("lights", "red", [0.035, 0.035, 0.12], V(-0.985, 0.87, 0)).name = "rear";
-  for (const side of [-1, 1]) {
-    blob("lights", "gold", [0.022, 0.016, 0.03], V(HEAD.x + 0.07, HEAD.y - 0.14, side * 0.17));
-    blob("lights", "gold", [0.022, 0.016, 0.03], V(-0.9, 0.8, side * 0.13)).name = "rear";
+  // The chain: links all the way round both sprockets.
+  function chain(id, front, frontRadius, rear, rearRadius, z) {
+    sprocket(id, frontRadius, 15, V(front.x, front.y, z));
+    sprocket(id, rearRadius, 42, V(rear.x, rear.y, z));
+    annulus(id, "dark", rearRadius * 0.5, rearRadius * 0.2, 0.012, V(rear.x, rear.y, z));
+    const between = V(rear.x - front.x, rear.y - front.y), distance = between.length(), along = Math.atan2(between.y, between.x);
+    const spread = Math.PI / 2 + Math.asin((rearRadius - frontRadius) / distance), top = along - spread, bottom = along + spread;
+    const path = [];   // [point, direction of travel]
+    const line = (a, b) => { const steps = Math.ceil(a.distanceTo(b) / 0.016), direction = Math.atan2(b.y - a.y, b.x - a.x); for (let i = 0; i < steps; i++) path.push([a.clone().lerp(b, i / steps), direction]); };
+    const arc = (centre, radius, from, to) => { const steps = Math.ceil((radius * (to - from)) / 0.016); for (let i = 0; i < steps; i++) { const a = from + ((to - from) * i) / steps; path.push([polar(centre, radius, a), a + Math.PI / 2]); } };
+    line(polar(front, frontRadius, top), polar(rear, rearRadius, top));
+    arc(rear, rearRadius, top, bottom);
+    line(polar(rear, rearRadius, bottom), polar(front, frontRadius, bottom));
+    arc(front, frontRadius, bottom, top + Math.PI * 2);
+    instanced(id, "chain", new THREE.BoxGeometry(0.0165, 0.013, 0.013), path.map(([point, direction], index) => turned(V(point.x, point.y, z), direction, index % 2 ? V(1, 1, 1.5) : V(1, 0.8, 0.8))));
+    part(id).anchor.set((front.x + rear.x) / 2, (front.y + rear.y) / 2 + 0.06, z);
   }
-  part("lights").anchor.set(HEAD.x + 0.14, HEAD.y - 0.06, 0);
 
-  // Fuel and air: the tank (the airbox sits beneath it on most bikes).
-  blob("tank", "paint", [0.3, 0.135, 0.165], V(0.13, 0.9, 0));
-  blob("tank", "paint", [0.17, 0.11, 0.185], V(0.24, 0.84, 0));
-  disc("tank", "metal", 0.035, 0.012, V(0.16, 1.034, 0)).rotation.x = 0;
-  part("tank").anchor.set(0.13, 1.0, 0);
-
-  // Frame and bodywork: main frame, subframe, seat, tail.
-  for (const side of [-1, 1]) {
-    tube("body", "dark", V(HEAD.x - 0.02, HEAD.y - 0.03, side * 0.05), V(PIVOT.x + 0.02, PIVOT.y + 0.06, side * 0.15), 0.028).name = "frame";
-    tube("body", "dark", V(PIVOT.x + 0.02, PIVOT.y + 0.3, side * 0.13), V(-0.88, 0.83, side * 0.07), 0.016).name = "frame";
-    tube("body", "dark", V(PIVOT.x, PIVOT.y + 0.05, side * 0.14), V(-0.62, 0.78, side * 0.09), 0.014).name = "frame";
-    tube("body", "dark", V(PIVOT.x + 0.02, PIVOT.y - 0.12, side * 0.15), V(PIVOT.x + 0.02, PIVOT.y + 0.32, side * 0.14), 0.024).name = "frame";
+  function silencer(a, b, radius) {
+    const direction = b.clone().sub(a).normalize(), at = (t) => a.clone().lerp(b, t);
+    tube("exhaust", "metal", a.clone().addScaledVector(direction, -0.07), a, radius * 0.5, radius);
+    tube("exhaust", "metal", a, b, radius);
+    tube("exhaust", "black", at(0.12), at(0.5), radius + 0.004);                       // heat shield
+    for (const t of [0.08, 0.92]) tube("exhaust", "dark", at(t - 0.02), at(t + 0.02), radius + 0.003);   // bands
+    tube("exhaust", "black", b, b.clone().addScaledVector(direction, 0.035), radius, radius * 0.72);
+    tube("exhaust", "black", b.clone().addScaledVector(direction, 0.03), b.clone().addScaledVector(direction, 0.045), radius * 0.5);
   }
-  boxMesh("body", "seat", [0.42, 0.06, 0.25], V(-0.33, 0.83, 0), 0.03).name = "seat";
-  boxMesh("body", "seat", [0.24, 0.05, 0.19], V(-0.68, 0.875, 0), 0.12).name = "seat";
-  boxMesh("body", "paint", [0.3, 0.07, 0.17], V(-0.8, 0.845, 0), 0.14).name = "tail";
-  tube("body", "dark", V(-0.02, 0.2, -0.17), V(0.07, 0.03, -0.3), 0.012);   // side stand
-  part("body").anchor.set(-0.33, 0.87, 0);
 
-  // Battery and electrics, under the seat.
-  boxMesh("electrics", "dark", [0.2, 0.1, 0.13], V(-0.36, 0.72, 0));
-  for (const side of [-1, 1]) disc("electrics", "gold", 0.012, 0.02, V(-0.36 + side * 0.06, 0.778, 0)).rotation.x = 0;
-  part("electrics").anchor.set(-0.36, 0.72, 0.07);
+  function build(style) {
+    const spec = SPECS[style], L = spec.lift, S = spec.seat;
+    const sport = style === "sport", naked = style === "naked", adventure = style === "adventure", dirt = style === "dirt", street = sport || naked;
+    const FRONT = V(spec.wb / 2, spec.rf), REAR = V(-spec.wb / 2, spec.rr), HEAD = V(...spec.head), PIVOT = V(-0.2, 0.44 + L), TAIL = V(...spec.tail);
+    const sides = [-1, 1];
 
-  // Engine: crankcase, cylinder block and head, clutch cover.
-  boxMesh("engine", "dark", [0.4, 0.2, 0.32], V(0.07, 0.38, 0));
-  boxMesh("engine", "metal", [0.22, 0.24, 0.3], V(0.15, 0.57, 0), -0.32);
-  boxMesh("engine", "dark", [0.25, 0.07, 0.31], V(0.2, 0.7, 0), -0.32);
-  disc("engine", "metal", 0.105, 0.04, V(-0.02, 0.4, 0.17));
-  disc("engine", "metal", 0.075, 0.04, V(0.17, 0.36, -0.17));
-  part("engine").anchor.set(0.07, 0.45, 0.17);
+    // ---- Wheels and brakes --------------------------------------------------
+    wheel("front_tire", FRONT, spec.rf, spec.wf, spec);
+    wheel("rear_tire", REAR, spec.rr, spec.wr, spec);
+    const frontDiscZ = spec.wf / 2 + 0.024;
+    for (const side of spec.discs === 2 ? sides : [-1]) brake("front_brake", FRONT, side * frontDiscZ, spec.discF, 2.75, spec.caliper);
+    part("front_brake").anchor.set(FRONT.x - 0.08, FRONT.y + 0.05, spec.discs === 2 ? frontDiscZ : -frontDiscZ);
+    const rearDiscZ = spec.wr / 2 + 0.03;
+    brake("rear_brake", REAR, rearDiscZ, 0.11, dirt ? 2.9 : 1.75, "dark");
+    part("rear_brake").anchor.set(REAR.x, REAR.y + 0.06, rearDiscZ);
 
-  // Cooling: the radiator ahead of the engine, and a hose.
-  boxMesh("radiator", "metal", [0.035, 0.27, 0.36], V(0.385, 0.6, 0), -0.22);
-  tube("radiator", "seat", V(0.37, 0.72, 0.15), V(0.24, 0.7, 0.16), 0.016);
-  part("radiator").anchor.set(0.4, 0.6, 0.18);
+    // ---- Front suspension ---------------------------------------------------
+    const TOP = V(HEAD.x + 0.02, HEAD.y + 0.06), forkZ = spec.wf / 2 + 0.052;
+    const F = (t, side = 0) => { const point = FRONT.clone().lerp(TOP, t); point.z = side * forkZ; return point; };
+    const forkAngle = Math.atan2(TOP.y - FRONT.y, TOP.x - FRONT.x), clampAngle = forkAngle - Math.PI / 2;
+    const back = (distance) => V(-Math.cos(clampAngle) * distance, -Math.sin(clampAngle) * distance);
+    for (const side of sides) {
+      tube("fork", spec.fork, F(0.5, side), F(1.02, side), 0.029);                     // outer tube
+      tube("fork", "dark", F(0.48, side), F(0.515, side), 0.033);                      // seal
+      tube("fork", "metal", F(0.1, side), F(0.5, side), 0.0215);                       // slider
+      tube("fork", "dark", F(-0.04, side), F(0.13, side), 0.031, 0.026);               // axle lug
+      tube("fork", "dark", F(1.02, side), F(1.035, side), 0.02);                       // cap
+      if (dirt) boxMesh("body", "paint", [FRONT.distanceTo(TOP) * 0.42, 0.012, 0.072], F(0.27, side).add(back(-0.036)), forkAngle);   // fork guard
+    }
+    for (const t of [0.985, 0.79]) boxMesh("fork", "dark", [0.1, 0.03, forkZ * 2 + 0.075], F(t).add(back(0.015)), clampAngle);
+    tube("fork", "dark", F(0.76).add(back(0.045)), F(1.0).add(back(0.045)), 0.03);    // steering head
+    const HT = F(0.88).add(back(0.05));
+    part("fork").anchor.copy(F(0.55, 1));
 
-  // Exhaust: header pipes, collector, silencer on the right.
-  for (const offset of [-0.105, -0.035, 0.035, 0.105]) {
-    tube("exhaust", "metal", V(0.27, 0.56, offset), V(0.31, 0.3, offset * 0.8), 0.018);
-    tube("exhaust", "metal", V(0.31, 0.3, offset * 0.8), V(0.08, 0.22, 0.03 + offset * 0.3), 0.018);
+    // ---- Engine --------------------------------------------------------------
+    const E = V(0.06, 0.37 + L), four = spec.engine === "four", single = spec.engine === "single";
+    const W = four ? 0.3 : single ? 0.19 : 0.26, lean = four ? 0.42 : single ? 0.1 : 0.22, tall = single ? 0.2 : 0.15;
+    slab("engine", "dark", [[-0.23, 0], [-0.2, -0.1], [0.18, -0.1], [0.25, -0.02], [0.22, 0.09], [-0.12, 0.13], [-0.2, 0.1]].map(([x, y]) => [E.x + x, E.y + y]), W, { bevel: 0.016 });
+    boxMesh("engine", "dark", [0.24, 0.06, W * 0.55], V(E.x + 0.02, E.y - 0.125));                         // sump
+    for (let fin = 0; fin < 5; fin++) boxMesh("engine", "black", [0.2, 0.004, W * 0.56], V(E.x + 0.02, E.y - 0.147 + fin * 0.011));
+    const up = V(Math.sin(lean), Math.cos(lean)), base = V(E.x + 0.08, E.y + 0.08);
+    const C = (along, forward = 0, z = 0) => { const point = base.clone().addScaledVector(up, along).add(V(up.y * forward, -up.x * forward)); point.z = z; return point; };
+    boxMesh("engine", "metal", [0.2, tall, W - 0.03], C(tall / 2), -lean);                                   // cylinders
+    if (single) for (let fin = 0; fin < 6; fin++) boxMesh("engine", "metal", [0.225, 0.007, W + 0.01], C(0.03 + fin * 0.03), -lean);
+    else for (let fin = 0; fin < 3; fin++) boxMesh("engine", "dark", [0.205, 0.006, W - 0.02], C(0.03 + fin * 0.045), -lean);
+    boxMesh("engine", "dark", [0.22, 0.06, W - 0.01], C(tall + 0.03), -lean);                                // head
+    boxMesh("engine", four ? "metal" : "dark", [0.19, 0.03, W - 0.05], C(tall + 0.075), -lean);              // cam cover
+    const cylinders = four ? [-0.105, -0.035, 0.035, 0.105] : single ? [0] : [-0.06, 0.06];
+    for (const z of cylinders) tube("engine", "black", C(tall + 0.085, 0, z), C(tall + 0.115, 0, z), 0.016);  // coil caps
+    const clutch = V(E.x - 0.04, E.y + 0.02, W / 2 + 0.014);
+    disc("engine", "metal", 0.1, 0.03, clutch); disc("engine", "dark", 0.066, 0.038, clutch);
+    const bolts = []; for (let bolt = 0; bolt < 8; bolt++) bolts.push(turned(polar(clutch, 0.086, (bolt / 8) * Math.PI * 2, clutch.z + 0.016), 0));
+    const boltShape = new THREE.CylinderGeometry(0.007, 0.007, 0.008, 6); boltShape.rotateX(Math.PI / 2);
+    instanced("engine", "black", boltShape, bolts);
+    const stator = V(E.x + 0.12, E.y, -(W / 2 + 0.014));
+    disc("engine", "metal", 0.076, 0.03, stator); disc("engine", "dark", 0.04, 0.038, stator);
+    boxMesh("engine", "dark", [0.15, 0.13, 0.03], V(-0.1, 0.42 + L, -(W / 2 + 0.02)));                     // sprocket cover
+    tube("engine", "black", V(E.x + 0.22, E.y - 0.05, 0.05), V(E.x + 0.3, E.y - 0.06, 0.05), 0.034);        // oil filter
+    tube("engine", "metal", V(E.x - 0.08, E.y + 0.165, -0.09), V(E.x - 0.08, E.y + 0.165, 0.05), 0.03);     // starter
+    disc("engine", "metal", 0.04, 0.03, V(E.x + 0.17, E.y - 0.04, W / 2 + 0.012));                         // water pump
+    part("engine").anchor.set(E.x, E.y + 0.1, W / 2);
+
+    // ---- Cooling --------------------------------------------------------------
+    if (single) {
+      for (const side of sides) {
+        const core = V(0.27, E.y + 0.55, side * 0.1);
+        boxMesh("radiator", "black", [0.03, 0.2, 0.1], core, -0.12);
+        for (let fin = 0; fin < 9; fin++) boxMesh("radiator", "metal", [0.034, 0.003, 0.094], V(core.x - (fin - 4) * 0.0026, core.y + (fin - 4) * 0.021, core.z), -0.12);
+        boxMesh("radiator", "metal", [0.04, 0.02, 0.105], V(core.x + 0.012, core.y + 0.105, core.z), -0.12);
+        pipe("radiator", "seat", [V(core.x - 0.01, core.y - 0.1, core.z), V(core.x - 0.06, core.y - 0.2, side * 0.08), C(tall + 0.02, -0.05, side * 0.06)], 0.012);
+      }
+      part("radiator").anchor.set(0.27, E.y + 0.55, 0.15);
+    } else {
+      const core = C(tall + 0.02, 0.21), tip = -lean * 0.6, rise = V(Math.sin(-tip), Math.cos(-tip));
+      boxMesh("radiator", "black", [0.03, 0.25, 0.33], core, tip);
+      for (let fin = 0; fin < 13; fin++) boxMesh("radiator", "metal", [0.034, 0.003, 0.325], core.clone().addScaledVector(rise, (fin - 6) * 0.018), tip);
+      for (const side of sides) boxMesh("radiator", "metal", [0.04, 0.26, 0.022], V(core.x, core.y, side * 0.176), tip);
+      disc("radiator", "black", 0.085, 0.02, V(core.x - 0.028, core.y - 0.01, 0)).rotation.set(0, 0, Math.PI / 2 + tip);   // fan
+      tube("radiator", "metal", core.clone().addScaledVector(rise, 0.125).add(V(0, 0, 0.17)), core.clone().addScaledVector(rise, 0.15).add(V(0, 0, 0.17)), 0.016);   // cap
+      pipe("radiator", "seat", [core.clone().addScaledVector(rise, 0.1).add(V(-0.01, 0, 0.165)), C(tall + 0.09, 0.1, 0.17), C(tall + 0.05, -0.02, 0.15)], 0.014);
+      pipe("radiator", "seat", [core.clone().addScaledVector(rise, -0.11).add(V(-0.01, 0, 0.165)), V(E.x + 0.24, E.y + 0.02, 0.185), V(E.x + 0.17, E.y - 0.04, W / 2 + 0.03)], 0.014);
+      part("radiator").anchor.set(core.x, core.y, 0.18);
+    }
+
+    // ---- Exhaust ----------------------------------------------------------------
+    for (const z of cylinders) {
+      const port = C(tall + 0.02, 0.11, z);
+      if (single) pipe("exhaust", "metal", [port, V(E.x + 0.3, E.y + 0.2, 0.05), V(E.x + 0.26, E.y + 0.03, 0.13), V(E.x + 0.05, E.y + 0.12, 0.155), V(-0.16, S - 0.3, 0.15), V(-0.34, S - 0.2, 0.14)], 0.021);
+      else pipe("exhaust", "metal", [port, port.clone().add(V(0.09, -0.07, 0)), V(E.x + 0.29, E.y - 0.08, z * 0.85), V(E.x + 0.17, E.y - 0.185, z * 0.5 + 0.02), V(E.x - 0.04, E.y - 0.19, z * 0.2 + 0.04)], four ? 0.017 : 0.021);
+    }
+    if (single) {
+      boxMesh("exhaust", "black", [0.16, 0.05, 0.012], V(E.x + 0.12, E.y + 0.09, 0.18), -0.35);            // heat guard
+      silencer(V(-0.34, S - 0.2, 0.14), V(-0.8, S - 0.07, 0.15), 0.045);
+      part("exhaust").anchor.set(-0.55, S - 0.13, 0.19);
+    } else {
+      tube("exhaust", "dark", V(E.x - 0.04, E.y - 0.19, 0.04), V(E.x - 0.3, E.y - 0.17, 0.09), 0.05, 0.045);   // collector
+      if (sport) {
+        pipe("exhaust", "metal", [V(E.x - 0.3, E.y - 0.17, 0.09), V(-0.36, 0.26, 0.15), V(-0.46, 0.34, 0.19)], 0.03);
+        silencer(V(-0.5, 0.37, 0.2), V(-0.86, 0.58, 0.225), 0.056);
+        part("exhaust").anchor.set(-0.68, 0.5, 0.26);
+      } else if (naked) {
+        silencer(V(-0.31, 0.21, 0.13), V(-0.62, 0.3, 0.2), 0.066);
+        part("exhaust").anchor.set(-0.46, 0.28, 0.24);
+      } else {
+        pipe("exhaust", "metal", [V(E.x - 0.3, E.y - 0.17, 0.09), V(-0.33, E.y - 0.02, 0.17), V(-0.38, E.y + 0.12, 0.21)], 0.03);
+        silencer(V(-0.42, E.y + 0.17, 0.215), V(-0.86, E.y + 0.4, 0.235), 0.062);
+        part("exhaust").anchor.set(-0.64, E.y + 0.32, 0.28);
+      }
+    }
+
+    // ---- Frame, swingarm and stand (bodywork) ------------------------------------
+    const frame = spec.frame;
+    if (four) {
+      for (const side of sides) {
+        beam("body", frame, V(HT.x - 0.01, HT.y - 0.01, side * 0.05), V(-0.1, PIVOT.y + 0.22, side * 0.172), 0.1, 0.034);
+        slab("body", frame, [[PIVOT.x + 0.14, PIVOT.y + 0.27], [PIVOT.x + 0.09, PIVOT.y - 0.1], [PIVOT.x - 0.05, PIVOT.y - 0.12], [PIVOT.x - 0.07, PIVOT.y + 0.24]], 0.03, { z: side * 0.172 });
+        tube("body", frame, V(HT.x - 0.04, HT.y - 0.08, side * 0.05), V(E.x + 0.2, E.y + 0.14, side * 0.16), 0.016);   // engine hanger
+      }
+    } else if (adventure) {
+      for (const side of sides) {
+        const a = V(HT.x - 0.01, HT.y + 0.04, side * 0.045), b = V(0.12, E.y + 0.5, side * 0.15), c = V(PIVOT.x + 0.02, PIVOT.y + 0.24, side * 0.15);
+        const d = V(HT.x - 0.03, HT.y - 0.08, side * 0.045), e = V(0.22, E.y + 0.3, side * 0.15), f = V(PIVOT.x + 0.06, PIVOT.y + 0.02, side * 0.15);
+        for (const [from, to] of [[a, b], [b, c], [d, e], [e, f], [a, e], [e, b], [b, f], [f, c]]) tube("body", frame, from, to, 0.015);
+        slab("body", "metal", [[PIVOT.x + 0.08, PIVOT.y + 0.08], [PIVOT.x + 0.07, PIVOT.y - 0.12], [PIVOT.x - 0.05, PIVOT.y - 0.12], [PIVOT.x - 0.05, PIVOT.y + 0.26], [PIVOT.x + 0.04, PIVOT.y + 0.26]], 0.026, { z: side * 0.16 });
+      }
+    } else {
+      for (const side of sides) {
+        beam("body", frame, V(HT.x - 0.02, HT.y, side * 0.04), V(-0.1, PIVOT.y + 0.33, side * 0.112), 0.065, 0.03);
+        beam("body", frame, V(-0.1, PIVOT.y + 0.35, side * 0.112), V(PIVOT.x + 0.01, PIVOT.y - 0.1, side * 0.112), 0.07, 0.03);
+        pipe("body", frame, [V(E.x + 0.28, E.y + 0.05, side * 0.02), V(E.x + 0.24, E.y - 0.17, side * 0.07), V(E.x - 0.05, E.y - 0.2, side * 0.08), V(PIVOT.x + 0.02, PIVOT.y - 0.12, side * 0.1)], 0.017);
+      }
+      tube("body", frame, V(HT.x - 0.03, HT.y - 0.07, 0), V(E.x + 0.28, E.y + 0.05, 0), 0.024);              // front downtube
+    }
+    const SUB = V(PIVOT.x + 0.02, S - 0.1);
+    for (const side of sides) {
+      tube("body", dirt ? "metal" : "dark", V(SUB.x, SUB.y, side * 0.12), V(TAIL.x + 0.06, TAIL.y - 0.07, side * 0.07), 0.014);
+      tube("body", dirt ? "metal" : "dark", V(PIVOT.x - 0.03, PIVOT.y + 0.1, side * 0.14), V(SUB.x + (TAIL.x - SUB.x) * 0.7, SUB.y + (TAIL.y - 0.07 - SUB.y) * 0.7, side * 0.085), 0.012);
+    }
+    // Swingarm.
+    const chainZ = -Math.max(spec.wr / 2 + 0.055, W / 2 + 0.014), armZ = Math.abs(chainZ);
+    for (const side of sides) {
+      const outline = [[PIVOT.x + 0.04, PIVOT.y + 0.04], [PIVOT.x + 0.04, PIVOT.y - 0.04], [REAR.x - 0.06, REAR.y - 0.035], [REAR.x - 0.06, REAR.y + 0.035]];
+      if (sport) outline.push([(PIVOT.x + REAR.x) / 2 - 0.04, (PIVOT.y + REAR.y) / 2 + 0.1]);              // bracing
+      slab("body", "metal", outline, 0.034, { z: side * armZ, bevel: 0.01 });
+      boxMesh("body", "dark", [0.07, 0.05, 0.012], V(REAR.x - 0.02, REAR.y, side * (armZ + 0.02)));        // chain adjuster
+      disc("body", "metal", 0.022, 0.014, V(REAR.x, REAR.y, side * (armZ + 0.03)), 6);                     // axle nut
+      if (street) tube("body", "red", V(REAR.x + 0.1, REAR.y - 0.01, side * (armZ + 0.018)), V(REAR.x + 0.1, REAR.y - 0.01, side * (armZ + 0.045)), 0.013);   // stand spool
+    }
+    tube("body", "metal", V(PIVOT.x - 0.07, PIVOT.y - 0.005, -armZ), V(PIVOT.x - 0.07, PIVOT.y - 0.005, armZ), 0.03);
+    tube("body", "dark", V(PIVOT.x, PIVOT.y, -armZ - 0.03), V(PIVOT.x, PIVOT.y, armZ + 0.03), 0.016);     // pivot bolt
+    if (!dirt) {
+      const hugger = new THREE.Mesh(new THREE.TorusGeometry(spec.rr + 0.03, 0.011, 8, 28, Math.PI * 0.42), material("body", "black"));
+      hugger.position.copy(REAR); hugger.rotation.z = Math.PI * 0.14; hugger.scale.z = (spec.wr + 0.04) / 0.022; add("body", hugger);
+    }
+    beam("body", "black", V(PIVOT.x - 0.12, PIVOT.y + 0.03, chainZ), V(REAR.x + 0.2, REAR.y + spec.rear + 0.03, chainZ), 0.008, 0.03);   // chain guard
+    if (dirt || adventure) boxMesh("body", "black", [0.09, 0.07, 0.03], V(REAR.x + 0.2, REAR.y - 0.1, chainZ));   // chain guide
+    tube("body", "dark", V(PIVOT.x + 0.1, 0.3 + L, -0.15), V(PIVOT.x + 0.2, 0.03, -0.31 - L * 0.5), 0.012);   // side stand
+    boxMesh("body", "dark", [0.07, 0.01, 0.04], V(PIVOT.x + 0.2, 0.012, -0.32 - L * 0.5));
+
+    // ---- Rear suspension -------------------------------------------------------
+    const shockLow = V(PIVOT.x - 0.07, PIVOT.y - 0.02), shockHigh = V(PIVOT.x + 0.01, S - 0.14);
+    const onShock = (t) => shockLow.clone().lerp(shockHigh, t);
+    tube("shock", "dark", shockLow, shockHigh, 0.016);
+    tube("shock", "gold", onShock(0.5), onShock(0.98), 0.026);
+    spring("shock", spec.spring, onShock(0.1), onShock(0.84), 0.04, 9);
+    for (const t of [0.09, 0.85]) tube("shock", "dark", onShock(t - 0.012), onShock(t + 0.012), 0.047);
+    tube("shock", "gold", onShock(0.62).add(V(-0.05, 0, 0.045)), onShock(0.98).add(V(-0.05, 0, 0.045)), 0.022);   // reservoir
+    for (const side of sides) slab("shock", "dark", [[shockLow.x - 0.03, shockLow.y + 0.02], [shockLow.x + 0.04, shockLow.y + 0.01], [shockLow.x + 0.02, shockLow.y - 0.06], [shockLow.x - 0.04, shockLow.y - 0.04]], 0.008, { z: side * 0.03, bevel: 0 });
+    part("shock").anchor.copy(onShock(0.5)).add(V(0, 0, 0.06));
+
+    // ---- Chain and sprockets -----------------------------------------------------
+    chain("chain", V(-0.1, 0.42 + L), 0.042, REAR, spec.rear, chainZ);
+
+    // ---- Battery and electrics ----------------------------------------------------
+    const battery = V(-0.4, S - 0.14);
+    boxMesh("electrics", "black", [0.17, 0.11, 0.1], battery);
+    boxMesh("electrics", "dark", [0.172, 0.012, 0.102], V(battery.x, battery.y + 0.045, 0));
+    for (const side of sides) { const post = disc("electrics", side < 0 ? "red" : "gold", 0.011, 0.016, V(battery.x + side * 0.055, battery.y + 0.062, 0), 12); post.rotation.x = 0; }
+    boxMesh("electrics", "metal", [0.1, 0.03, 0.09], V(battery.x - 0.17, battery.y + 0.02, 0));             // control unit
+    boxMesh("electrics", "dark", [0.05, 0.04, 0.06], V(battery.x + 0.13, battery.y + 0.01, 0.03));          // fuse box
+    pipe("electrics", "black", [V(battery.x + 0.055, battery.y + 0.065, 0), V(battery.x + 0.14, battery.y + 0.07, 0.05), V(E.x - 0.08, E.y + 0.2, 0.06)], 0.006);
+    pipe("electrics", "red", [V(battery.x - 0.055, battery.y + 0.065, 0), V(battery.x - 0.12, battery.y + 0.07, -0.03), V(battery.x - 0.17, battery.y + 0.04, -0.02)], 0.006);
+    part("electrics").anchor.set(battery.x, battery.y, 0.08);
+
+    // ---- Fuel and air --------------------------------------------------------------
+    const tanks = {
+      sport: [[-0.1, 0.84], [-0.03, 0.96], [0.14, 1.02], [0.3, 0.97], [0.39, 0.87], [0.3, 0.79], [0.08, 0.76], [-0.06, 0.78]],
+      naked: [[-0.09, 0.84], [-0.01, 0.96], [0.15, 1.03], [0.3, 0.99], [0.37, 0.9], [0.29, 0.8], [0.09, 0.77], [-0.05, 0.79]],
+      adventure: [[-0.1, 0.92], [-0.02, 1.05], [0.14, 1.14], [0.31, 1.12], [0.4, 1.01], [0.38, 0.86], [0.2, 0.79], [-0.04, 0.84]],
+      dirt: [[-0.02, 1.0], [0.06, 1.07], [0.2, 1.12], [0.3, 1.08], [0.32, 0.99], [0.2, 0.92], [0.03, 0.93]],
+    };
+    slab("tank", "paint", tanks[style], dirt ? 0.2 : adventure ? 0.34 : 0.31, { round: true, bevel: dirt ? 0.05 : 0.08, edge: 0.02 });
+    const capAt = { sport: V(0.15, 1.047), naked: V(0.16, 1.057), adventure: V(0.16, 1.167), dirt: V(0.2, 1.147) }[style];
+    disc("tank", dirt ? "black" : "metal", 0.036, 0.012, capAt).rotation.x = 0;
+    disc("tank", "dark", 0.02, 0.016, capAt).rotation.x = 0;
+    boxMesh("tank", "black", [0.2, 0.09, W * 0.7], V(-0.02, E.y + (single ? 0.42 : 0.3)), 0.1);            // airbox
+    for (const z of cylinders) tube("tank", "metal", C(tall + 0.04, -0.1, z), C(tall + 0.1, -0.17, z), 0.022);   // throttle bodies
+    part("tank").anchor.set(capAt.x, capAt.y - 0.06, 0.12);
+
+    // ---- Controls -------------------------------------------------------------------
+    const grips = [];   // [inner, outer] of each grip, for the levers and switches
+    if (sport) {
+      for (const side of sides) {
+        const inner = V(TOP.x - 0.01, TOP.y - 0.015, side * (forkZ + 0.02)), outer = V(TOP.x - 0.11, TOP.y - 0.055, side * 0.35);
+        tube("controls", "dark", F(0.95, side), inner, 0.016); tube("controls", "dark", inner, outer, 0.013);
+        grips.push([inner, outer, side]);
+      }
+    } else {
+      const rise = dirt ? 0.13 : adventure ? 0.15 : 0.1, wide = dirt ? 0.4 : adventure ? 0.42 : 0.37, bar = V(TOP.x - 0.07, TOP.y + rise);
+      pipe("controls", dirt ? "metal" : "dark", [V(bar.x, bar.y, -wide), V(bar.x + 0.01, bar.y, -0.22), V(bar.x + 0.03, bar.y - 0.05, -0.09), V(bar.x + 0.03, bar.y - 0.05, 0.09), V(bar.x + 0.01, bar.y, 0.22), V(bar.x, bar.y, wide)], 0.013);
+      for (const side of sides) {
+        tube("controls", "dark", F(0.99, 0).add(V(-0.03, 0, side * 0.05)), V(bar.x + 0.03, bar.y - 0.05, side * 0.05), 0.02);   // risers
+        grips.push([V(bar.x + 0.01, bar.y, side * 0.22), V(bar.x, bar.y, side * wide), side]);
+      }
+      if (dirt) { tube("controls", "metal", V(bar.x + 0.012, bar.y - 0.005, -0.2), V(bar.x + 0.012, bar.y - 0.005, 0.2), 0.008); tube("controls", "paint", V(bar.x + 0.012, bar.y - 0.005, -0.1), V(bar.x + 0.012, bar.y - 0.005, 0.1), 0.026); }
+    }
+    for (const [inner, outer, side] of grips) {
+      const along = outer.clone().sub(inner).normalize();
+      const at = (fromEnd) => outer.clone().addScaledVector(along, -fromEnd);
+      tube("controls", "seat", at(0.115), outer, 0.019);                                                    // grip
+      if (!dirt) tube("controls", "metal", outer, at(-0.025), 0.016);                                       // bar end
+      boxMesh("controls", "black", [0.04, 0.045, 0.035], at(0.14));                                          // switch housing
+      pipe("controls", "metal", [at(0.16).add(V(0.035, 0, 0)), at(0.1).add(V(0.065, -0.005, 0)), at(0.0).add(V(0.07, -0.008, 0))], 0.006);   // lever
+      if (side > 0) { const pot = disc("controls", "glass", 0.018, 0.035, at(0.17).add(V(0.02, 0.035, 0)), 12); pot.rotation.x = 0; }
+      if (adventure || dirt) pipe("controls", adventure ? "black" : "paint", [at(0.16).add(V(0.02, 0, 0)), at(0.1).add(V(0.095, 0.0, 0)), at(0.0).add(V(0.09, 0, 0)), at(-0.01)], 0.012);   // hand guard
+      if (naked || adventure) {
+        pipe("controls", "black", [at(0.15), at(0.14).add(V(-0.02, 0.1, 0)), at(0.08).add(V(-0.03, 0.17, 0))], 0.006);
+        blob("controls", "black", [0.012, 0.038, 0.062], at(0.07).add(V(-0.03, 0.19, 0)));
+      }
+    }
+    // Dash.
+    const dash = F(1.02).add(V(sport ? 0.07 : 0.03, sport ? 0.03 : 0.07, 0));
+    if (!dirt) { boxMesh("controls", "black", [0.02, 0.085, 0.15], dash, -0.6); boxMesh("controls", "screen", [0.006, 0.07, 0.13], dash.clone().add(V(-0.011, 0.006, 0)), -0.6); }
+    // Footpegs, brake pedal and gear lever.
+    const peg = sport ? V(PIVOT.x - 0.1, PIVOT.y + 0.1) : naked ? V(PIVOT.x - 0.03, PIVOT.y) : adventure ? V(PIVOT.x + 0.03, PIVOT.y - 0.08) : V(PIVOT.x + 0.05, PIVOT.y - 0.1);
+    const pegZ = four ? 0.19 : adventure ? 0.18 : 0.13;
+    for (const side of sides) {
+      if (!dirt) slab("controls", "metal", [[peg.x + 0.02, peg.y - 0.03], [PIVOT.x + 0.05, PIVOT.y + 0.1], [PIVOT.x - 0.02, PIVOT.y + 0.14], [peg.x - 0.03, peg.y + 0.02]], 0.012, { z: side * pegZ, bevel: 0.003 });
+      tube("controls", street ? "metal" : "dark", V(peg.x, peg.y, side * pegZ), V(peg.x, peg.y, side * (pegZ + 0.085)), street ? 0.012 : 0.017, street ? 0.012 : 0.017, street ? 14 : 6);
+      pipe("controls", "metal", [V(peg.x + 0.01, peg.y - 0.025, side * (pegZ + 0.012)), V(peg.x + 0.09, peg.y - 0.04, side * (pegZ + 0.015)), V(peg.x + 0.14, peg.y - 0.015, side * (pegZ + 0.03))], 0.007);
+      tube("controls", "dark", V(peg.x + 0.14, peg.y - 0.015, side * (pegZ + 0.02)), V(peg.x + 0.14, peg.y - 0.015, side * (pegZ + 0.065)), 0.01);
+      if (!dirt) {   // passenger pegs
+        const rear = V(PIVOT.x - 0.26, PIVOT.y + (sport ? 0.24 : 0.16));
+        tube("controls", "dark", V(SUB.x - 0.1, SUB.y - 0.01, side * 0.12), V(rear.x, rear.y, side * 0.17), 0.01);
+        tube("controls", "dark", V(rear.x, rear.y, side * 0.17), V(rear.x, rear.y, side * 0.24), 0.011);
+      }
+    }
+    part("controls").anchor.copy(grips[1][1]).add(V(0.02, 0.02, -0.06));
+
+    // ---- Bodywork and lights, by kind ----------------------------------------------------
+    const fender = (centre, radius, start, arc, width, look = "paint") => {
+      const mesh = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.011, 8, 32, arc), material("body", look));
+      mesh.position.copy(centre); mesh.rotation.z = start; mesh.scale.z = width / 0.022; return add("body", mesh);
+    };
+    const seatPad = (x0, y0, x1, y1, thick, width) => slab("body", "seat", [[x0, y0], [x1, y1], [x1 - 0.01, y1 - thick], [x0 + 0.02, y0 - thick]], width, { bevel: 0.022, edge: 0.012 });
+    const indicator = (at, side) => { tube("lights", "black", V(at.x, at.y, side * (Math.abs(at.z) - 0.045)), at, 0.006); blob("lights", "amber", [0.024, 0.014, 0.022], at); };
+    const plate = (from, to) => {
+      beam("body", "black", V(from.x, from.y, 0), V(to.x, to.y, 0), 0.02, 0.05);
+      boxMesh("lights", "plate", [0.008, 0.11, 0.17], V(to.x - 0.005, to.y - 0.02, 0), -0.3);
+      for (const side of sides) indicator(V(to.x + 0.04, to.y + 0.06, side * 0.13), side);
+    };
+    if (!dirt) {
+      fender(FRONT, spec.rf + 0.03, Math.PI * 0.24, Math.PI * 0.54, spec.wf + 0.03);
+      for (const side of sides) tube("body", "black", polar(FRONT, spec.rf + 0.03, Math.PI * 0.62, side * (spec.wf / 2 + 0.018)), F(0.2, side), 0.006);
+    }
+    if (sport) {
+      const nose = V(TOP.x + 0.15, TOP.y - 0.06);
+      for (const side of sides) {
+        slab("body", "paint", [[0.64, 0.84], [0.68, 0.62], [0.52, 0.3], [0.32, 0.19], [-0.13, 0.19], [-0.17, 0.3], [0.04, 0.42], [0.2, 0.6], [0.28, 0.8]], 0.022, { z: side * 0.2, bevel: 0.008 });
+        slab("body", "black", [[0.26, 0.5], [0.44, 0.56], [0.41, 0.63], [0.25, 0.57]], 0.012, { z: side * 0.212, bevel: 0.002 });   // vents
+        slab("body", "black", [[0.22, 0.42], [0.4, 0.47], [0.38, 0.52], [0.21, 0.47]], 0.012, { z: side * 0.212, bevel: 0.002 });
+        slab("body", "black", [[0.56, 0.74], [0.72, 0.7], [0.72, 0.715], [0.56, 0.76]], 0.09, { z: side * 0.255, bevel: 0.003 });   // winglet
+        blob("lights", "glass", [0.05, 0.022, 0.05], V(nose.x + 0.13, nose.y - 0.03, side * 0.075), -0.5);                          // headlights
+        pipe("controls", "black", [V(nose.x - 0.03, nose.y + 0.09, side * 0.13), V(nose.x - 0.05, nose.y + 0.14, side * 0.24), V(nose.x - 0.06, nose.y + 0.17, side * 0.29)], 0.007);
+        blob("controls", "black", [0.014, 0.034, 0.06], V(nose.x - 0.07, nose.y + 0.18, side * 0.31));
+        indicator(V(nose.x + 0.02, nose.y - 0.16, side * 0.2), side);
+      }
+      blob("body", "paint", [0.21, 0.125, 0.185], nose, -0.25);                                             // nose
+      blob("body", "black", [0.06, 0.03, 0.04], V(nose.x + 0.17, nose.y - 0.045, 0));                       // air intake
+      blob("body", "screen", [0.16, 0.085, 0.14], V(nose.x - 0.05, nose.y + 0.11, 0), 0.55);                // screen
+      slab("body", "paint", [[0.36, 0.25], [0.3, 0.16], [-0.14, 0.16], [-0.2, 0.23]], 0.3, { bevel: 0.03 });   // belly pan
+      seatPad(-0.06, 0.83, -0.44, 0.84, 0.06, 0.26);
+      slab("body", "paint", [[-0.36, 0.8], [-0.46, 0.9], [-0.9, 1.03], [-0.9, 0.96], [-0.6, 0.82], [-0.44, 0.76]], 0.2, { bevel: 0.035, edge: 0.012 });   // tail
+      seatPad(-0.5, 0.925, -0.76, 1.0, 0.035, 0.15);
+      boxMesh("lights", "red", [0.03, 0.03, 0.12], V(-0.915, 0.995, 0), 0.3);
+      plate(V(-0.84, 0.94), V(-1.0, 0.72));
+      part("lights").anchor.set(nose.x + 0.13, nose.y - 0.03, 0.08);
+      part("body").anchor.set(0.3, 0.5, 0.21);
+    } else if (naked) {
+      const lamp = V(TOP.x + 0.11, TOP.y - 0.13);
+      blob("lights", "black", [0.085, 0.085, 0.11], lamp);
+      for (const side of sides) {
+        tube("lights", "glass", V(lamp.x + 0.05, lamp.y - 0.01, side * 0.042), V(lamp.x + 0.088, lamp.y - 0.01, side * 0.042), 0.03);   // twin projectors
+        tube("lights", "black", F(0.86, side), V(lamp.x - 0.02, lamp.y, side * 0.08), 0.008);
+        boxMesh("lights", "glass", [0.012, 0.012, 0.05], V(lamp.x + 0.07, lamp.y + 0.05, side * 0.05), 0.2);                              // running lights
+        indicator(V(lamp.x - 0.04, lamp.y - 0.02, side * 0.2), side);
+        slab("body", "paint", [[0.18, 0.88], [0.45, 0.82], [0.43, 0.64], [0.3, 0.58], [0.16, 0.7]], 0.022, { z: side * 0.19, bevel: 0.008 });   // intake shrouds
+        slab("body", "black", [[0.34, 0.78], [0.47, 0.76], [0.46, 0.68], [0.36, 0.69]], 0.03, { z: side * 0.2, bevel: 0.004 });
+        slab("body", "paint", [[0.3, 0.3], [0.22, 0.2], [-0.02, 0.2], [0.0, 0.27]], 0.02, { z: side * 0.13, bevel: 0.006 });               // belly spoiler
+      }
+      slab("body", "screen", [[lamp.x + 0.02, lamp.y + 0.08], [lamp.x + 0.05, lamp.y + 0.09], [lamp.x - 0.03, lamp.y + 0.22], [lamp.x - 0.05, lamp.y + 0.21]], 0.2, { bevel: 0.006 });   // fly screen
+      seatPad(-0.07, 0.83, -0.45, 0.845, 0.06, 0.27);
+      slab("body", "paint", [[-0.4, 0.79], [-0.48, 0.87], [-0.82, 0.95], [-0.82, 0.9], [-0.6, 0.8], [-0.46, 0.76]], 0.19, { bevel: 0.03, edge: 0.012 });   // tail
+      seatPad(-0.47, 0.9, -0.76, 0.965, 0.04, 0.17);
+      boxMesh("lights", "red", [0.03, 0.03, 0.12], V(-0.835, 0.93, 0), 0.25);
+      plate(V(-0.78, 0.88), V(-0.98, 0.7));
+      part("lights").anchor.set(lamp.x + 0.09, lamp.y, 0.05);
+      part("body").anchor.set(-0.3, 0.87, 0.1);
+    } else if (adventure) {
+      const cowl = V(TOP.x + 0.1, TOP.y - 0.1);
+      blob("body", "paint", [0.15, 0.11, 0.16], cowl, -0.2);
+      boxMesh("lights", "glass", [0.02, 0.07, 0.15], V(cowl.x + 0.135, cowl.y + 0.0, 0), -0.25);            // headlight
+      boxMesh("lights", "black", [0.03, 0.1, 0.19], V(cowl.x + 0.12, cowl.y, 0), -0.25);
+      slab("body", "paint", [[cowl.x + 0.02, cowl.y - 0.08], [cowl.x + 0.14, cowl.y - 0.07], [FRONT.x + 0.12, cowl.y - 0.19], [FRONT.x + 0.1, cowl.y - 0.215], [cowl.x + 0.02, cowl.y - 0.14]], 0.15, { bevel: 0.02 });   // beak
+      slab("body", "screen", [[cowl.x + 0.06, cowl.y + 0.08], [cowl.x + 0.09, cowl.y + 0.09], [cowl.x - 0.03, cowl.y + 0.42], [cowl.x - 0.055, cowl.y + 0.41]], 0.3, { bevel: 0.01 });   // tall screen
+      for (const side of sides) {
+        slab("body", "paint", [[0.16, 1.1], [0.5, 1.03], [0.5, 0.82], [0.32, 0.74], [0.14, 0.88]], 0.024, { z: side * 0.2, bevel: 0.008 });   // tank shrouds
+        slab("body", "black", [[0.36, 0.98], [0.5, 0.95], [0.5, 0.85], [0.38, 0.86]], 0.03, { z: side * 0.21, bevel: 0.004 });
+        pipe("body", "metal", [V(0.3, E.y + 0.34, side * 0.17), V(0.38, E.y + 0.2, side * 0.24), V(0.32, E.y - 0.04, side * 0.23), V(0.16, E.y - 0.12, side * 0.16)], 0.013);   // crash bars
+        indicator(V(cowl.x - 0.02, cowl.y - 0.06, side * 0.2), side);
+        pipe("body", "black", [V(-0.66, 0.97, side * 0.14), V(-0.86, 1.02, side * 0.15), V(-1.04, 1.02, side * 0.12)], 0.011);              // grab rails
+      }
+      slab("body", "metal", [[0.34, E.y + 0.12], [0.3, E.y - 0.2], [-0.16, E.y - 0.21], [-0.16, E.y - 0.19], [0.27, E.y - 0.17], [0.31, E.y + 0.12]], 0.3, { bevel: 0.006 });   // bash plate
+      seatPad(-0.07, 0.92, -0.46, 0.91, 0.07, 0.28);
+      seatPad(-0.47, 0.95, -0.82, 0.97, 0.06, 0.25);
+      slab("body", "paint", [[-0.4, 0.84], [-0.84, 0.9], [-1.0, 0.94], [-0.98, 0.9], [-0.6, 0.78]], 0.2, { bevel: 0.025 });                // tail
+      boxMesh("body", "black", [0.26, 0.016, 0.22], V(-0.96, 1.0, 0));                                                                      // rack
+      for (const z of [-0.07, 0, 0.07]) boxMesh("body", "black", [0.24, 0.02, 0.012], V(-0.96, 1.012, z));
+      boxMesh("lights", "red", [0.03, 0.03, 0.13], V(-1.01, 0.93, 0), 0.2);
+      plate(V(-0.92, 0.9), V(-1.12, 0.74));
+      part("lights").anchor.set(cowl.x + 0.14, cowl.y, 0.08);
+      part("body").anchor.set(-0.3, 0.95, 0.12);
+    } else {
+      const clamp = F(0.79);
+      slab("body", "paint", [[clamp.x - 0.2, clamp.y - 0.0], [clamp.x + 0.1, clamp.y - 0.03], [clamp.x + 0.43, clamp.y - 0.1], [clamp.x + 0.43, clamp.y - 0.115], [clamp.x + 0.1, clamp.y - 0.06], [clamp.x - 0.2, clamp.y - 0.03]], 0.16, { bevel: 0.012 });   // high front fender
+      const board = F(0.92).add(V(0.075, 0, 0));
+      boxMesh("lights", "paint", [0.016, 0.24, 0.2], board, forkAngle - Math.PI / 2 + 0.12);                 // number plate
+      blob("lights", "glass", [0.012, 0.045, 0.06], board.clone().add(V(0.012, -0.03, 0)), forkAngle - Math.PI / 2 + 0.12);   // headlight
+      for (const side of sides) {
+        slab("body", "paint", [[0.04, 1.07], [0.36, 1.11], [0.46, 0.92], [0.32, 0.8], [0.12, 0.9]], 0.02, { z: side * 0.16, bevel: 0.007 });   // radiator shrouds
+        slab("body", "paint", [[-0.3, 0.94], [-0.7, 0.97], [-0.64, 0.74], [-0.38, 0.72]], 0.018, { z: side * 0.125, bevel: 0.006 });         // side panels
+        slab("body", "black", [[-0.4, 0.9], [-0.6, 0.92], [-0.57, 0.8], [-0.42, 0.79]], 0.012, { z: side * 0.134, bevel: 0.002 });
+      }
+      slab("body", "seat", [[0.13, 1.1], [-0.2, 0.975], [-0.76, 1.01], [-0.76, 0.955], [-0.2, 0.91], [0.1, 1.02]], 0.17, { bevel: 0.03, edge: 0.012 });   // long seat
+      slab("body", "paint", [[-0.6, 0.98], [-0.76, 1.03], [-1.04, 1.1], [-1.05, 1.08], [-0.78, 0.97], [-0.62, 0.92]], 0.18, { bevel: 0.015 });           // rear fender
+      slab("body", "metal", [[0.3, E.y + 0.02], [0.27, E.y - 0.21], [-0.12, E.y - 0.22], [-0.12, E.y - 0.205], [0.25, E.y - 0.19], [0.28, E.y + 0.02]], 0.2, { bevel: 0.005 });   // skid plate
+      boxMesh("lights", "red", [0.03, 0.02, 0.09], V(-1.03, 1.075, 0), 0.25);
+      part("lights").anchor.copy(board).add(V(0.03, 0, 0.06));
+      part("body").anchor.set(-0.3, 1.0, 0.09);
+    }
   }
-  tube("exhaust", "dark", V(0.08, 0.22, 0.04), V(-0.22, 0.24, 0.12), 0.045);
-  tube("exhaust", "metal", V(-0.22, 0.24, 0.12), V(-0.58, 0.43, 0.2), 0.05, 0.062);
-  part("exhaust").anchor.set(-0.42, 0.36, 0.2);
-
-  // Swingarm (bodywork) and the rear shock with its spring.
-  for (const side of [-1, 1]) boxMesh("body", "metal", [0.56, 0.06, 0.03], V((PIVOT.x + REAR.x) / 2, (PIVOT.y + REAR.y) / 2, side * 0.135), Math.atan2(PIVOT.y - REAR.y, PIVOT.x - REAR.x)).name = "swingarm";
-  const hugger = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.025, 8, 24, Math.PI * 0.42), material("body", "dark"));
-  hugger.position.copy(REAR); hugger.rotation.z = Math.PI * 0.18; hugger.scale.z = 3.6; hugger.name = "hugger"; add("body", hugger);
-  tube("shock", "metal", V(-0.3, 0.42, 0), V(-0.24, 0.74, 0), 0.016);
-  tube("shock", "red", V(-0.292, 0.46, 0), V(-0.25, 0.69, 0), 0.042);
-  part("shock").anchor.set(-0.27, 0.58, 0.05);
-
-  // Chain and sprockets, on the left.
-  const FRONT_SPROCKET = V(-0.1, 0.42, -0.165), REAR_SPROCKET = V(REAR.x, REAR.y, -0.13);
-  disc("chain", "chain", 0.045, 0.012, FRONT_SPROCKET);
-  disc("chain", "chain", 0.125, 0.012, REAR_SPROCKET);
-  tube("chain", "chain", V(FRONT_SPROCKET.x, FRONT_SPROCKET.y + 0.045, -0.165), V(REAR_SPROCKET.x, REAR_SPROCKET.y + 0.125, -0.13), 0.011);
-  tube("chain", "chain", V(FRONT_SPROCKET.x, FRONT_SPROCKET.y - 0.045, -0.165), V(REAR_SPROCKET.x, REAR_SPROCKET.y - 0.125, -0.13), 0.011);
-  part("chain").anchor.set(-0.42, 0.4, -0.15);
 
   const bikeGroup = new THREE.Group();
   for (const entry of Object.values(parts)) bikeGroup.add(entry.group);
@@ -1202,155 +1621,41 @@ async function startViewer() {
   // Status markers: a small coloured ball floating by each part that needs attention.
   const STATUS_COLOUR = { repair: 0xe8453c, due: 0xf0a63a, ok: 0x35c27a };
   const markers = {};
-  for (const [id, entry] of Object.entries(parts)) {
+  for (const id of Object.keys(parts)) {
     const marker = new THREE.Mesh(new THREE.SphereGeometry(0.03, 16, 12), new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true }));
     marker.renderOrder = 10; marker.userData.part = id; marker.visible = false;
-    entry.baseAnchor = entry.anchor.clone();
     markers[id] = marker; scene.add(marker);
   }
 
-  // ---- Bike styles ---------------------------------------------------------
-  // Every style starts from the naked bike above and then moves, resizes or
-  // hides some parts and adds a few pieces of its own. Part ids never change,
-  // so the log and the tappable parts work the same on every style.
-  const group = (id) => parts[id].group;
-  // Resize a part around a fixed point (e.g. a wheel around its axle).
-  const scaleAbout = (id, centre, sx, sy = sx, sz = sx) => {
-    const g = group(id); g.scale.set(sx, sy, sz);
-    g.position.set(centre.x * (1 - sx), centre.y * (1 - sy), centre.z * (1 - sz));
-  };
-  const shift = (id, dx, dy, dz = 0) => { const g = group(id); g.position.x += dx; g.position.y += dy; g.position.z += dz; };
-  // Turn a part about a point, in the plane of the bike (e.g. rake the fork out).
-  const tiltAbout = (id, pivot, angle) => {
-    const g = group(id); g.rotation.z = angle;
-    const offset = pivot.clone().sub(pivot.clone().applyAxisAngle(V(0, 0, 1), angle));
-    g.position.add(offset);
-  };
-  const hide = (id, name) => { for (const mesh of group(id).children) if (!name || mesh.name === name) mesh.visible = false; };
-  const STYLES = {
-    naked() {},
-    sport() {
-      // Low clip-on bars, a full fairing, a screen and a raised tail.
-      shift("controls", 0.07, -0.11); group("controls").scale.z = 0.8;
-      hide("body", "mudguard");
-      for (const side of [-1, 1]) {
-        boxMesh("body", "paint", [0.52, 0.3, 0.025], V(0.2, 0.5, side * 0.175), -0.18);
-        boxMesh("body", "paint", [0.2, 0.2, 0.025], V(0.5, 0.74, side * 0.15), -0.5);
-      }
-      blob("body", "paint", [0.17, 0.12, 0.15], V(0.57, 0.88, 0));
-      blob("body", "screen", [0.11, 0.1, 0.11], V(0.5, 1.0, 0));
-      boxMesh("body", "paint", [0.44, 0.07, 0.27], V(0.07, 0.24, 0));
-      boxMesh("body", "paint", [0.3, 0.09, 0.16], V(-0.8, 0.93, 0), 0.32);
-      boxMesh("body", "paint", [0.36, 0.02, 0.1], V(FRONT.x, FRONT.y + 0.34, 0), -0.05);
-      group("lights").position.set(0.02, -0.02, 0);
-    },
-    adventure() {
-      // Tall, with a bigger front wheel, a beak, a tall screen, wide bars and luggage.
-      scaleAbout("front_tire", FRONT, 1.1); shift("front_tire", 0, 0.03);
-      scaleAbout("front_brake", FRONT, 1.1); shift("front_brake", 0, 0.03);
-      shift("controls", -0.02, 0.1); group("controls").scale.z = 1.08;
-      hide("body", "mudguard");
-      boxMesh("body", "paint", [0.34, 0.035, 0.13], V(0.8, 0.74, 0), -0.22);                     // beak
-      boxMesh("body", "screen", [0.02, 0.3, 0.26], V(0.5, 1.22, 0), -0.35);                     // tall screen
-      boxMesh("body", "dark", [0.36, 0.03, 0.3], V(0.08, 0.2, 0));                              // bash plate
-      boxMesh("body", "dark", [0.26, 0.02, 0.22], V(-0.86, 0.93, 0));                           // rack
-      boxMesh("body", "dark", [0.26, 0.2, 0.24], V(-0.88, 1.05, 0));                            // top box
-      for (const side of [-1, 1]) {
-        boxMesh("body", "dark", [0.3, 0.24, 0.13], V(-0.72, 0.66, side * 0.25));                // panniers
-        boxMesh("controls", "dark", [0.05, 0.07, 0.12], V(HEAD.x - 0.04, HEAD.y + 0.14, side * 0.33));   // hand guards
-        tube("body", "metal", V(0.3, 0.3, side * 0.19), V(0.3, 0.62, side * 0.2), 0.012);       // crash bars
-      }
-      scaleAbout("tank", V(0.13, 0.8, 0), 1.15);
-    },
-    cruiser() {
-      // Long and low: a raked-out fork, pulled-back bars, a fat rear tire, twin pipes and a sissy bar.
-      shift("front_tire", 0.16, 0); shift("front_brake", 0.16, 0);
-      tiltAbout("fork", V(HEAD.x - 0.03, HEAD.y + 0.06, 0), -0.2); group("fork").scale.y = 1.06;
-      hide("body", "mudguard"); hide("body", "hugger"); hide("body", "tail");
-      shift("controls", -0.17, 0.1); group("controls").scale.z = 1.05;
-      shift("lights", 0.03, -0.03);
-      scaleAbout("rear_tire", REAR, 1, 1, 1.35);
-      scaleAbout("tank", V(0.13, 0.8, 0), 1.0, 0.85, 1.0);
-      const fender = (centre, radius, start, arc, width) => {
-        const mesh = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.03, 8, 24, arc), material("body", "paint"));
-        mesh.position.copy(centre); mesh.rotation.z = start; mesh.scale.z = width; add("body", mesh);
-      };
-      fender(REAR, 0.345, Math.PI * 0.12, Math.PI * 0.62, 4.6);
-      fender(V(FRONT.x + 0.16, FRONT.y, 0), 0.335, Math.PI * 0.3, Math.PI * 0.5, 2.6);
-      for (const side of [-1, 1]) {
-        tube("body", "metal", V(-0.78, 0.82, side * 0.1), V(-0.9, 1.16, side * 0.1), 0.012);     // sissy bar
-        tube("controls", "metal", V(0.42, 0.3, side * 0.12), V(0.42, 0.3, side * 0.26), 0.014);  // forward pegs
-      }
-      tube("body", "metal", V(-0.9, 1.16, -0.1), V(-0.9, 1.16, 0.1), 0.012);
-      boxMesh("body", "seat", [0.16, 0.14, 0.2], V(-0.86, 0.98, 0), 0.2);                       // backrest pad
-      tube("exhaust", "metal", V(-0.2, 0.3, 0.13), V(-0.78, 0.33, 0.21), 0.045);                // second pipe
-    },
-    dirt() {
-      // Tall and thin: narrow tires, a high front fender, a long flat seat and a high pipe.
-      scaleAbout("front_tire", FRONT, 1.08, 1.08, 0.62); shift("front_tire", 0, 0.025);
-      scaleAbout("front_brake", FRONT, 1.08, 1.08, 0.62); shift("front_brake", 0, 0.025);
-      scaleAbout("rear_tire", REAR, 1, 1, 0.72);
-      hide("body", "mudguard"); hide("body", "seat"); hide("body", "tail"); hide("body", "hugger");
-      boxMesh("body", "paint", [0.52, 0.02, 0.13], V(0.72, 0.74, 0), -0.12);                    // high front fender
-      boxMesh("body", "seat", [0.72, 0.06, 0.17], V(-0.38, 0.9, 0), 0.02);                      // long flat seat
-      boxMesh("body", "paint", [0.36, 0.02, 0.14], V(-0.86, 0.9, 0), 0.22);                     // rear fender
-      for (const side of [-1, 1]) boxMesh("body", "paint", [0.3, 0.2, 0.02], V(0.22, 0.72, side * 0.16), -0.5);   // shrouds
-      boxMesh("lights", "paint", [0.02, 0.2, 0.18], V(HEAD.x + 0.16, HEAD.y - 0.04, 0), 0.15);  // number plate
-      scaleAbout("tank", V(0.13, 0.86, 0), 0.72);
-      shift("controls", 0, 0.08);
-      shift("exhaust", 0, 0.16);
-    },
-    scooter() {
-      // Small wheels, a step-through floor, a front apron and a body over the engine.
-      const drop = 0.118, small = 0.62;
-      for (const [id, centre] of [["front_tire", FRONT], ["front_brake", FRONT], ["rear_tire", REAR], ["rear_brake", REAR]]) { scaleAbout(id, centre, small); shift(id, 0, -drop); }
-      scaleAbout("fork", V(HEAD.x - 0.03, HEAD.y + 0.06, 0), 1, 1.173, 1);
-      hide("tank"); hide("radiator"); hide("shock");
-      for (const name of ["mudguard", "hugger", "frame", "seat", "tail", "swingarm"]) hide("body", name);
-      scaleAbout("engine", V(0.07, 0.4, 0), 0.7); shift("engine", -0.5, -0.12);
-      // A short silencer low on the right, and the tail light on the body, not out behind a tail that isn't there.
-      scaleAbout("exhaust", V(-0.42, 0.36, 0.2), 0.5); shift("exhaust", -0.2, -0.16);
-      hide("lights", "rear");
-      boxMesh("lights", "red", [0.03, 0.05, 0.14], V(-0.9, 0.56, 0));
-      for (const side of [-1, 1]) blob("lights", "gold", [0.02, 0.016, 0.03], V(-0.86, 0.6, side * 0.15));
-      scaleAbout("chain", V(-0.42, 0.4, -0.15), 0.6); shift("chain", -0.4, -0.3, 0);
-      shift("electrics", 0, -0.08);
-      boxMesh("body", "paint", [0.05, 0.6, 0.36], V(0.44, 0.6, 0), -0.22);                       // front apron
-      boxMesh("body", "dark", [0.5, 0.04, 0.32], V(0.12, 0.25, 0));                             // floorboard
-      blob("body", "paint", [0.44, 0.2, 0.2], V(-0.48, 0.52, 0));                               // rear body
-      boxMesh("body", "seat", [0.62, 0.07, 0.27], V(-0.44, 0.75, 0), 0.03);                     // long seat
-      boxMesh("body", "paint", [0.3, 0.02, 0.14], V(FRONT.x, FRONT.y - drop + 0.2, 0));          // front mudguard
-      tube("body", "metal", V(-0.74, 0.74, -0.12), V(-0.74, 0.74, 0.12), 0.012);                // grab rail
-    },
-  };
-
   let shown = { style: null, colour: null };
   function applyStyle(style, colour) {
-    if (!STYLES[style]) style = "naked";
-    if (shown.style === style && shown.colour === colour) return;
-    // Back to the plain bike: remove the last style's pieces and undo its moves.
-    for (const entry of Object.values(parts)) {
-      for (const mesh of entry.group.children.filter((child) => child.userData.extra)) { entry.group.remove(mesh); mesh.geometry.dispose(); }
-      entry.materials = entry.materials.filter((made) => { if (made.userData.extra) made.dispose(); return !made.userData.extra; });
-      entry.group.position.set(0, 0, 0); entry.group.scale.set(1, 1, 1); entry.group.rotation.set(0, 0, 0);
-      for (const mesh of entry.group.children) mesh.visible = true;
+    if (!SPECS[style]) style = "naked";
+    if (shown.style === style && shown.colour === colour) return false;
+    if (shown.style !== style) {
+      // Take the last bike apart and build this one.
+      for (const entry of Object.values(parts)) {
+        for (const mesh of entry.group.children) mesh.geometry.dispose();
+        entry.group.clear();
+        for (const made of entry.materials) made.dispose();
+        entry.materials = [];
+      }
+      cache = {}; paints.length = 0;
+      build(style);
+      bikeGroup.position.y = 0; bikeGroup.updateMatrixWorld(true);
+      const lowest = new THREE.Box3().setFromObject(bikeGroup).min.y;
+      bikeGroup.position.y = -lowest;   // tires on the ground whatever their size
+      bikeGroup.updateMatrixWorld(true);
+      for (const [id, entry] of Object.entries(parts)) {
+        entry.baseAnchor.copy(entry.anchor);
+        entry.anchor.y += bikeGroup.position.y;
+        const side = entry.baseAnchor.z < -0.01 ? -1 : 1;
+        markers[id].position.copy(entry.anchor).add(V(0, 0.05, side * 0.1));
+      }
     }
-    for (let index = paints.length - 1; index >= 0; index--) if (paints[index].userData.extra) paints.splice(index, 1);
-    building = true;
-    try { STYLES[style](); } finally { building = false; }
     for (const made of paints) made.color.set(colour);
-    // Parts moved, so the points the camera and the markers aim at move too.
-    bikeGroup.position.y = 0; bikeGroup.updateMatrixWorld(true);
-    const lowest = new THREE.Box3().setFromObject(bikeGroup).min.y;
-    bikeGroup.position.y = -lowest;   // wheels on the ground whatever their size
-    bikeGroup.updateMatrixWorld(true);
-    for (const [id, entry] of Object.entries(parts)) {
-      entry.group.updateMatrixWorld(true);
-      entry.anchor.copy(entry.baseAnchor).applyMatrix4(entry.group.matrixWorld);
-      const side = entry.baseAnchor.z < -0.01 ? -1 : 1;
-      markers[id].position.copy(entry.anchor).add(V(0, 0.05, side * 0.14));
-    }
+    const rebuilt = shown.style !== style;
     shown = { style, colour };
+    return rebuilt;
   }
   applyStyle("naked", "#1f6feb");
 
@@ -1439,9 +1744,10 @@ async function startViewer() {
   return {
     // Reshape and recolour the model for the rider's bike.
     setBike(style, colour) {
-      const before = shown.style;
-      applyStyle(style, colour);
-      if (before !== shown.style && current.selected) this.focus(current.selected);
+      if (!applyStyle(style, colour)) return;
+      // A different bike was built: its parts are new, so tint and aim again.
+      this.paint(current.statuses, current.selected);
+      if (current.selected) this.focus(current.selected);
     },
     // Tint each part by status; dim the others when one is selected.
     paint(statuses, selectedId) {

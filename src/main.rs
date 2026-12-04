@@ -750,6 +750,8 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                                         "paddock_and_gear": paddock,
                                         "rides": ride_store.list(email).await,
                                         "community_posts": meetup_board.posted_by(email).await,
+                                        "ride_thread_messages": meetup_board.updates_by(email).await,
+                                        "connected_accounts": meetup_board.accounts_of(email).await,
                                         "clubs_you_listed": meetup_board.clubs_added_by(email).await,
                                     });
                                     ("200 OK", "application/json", export.to_string())
@@ -794,8 +796,10 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                     }
                 } else if request_line.starts_with("POST /api/road/conditions")
                     || request_line.starts_with("POST /api/rides")
+                    || request_line.starts_with("POST /api/places/")
                     || request_line.starts_with("POST /api/community/meetups")
                     || request_line.starts_with("POST /api/community/clubs")
+                    || request_line.starts_with("POST /api/community/profile")
                 {
                     // The Ride and Community pages. All of it needs a signed-in rider.
                     let account = match bearer.as_deref() {
@@ -824,6 +828,32 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                             ok(serde_json::to_value(&report).unwrap_or_default())
                         }
                         (Some(_), "/api/road/conditions", None) => bad("latitude and longitude are required"),
+                        // Address search for the Ride page. The search goes out from
+                        // the server, so the map service never sees the rider's device.
+                        (Some(_), "/api/places/search", near) => {
+                            let query = payload.get("query").and_then(|value| value.as_str()).unwrap_or("").trim();
+                            let length = query.chars().count();
+                            if !(3..=120).contains(&length) || query.chars().any(char::is_control) {
+                                bad("Type at least three letters of an address or place.")
+                            } else {
+                                match web_tools::search_places(query, near).await {
+                                    Ok(places) => {
+                                        tracing::info!(count = places.len(), "place_search");
+                                        ok(serde_json::json!({"places": places}))
+                                    }
+                                    Err(message) => ("502 Bad Gateway", "application/json", serde_json::json!({"error": message}).to_string()),
+                                }
+                            }
+                        }
+                        (Some(_), "/api/places/route", Some(from)) => match (number("to_latitude"), number("to_longitude")) {
+                            (Some(lat), Some(lon)) if lat.abs() <= 90.0 && lon.abs() <= 180.0 => {
+                                let route = web_tools::road_route(from, (lat, lon)).await;
+                                tracing::info!(found = route.is_some(), "place_route");
+                                ok(serde_json::json!({"route": route}))
+                            }
+                            _ => bad("to_latitude and to_longitude are required"),
+                        },
+                        (Some(_), "/api/places/route", None) => bad("latitude and longitude are required"),
                         (Some(account), "/api/rides", _) => ok(serde_json::json!({"rides": ride_store.list(&account.email).await})),
                         (Some(account), "/api/rides/save", _) => match payload.get("ride").cloned().and_then(|ride| serde_json::from_value::<rides::Ride>(ride).ok()) {
                             None => bad("Send {\"ride\": ...}."),
@@ -855,6 +885,41 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                                 None => ("404 Not Found", "application/json", r#"{"error":"That post is no longer there."}"#.to_owned()),
                             }
                         }
+                        // A ride's own thread, and the rider's connected accounts.
+                        (Some(account), "/api/community/meetups/thread", _) => match meetup_board.thread(&account.email, id).await {
+                            Some(thread) => ok(serde_json::json!({"thread": thread})),
+                            None => ("404 Not Found", "application/json", r#"{"error":"That post is no longer there."}"#.to_owned()),
+                        },
+                        (Some(account), "/api/community/meetups/thread/post", _) => {
+                            let text = payload.get("text").and_then(|value| value.as_str()).unwrap_or("");
+                            match meetup_board.post_update(&account.email, &account.name, id, text, now_unix()).await {
+                                Ok(thread) => {
+                                    tracing::info!("ride_update_posted");
+                                    ok(serde_json::json!({"thread": thread}))
+                                }
+                                Err(reason) => bad(&reason),
+                            }
+                        }
+                        (Some(account), "/api/community/meetups/thread/delete", _) => {
+                            let update_id = payload.get("update_id").and_then(|value| value.as_str()).unwrap_or("");
+                            match meetup_board.delete_update(&account.email, id, update_id).await {
+                                Some(thread) => ok(serde_json::json!({"thread": thread})),
+                                None => ("404 Not Found", "application/json", r#"{"error":"That post is no longer there."}"#.to_owned()),
+                            }
+                        }
+                        (Some(account), "/api/community/profile", _) => {
+                            ok(serde_json::json!({"accounts": meetup_board.accounts_of(&account.email).await, "platforms": meetups::ACCOUNT_PLATFORMS}))
+                        }
+                        (Some(account), "/api/community/profile/save", _) => match payload.get("accounts").and_then(|value| value.as_object()) {
+                            None => bad("Send {\"accounts\": {\"Instagram\": \"username\", ...}}."),
+                            Some(wanted) => match meetup_board.save_accounts(&account.email, wanted).await {
+                                Ok(accounts) => {
+                                    tracing::info!(count = accounts.len(), "connected_accounts_saved");
+                                    ok(serde_json::json!({"accounts": accounts}))
+                                }
+                                Err(reason) => bad(&reason),
+                            },
+                        },
                         (Some(account), "/api/community/clubs", Some((lat, lon))) => {
                             let radius_km = number("radius_km").unwrap_or(150.0);
                             ok(serde_json::json!({"clubs": meetup_board.clubs_nearby(&account.email, lat, lon, radius_km).await}))

@@ -14,6 +14,7 @@ use std::sync::LazyLock;
 const PAGE: &str = include_str!("web/marie.html");
 const GARAGE_PAGE: &str = include_str!("web/garage.html");
 const RIDE_PAGE: &str = include_str!("web/ride.html");
+const PRIVACY_PAGE: &str = include_str!("web/privacy.html");
 const COMMUNITY_PAGE: &str = include_str!("web/community.html");
 // Shared by the pages: navigation bar, helpers, styles.
 const APP_JS: &str = include_str!("web/app.js");
@@ -26,8 +27,41 @@ const THREE_JS: &str = include_str!("web/vendor/three-0.169.0.module.min.js");
 const MANIFEST: &str = include_str!("web/marie.webmanifest");
 const SERVICE_WORKER: &str = include_str!("web/marie-sw.js");
 const VAPI_SDK: &str = include_str!("web/vendor/vapi-web-2.7.1.js");
+// The Android app (a thin wrapper around these pages), for installing on a
+// phone directly. The same build is what goes to Google Play.
+const ANDROID_APP: &[u8] = include_bytes!("web/download/surface.apk");
 const ICON_192: &[u8] = include_bytes!("web/marie-icon-192.png");
 const ICON_512: &[u8] = include_bytes!("web/marie-icon-512.png");
+
+/// The Android app's package name (`mobile/android-play`).
+const ANDROID_PACKAGE: &str = "com.cloudsurf.surface";
+/// SHA-256 fingerprint of the key the Android app is uploaded with. It is a
+/// public value (it is printed in every signed app), not a secret.
+const ANDROID_UPLOAD_KEY: &str = "95:7F:9E:A9:76:DD:75:BF:33:23:9C:D3:3B:FE:A1:CF:37:6D:44:81:52:30:24:9A:47:49:45:02:F3:23:BE:53";
+
+/// `/.well-known/assetlinks.json`: tells Android that the Surface app may
+/// show this site full screen, with no browser bar. It lists the signing
+/// keys that count as "the Surface app": the upload key above, plus any in
+/// `ANDROID_CERT_FINGERPRINTS` (comma-separated). Google Play re-signs apps
+/// with its own key, so that key's fingerprint, shown in the Play Console
+/// under App integrity, has to be added there once the app is on Play.
+static ASSET_LINKS: LazyLock<String> = LazyLock::new(|| asset_links(&std::env::var("ANDROID_CERT_FINGERPRINTS").unwrap_or_default()));
+
+fn asset_links(extra: &str) -> String {
+    let mut fingerprints = vec![ANDROID_UPLOAD_KEY.to_owned()];
+    for fingerprint in extra.split(',').map(|text| text.trim().to_uppercase()) {
+        // 32 bytes as colon-separated hex; anything else is ignored.
+        let well_formed = fingerprint.len() == 95 && fingerprint.split(':').count() == 32 && fingerprint.split(':').all(|pair| pair.len() == 2 && pair.bytes().all(|byte| byte.is_ascii_hexdigit()));
+        if well_formed && !fingerprints.contains(&fingerprint) {
+            fingerprints.push(fingerprint);
+        }
+    }
+    serde_json::json!([{
+        "relation": ["delegate_permission/common.handle_all_urls"],
+        "target": {"namespace": "android_app", "package_name": ANDROID_PACKAGE, "sha256_cert_fingerprints": fingerprints}
+    }])
+    .to_string()
+}
 
 /// A static response: content type, cache policy, body.
 pub struct Asset {
@@ -107,6 +141,8 @@ pub fn asset(request_line: &str) -> Option<Asset> {
         "/marie" | "/marie/" | "/marie/index.html" => ("text/html; charset=utf-8", "no-cache", PAGE.as_bytes()),
         "/marie/garage" | "/marie/garage/" => ("text/html; charset=utf-8", "no-cache", GARAGE_PAGE.as_bytes()),
         "/marie/ride" | "/marie/ride/" => ("text/html; charset=utf-8", "no-cache", RIDE_PAGE.as_bytes()),
+        "/marie/privacy" | "/marie/privacy/" => ("text/html; charset=utf-8", "no-cache", PRIVACY_PAGE.as_bytes()),
+        "/.well-known/assetlinks.json" => ("application/json", "public, max-age=3600", ASSET_LINKS.as_bytes()),
         "/marie/community" | "/marie/community/" => ("text/html; charset=utf-8", "no-cache", COMMUNITY_PAGE.as_bytes()),
         "/marie/app.js" => ("text/javascript; charset=utf-8", "no-cache", APP_JS.as_bytes()),
         "/marie/app.css" => ("text/css; charset=utf-8", "no-cache", APP_CSS.as_bytes()),
@@ -116,6 +152,7 @@ pub fn asset(request_line: &str) -> Option<Asset> {
         "/marie/manifest.webmanifest" => ("application/manifest+json", "no-cache", MANIFEST.as_bytes()),
         "/marie/sw.js" => ("text/javascript; charset=utf-8", "no-cache", SERVICE_WORKER.as_bytes()),
         "/marie/vapi.js" => ("text/javascript; charset=utf-8", "public, max-age=86400", VAPI_SDK.as_bytes()),
+        "/download/surface.apk" => ("application/vnd.android.package-archive", "no-cache", ANDROID_APP),
         "/marie/icon-192.png" => ("image/png", "public, max-age=86400", ICON_192),
         "/marie/icon-512.png" => ("image/png", "public, max-age=86400", ICON_512),
         _ => return None,
@@ -171,6 +208,35 @@ mod tests {
         // Report-only on purpose: enforcing it stops Marie's calls (see `page_policy`).
         assert!(marie.starts_with("Content-Security-Policy-Report-Only: ") && marie.contains("https://api.vapi.ai") && marie.contains("report-uri /api/csp-report"));
         assert_eq!(asset("GET /marie/app.js HTTP/1.1").unwrap().content_security_policy, "");
+    }
+
+    #[test]
+    fn android_is_told_which_app_may_show_the_site_full_screen() {
+        let served = asset("GET /.well-known/assetlinks.json HTTP/1.1").expect("asset links");
+        assert_eq!(served.content_type, "application/json");
+        let links: serde_json::Value = serde_json::from_slice(served.body).unwrap();
+        assert_eq!(links[0]["target"]["package_name"], "com.cloudsurf.surface");
+        assert_eq!(links[0]["relation"][0], "delegate_permission/common.handle_all_urls");
+        assert_eq!(links[0]["target"]["sha256_cert_fingerprints"][0], ANDROID_UPLOAD_KEY);
+        // Extra keys (Google Play's) come from the environment; junk is ignored.
+        let play = "AA:".repeat(31) + "AA";
+        let with_play: serde_json::Value = serde_json::from_str(&asset_links(&format!(" {} , not-a-fingerprint, {}", play.to_lowercase(), ANDROID_UPLOAD_KEY))).unwrap();
+        assert_eq!(with_play[0]["target"]["sha256_cert_fingerprints"], serde_json::json!([ANDROID_UPLOAD_KEY, play]));
+    }
+
+    #[test]
+    fn the_privacy_page_is_served_and_runs_no_script() {
+        let page = asset("GET /marie/privacy HTTP/1.1").expect("privacy page");
+        let html = std::str::from_utf8(page.body).unwrap();
+        assert!(html.contains("Privacy") && !html.contains("<script"));
+    }
+
+    #[test]
+    fn the_android_app_can_be_downloaded() {
+        let app = asset("GET /download/surface.apk HTTP/1.1").expect("apk");
+        assert_eq!(app.content_type, "application/vnd.android.package-archive");
+        assert_eq!(&app.body[..2], b"PK", "an APK is a zip archive");
+        assert!(app.body.len() > 100_000);
     }
 
     #[test]

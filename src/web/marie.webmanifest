@@ -1,7 +1,7 @@
 {
-  "name": "Marie · Surface voice assistant",
-  "short_name": "Marie",
-  "description": "Talk to Marie, the Surface voice assistant for riders.",
+  "name": "Surface",
+  "short_name": "Surface",
+  "description": "Surface: Marie, your ride, your garage and your community.",
   "id": "/marie/",
   "start_url": "/marie/",
   "scope": "/marie/",
@@ -10,8 +10,23 @@
   "background_color": "#0b0b0f",
   "theme_color": "#0b0b0f",
   "icons": [
-    { "src": "/marie/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "/marie/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "/marie/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    {
+      "src": "/marie/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/marie/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/marie/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
   ]
 }
