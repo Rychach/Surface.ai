@@ -12,6 +12,7 @@ mod knowledge;
 mod live;
 mod marie_llm;
 mod meetups;
+mod music;
 mod memory;
 mod navigation;
 mod owner_manual;
@@ -484,6 +485,10 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
     let meetup_board = Arc::new(
         meetups::MeetupBoard::load(env::var("HUD_COMMUNITY_PATH").map(std::path::PathBuf::from).unwrap_or_else(|_| std::path::PathBuf::from("data/community.json"))).await,
     );
+    // Song identification: Spotify links and the recognition service.
+    let music_service = Arc::new(
+        music::MusicService::load(env::var("HUD_MUSIC_PATH").map(std::path::PathBuf::from).unwrap_or_else(|_| std::path::PathBuf::from("data/music.json"))).await,
+    );
     // Owner's manuals the rider supplied (git-ignored data, never in the code).
     let manuals_dir = env::var("HUD_MANUALS_DIR").unwrap_or_else(|_| "data/manuals".to_owned());
     let owner_manuals = Arc::new(owner_manual::OwnerManuals::load_dir(std::path::Path::new(&manuals_dir)));
@@ -491,6 +496,7 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
     let voice_agent_state = voice_tools::VoiceAgentState::new(Arc::clone(&latest), Arc::clone(&hazards))
         .with_memory(Arc::clone(&rider_memory))
         .with_garage(Arc::clone(&garage_store))
+        .with_music(Arc::clone(&music_service))
         .with_manuals(owner_manuals);
     let voice_port = env::var("HUD_VOICE_PORT")
         .ok()
@@ -521,6 +527,7 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
             path_of("HUD_GARAGE_PATH", "data/garage.json"),
             path_of("HUD_RIDES_PATH", "data/rides.json"),
             path_of("HUD_COMMUNITY_PATH", "data/community.json"),
+            path_of("HUD_MUSIC_PATH", "data/music.json"),
         ];
         for file in files {
             match secure_store::encrypt_existing(&file) {
@@ -869,6 +876,67 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                         }
                         (Some(account), "/api/community/clubs/delete", _) => ok(serde_json::json!({"deleted": meetup_board.remove_club(&account.email, id).await})),
                         (Some(account), "/api/community/meetups/delete", _) => ok(serde_json::json!({"deleted": meetup_board.delete(&account.email, id).await})),
+                        _ => ("404 Not Found", "application/json", r#"{"error":"not found"}"#.to_owned()),
+                    }
+                } else if request_line.starts_with("GET /api/music/spotify/callback") {
+                    // Spotify sends the rider's browser back here after they approve
+                    // (or refuse). The `state` value says which rider started it.
+                    let target = request_line.split_whitespace().nth(1).unwrap_or("");
+                    let query = target.split_once('?').map(|(_, query)| query).unwrap_or("");
+                    let value = |name: &str| {
+                        query.split('&').filter_map(|pair| pair.split_once('=')).find(|(key, _)| *key == name)
+                            .map(|(_, value)| urlencoding::decode(value).map(|text| text.into_owned()).unwrap_or_default()).unwrap_or_default()
+                    };
+                    let outcome = match vapi_agent_state.music.as_deref() {
+                        Some(music) if value("error").is_empty() => music.finish_spotify(&value("state"), &value("code")).await,
+                        Some(_) => Err("Spotify wasn't connected: the request was declined.".to_owned()),
+                        None => Err("Song identification is turned off on this server.".to_owned()),
+                    };
+                    // A plain page with no script: fixed text only, nothing from the request is shown.
+                    let (heading, detail) = match &outcome {
+                        Ok(()) => ("Spotify is connected", "Marie can now tell you what's playing. You can close this page and go back to Surface."),
+                        Err(_) => ("Spotify wasn't connected", "Go back to Surface and try again from your account panel."),
+                    };
+                    if let Err(reason) = &outcome {
+                        tracing::info!(reason = %reason, "spotify_connect_failed");
+                    }
+                    let page = format!("<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Surface</title><body style=\"margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0b0f;color:#f4f4f6;font:17px system-ui,sans-serif\"><main style=\"max-width:28rem;padding:24px;text-align:center\"><h1 style=\"font-size:24px\">{heading}</h1><p style=\"color:#a2a2b0\">{detail}</p><p><a href=\"/marie/\" style=\"color:#f4f4f6\">Back to Surface</a></p></main></body></html>");
+                    ("200 OK", "text/html; charset=utf-8", page)
+                } else if request_line.starts_with("POST /api/music/") {
+                    // Song identification: connect Spotify, or hand in a recorded clip.
+                    let payload = serde_json::from_slice::<serde_json::Value>(body).unwrap_or(serde_json::Value::Null);
+                    let path = request_line.split_whitespace().nth(1).unwrap_or("");
+                    match (&rider, vapi_agent_state.music.as_deref(), path) {
+                        (None, _, _) => sign_in_first(),
+                        (Some(_), None, _) => ("503 Service Unavailable", "application/json", r#"{"error":"Song identification is turned off on this server."}"#.to_owned()),
+                        (Some(account), Some(music), "/api/music/status") => ("200 OK", "application/json", music.status(&account.email).await.to_string()),
+                        (Some(account), Some(music), "/api/music/spotify/start") => match music.start_spotify(&account.email).await {
+                            Ok(url) => ("200 OK", "application/json", serde_json::json!({"url": url}).to_string()),
+                            Err(reason) => ("400 Bad Request", "application/json", serde_json::json!({"error": reason}).to_string()),
+                        },
+                        (Some(account), Some(music), "/api/music/spotify/disconnect") => {
+                            ("200 OK", "application/json", serde_json::json!({"disconnected": music.disconnect_spotify(&account.email).await}).to_string())
+                        }
+                        (Some(account), Some(music), "/api/music/identify") => {
+                            // The clip the phone recorded because Marie asked it to listen.
+                            let session_id = payload.get("surface_session").and_then(|value| value.as_str()).unwrap_or("");
+                            let mime = payload.get("mime").and_then(|value| value.as_str()).unwrap_or("audio/webm");
+                            let clip = payload.get("audio_base64").and_then(|value| value.as_str())
+                                .and_then(|text| base64::engine::general_purpose::STANDARD.decode(text).ok());
+                            let answer = match clip {
+                                None => serde_json::json!({"status": "no_answer", "message": "The recording didn't arrive intact. The rider can try again."}),
+                                Some(clip) => match music.recognise(clip, mime).await {
+                                    Ok(Some(song)) => serde_json::json!({"status": "ok", "source": "listening", "title": song.title, "artist": song.artist, "album": song.album}),
+                                    Ok(None) => serde_json::json!({"status": "not_recognised", "message": "The song wasn't recognised. It may be too quiet, too noisy, or not in the catalogue."}),
+                                    Err(reason) => serde_json::json!({"status": "unavailable", "message": reason}),
+                                },
+                            };
+                            tracing::info!(status = %answer["status"].as_str().unwrap_or(""), "song_clip_checked");
+                            match vapi_sessions.deliver_song(session_id, account, answer.clone()).await {
+                                Ok(()) => ("200 OK", "application/json", answer.to_string()),
+                                Err(_) => ("404 Not Found", "application/json", r#"{"error":"voice session not found"}"#.to_owned()),
+                            }
+                        }
                         _ => ("404 Not Found", "application/json", r#"{"error":"not found"}"#.to_owned()),
                     }
                 } else if request_line.starts_with("GET /api/bikes/") {

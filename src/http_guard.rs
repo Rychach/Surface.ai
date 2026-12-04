@@ -279,7 +279,7 @@ pub fn classify(request_line: &str) -> Class {
         Class::Register
     } else if path.starts_with("/api/auth/") || path.starts_with("/api/account/") {
         Class::Auth
-    } else if path.starts_with("/api/bikes/") || path.starts_with("/api/road/") || path.starts_with("/api/csp-report") {
+    } else if path.starts_with("/api/bikes/") || path.starts_with("/api/road/") || path.starts_with("/api/csp-report") || path.starts_with("/api/music/") {
         Class::Upstream
     } else {
         Class::General
