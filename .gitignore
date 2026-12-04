@@ -29,3 +29,5 @@ secrets/
 
 # Claude Code worktrees (other sessions work in these; never part of the project)
 /.claude/worktrees/
+# The Android app served at /download/surface.apk is part of the build.
+!/src/web/download/surface.apk

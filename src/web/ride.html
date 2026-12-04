@@ -33,6 +33,28 @@
     </div>
 
     <div class="card">
+      <h2>Where to?</h2>
+      <form class="actions" id="placeForm" style="margin-top:0">
+        <input id="placeQuery" type="text" inputmode="search" enterkeyhint="search" autocomplete="off" maxlength="120" placeholder="Address or place" aria-label="Address or place" style="flex:1;min-width:0">
+        <button class="ghost" id="placeGo" type="submit">Search</button>
+      </form>
+      <p class="note-line hidden" id="placeNote" role="status" aria-live="polite"></p>
+      <ul class="items" id="placeResults" style="margin-top:10px"></ul>
+      <div class="hidden" id="routeBox">
+        <div class="item">
+          <div class="title" id="routeName"></div>
+          <div class="meta" id="routeMeta"></div>
+        </div>
+        <div class="actions">
+          <a class="primary" id="navGoogle" target="_blank" rel="noopener" style="text-align:center;text-decoration:none;color:inherit">Start in Google Maps</a>
+          <a class="ghost" id="navWaze" target="_blank" rel="noopener" style="text-decoration:none;color:inherit">Waze</a>
+          <button class="ghost" id="routeClear" type="button">Clear</button>
+        </div>
+        <p class="note-line">Turn-by-turn directions open in your maps app. Press Start ride here as well to log the ride.</p>
+      </div>
+    </div>
+
+    <div class="card">
       <div class="stats">
         <div class="stat"><div class="value" id="speed">–</div><div class="label" id="speedUnit">mph</div></div>
         <div class="stat"><div class="value" id="rideDistance">–</div><div class="label" id="distanceUnit">mi</div></div>
@@ -257,6 +279,74 @@ $("speak").onchange = () => {
   state.speak = $("speak").checked; store.set("marie.ride.speak", state.speak);
   if (state.speak && "speechSynthesis" in window) speechSynthesis.speak(new SpeechSynthesisUtterance("Spoken alerts are on."));
 };
+
+// ---- Finding an address and routing to it ----------------------------------
+let routeLayer = null;
+function placeNote(text) { $("placeNote").textContent = text || ""; $("placeNote").classList.toggle("hidden", !text); }
+function clearRoute() {
+  if (routeLayer) { routeLayer.remove(); routeLayer = null; }
+  state.destination = null;
+  $("routeBox").classList.add("hidden");
+}
+function durationText(minutes) {
+  if (minutes < 60) return `${Math.max(1, Math.round(minutes))} min`;
+  return `${Math.floor(minutes / 60)} h ${Math.round(minutes % 60)} min`;
+}
+async function searchPlaces(event) {
+  event.preventDefault();
+  const query = $("placeQuery").value.trim();
+  if (query.length < 3) return placeNote("Type at least three letters of an address or place.");
+  if (!token()) return placeNote("Sign in to search for addresses.");
+  $("placeGo").disabled = true; placeNote("Searching…"); $("placeResults").replaceChildren();
+  try {
+    const body = { query };
+    const near = state.position || lastPosition();
+    if (near) { body.latitude = near.lat; body.longitude = near.lon; }
+    const { places } = await api("/api/places/search", body);
+    placeNote(places.length ? "" : "Nothing found. Try adding the city, or check the spelling.");
+    for (const place of places) {
+      const item = el("li", "item");
+      const pick = el("button", "ghost"); pick.type = "button"; pick.style.cssText = "width:100%;text-align:left;border:0;padding:0";
+      pick.append(el("div", "title", place.name));
+      const from = state.position ? ` · ${distanceText(kmBetween(state.position, { lat: place.latitude, lon: place.longitude }))} away` : "";
+      pick.append(el("div", "meta", `${place.detail}${from}`));
+      pick.onclick = () => choosePlace(place);
+      item.append(pick); $("placeResults").append(item);
+    }
+  } catch (error) { placeNote(error.status === 401 ? "Your sign-in has expired. Sign in again to search." : error.message); }
+  finally { $("placeGo").disabled = false; }
+}
+async function choosePlace(place) {
+  clearRoute();
+  $("placeResults").replaceChildren(); placeNote("");
+  state.destination = place; state.follow = false;
+  const to = [place.latitude, place.longitude], at = `${place.latitude.toFixed(6)},${place.longitude.toFixed(6)}`;
+  $("routeName").textContent = place.name;
+  $("routeMeta").textContent = place.detail;
+  $("navGoogle").href = `https://www.google.com/maps/dir/?api=1&destination=${at}&travelmode=driving`;
+  $("navWaze").href = `https://waze.com/ul?ll=${at}&navigate=yes`;
+  $("routeBox").classList.remove("hidden");
+  if (map) {
+    routeLayer = L.layerGroup().addTo(map);
+    L.circleMarker(to, { radius: 9, color: "#0b0b0f", weight: 2, fillColor: "#e8453c", fillOpacity: 1 }).bindPopup(el("b", "", place.name)).addTo(routeLayer);
+    map.setView(to, 14);
+  }
+  const from = state.position;
+  if (!from) { $("routeMeta").textContent = `${place.detail} · Waiting for your location to work out the route.`; return; }
+  $("routeMeta").textContent = `${place.detail} · Working out the route…`;
+  let route = null;
+  try { route = (await api("/api/places/route", { latitude: from.lat, longitude: from.lon, to_latitude: place.latitude, to_longitude: place.longitude })).route; } catch {}
+  if (state.destination !== place) return;   // the rider picked something else meanwhile
+  const points = route ? route.points : [[from.lat, from.lon], to];
+  if (route) $("routeMeta").textContent = `${place.detail} · ${distanceText(route.distance_km)} by road, about ${durationText(route.minutes)}`;
+  else $("routeMeta").textContent = `${place.detail} · ${distanceText(kmBetween(from, { lat: place.latitude, lon: place.longitude }))} in a straight line (couldn't work out the road route)`;
+  if (map && routeLayer) {
+    const line = L.polyline(points, { color: "#5aa2ff", weight: 5, opacity: 0.85, dashArray: route ? null : "6 8", interactive: false }).addTo(routeLayer);
+    map.fitBounds(line.getBounds(), { padding: [30, 30] });
+  }
+}
+$("placeForm").onsubmit = searchPlaces;
+$("routeClear").onclick = () => { clearRoute(); $("placeQuery").value = ""; };
 
 // ---- Reporting a hazard ----------------------------------------------------
 $("reportOpen").onclick = () => $("reportBox").classList.toggle("hidden");

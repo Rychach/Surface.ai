@@ -130,6 +130,11 @@ impl BikeLog {
     /// Checks a log sent by the page and returns a cleaned copy, or why it
     /// was refused.
     pub fn validated(mut self) -> Result<Self, String> {
+        // A log that never had its unit chosen arrives with an empty one.
+        // That is miles (the default), not a reason to refuse the save.
+        if self.unit.trim().is_empty() {
+            self.unit = "mi".to_owned();
+        }
         if self.unit != "mi" && self.unit != "km" {
             return Err("unit must be mi or km".to_owned());
         }
@@ -524,6 +529,14 @@ pub async fn write_private(path: &std::path::Path, contents: Vec<u8>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_log_with_no_unit_chosen_is_saved_in_miles() {
+        let log: BikeLog = serde_json::from_value(serde_json::json!({"odometer": null, "unit": "", "records": [], "updated_at_unix": 1})).expect("log");
+        assert_eq!(log.validated().expect("accepted").unit, "mi");
+        let odd: BikeLog = serde_json::from_value(serde_json::json!({"odometer": null, "unit": "furlongs", "records": [], "updated_at_unix": 1})).expect("log");
+        assert!(odd.validated().is_err());
+    }
 
     fn record(id: &str, part: &str, kind: Kind, title: &str) -> Record {
         Record {

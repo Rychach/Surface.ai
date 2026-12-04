@@ -60,6 +60,58 @@ pub struct Meetup {
     pub tags: Vec<String>,
     #[serde(default)]
     pub links: Vec<SocialLink>,
+    /// The ride's own thread: updates from the host and riders who are going.
+    #[serde(default)]
+    pub updates: Vec<Update>,
+}
+
+/// One message in a ride's thread.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Update {
+    pub id: String,
+    pub author_name: String,
+    pub author_email: String,
+    pub text: String,
+    pub at_unix: i64,
+}
+
+const MAX_UPDATE_CHARS: usize = 300;
+/// Messages kept per ride, and how many of them one rider may write.
+const MAX_UPDATES: usize = 200;
+const MAX_UPDATES_PER_RIDER: usize = 40;
+
+/// The platforms a rider can connect to their Surface profile.
+pub const ACCOUNT_PLATFORMS: [&str; 6] = ["Facebook", "Instagram", "TikTok", "X", "YouTube", "Insta360"];
+
+/// A rider's account on another platform, from a username or a pasted
+/// profile link. The link must belong to the platform it is filed under.
+pub fn connected_account(platform: &str, raw: &str) -> Result<SocialLink, String> {
+    let Some(platform) = ACCOUNT_PLATFORMS.iter().find(|known| known.eq_ignore_ascii_case(platform.trim())) else {
+        return Err("That platform can't be connected.".to_owned());
+    };
+    let raw = raw.trim();
+    let looks_like_link = raw.contains('/') || raw.contains("://");
+    if looks_like_link {
+        let link = social_link(raw)?;
+        if link.platform != *platform {
+            return Err(format!("That link isn't a {platform} address."));
+        }
+        return Ok(link);
+    }
+    let handle = raw.trim_start_matches('@');
+    if handle.is_empty() || handle.len() > 50 || !handle.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')) {
+        return Err(format!("Enter your {platform} username or paste your profile link."));
+    }
+    let url = match *platform {
+        "Facebook" => format!("https://www.facebook.com/{handle}"),
+        "Instagram" => format!("https://www.instagram.com/{handle}/"),
+        "TikTok" => format!("https://www.tiktok.com/@{handle}"),
+        "X" => format!("https://x.com/{handle}"),
+        "YouTube" => format!("https://www.youtube.com/@{handle}"),
+        // Insta360 profiles have no address that can be built from a name.
+        _ => return Err(format!("Paste the link to your {platform} profile.")),
+    };
+    Ok(SocialLink { platform: (*platform).to_owned(), url })
 }
 
 fn default_kind() -> String {
@@ -78,7 +130,10 @@ pub const KINDS: [&str; 3] = ["ride", "event", "meetup"];
 pub const TAGS: [&str; 10] =
     ["Chill pace", "Spirited", "Twisties", "Coffee stop", "Beginner friendly", "Bike night", "Track day", "Charity", "Overnight", "Off-road"];
 /// Platform name and the hosts that belong to it.
-const PLATFORMS: [(&str, &[&str]); 8] = [
+const PLATFORMS: [(&str, &[&str]); 11] = [
+    ("TikTok", &["tiktok.com", "www.tiktok.com", "vm.tiktok.com"]),
+    ("X", &["x.com", "www.x.com", "twitter.com", "www.twitter.com"]),
+    ("Insta360", &["insta360.com", "www.insta360.com"]),
     ("Facebook", &["facebook.com", "www.facebook.com", "m.facebook.com", "fb.me", "fb.com"]),
     ("Instagram", &["instagram.com", "www.instagram.com"]),
     ("Meetup", &["meetup.com", "www.meetup.com"]),
@@ -107,7 +162,7 @@ pub fn social_link(raw: &str) -> Result<SocialLink, String> {
     let platform = PLATFORMS.iter().find(|(_, hosts)| hosts.contains(&host.as_str())).map(|(name, _)| *name);
     match platform {
         Some(platform) => Ok(SocialLink { platform: platform.to_owned(), url: parsed.to_string() }),
-        None => Err("Links can go to Facebook, Instagram, Meetup, Eventbrite, Strava, Discord, WhatsApp or YouTube.".to_owned()),
+        None => Err("Links can go to Facebook, Instagram, TikTok, X, YouTube, Insta360, Meetup, Eventbrite, Strava, Discord or WhatsApp.".to_owned()),
     }
 }
 
@@ -190,6 +245,12 @@ pub struct MeetupBoard {
     path: Option<PathBuf>,
     meetups: RwLock<Vec<Meetup>>,
     clubs: RwLock<Vec<Club>>,
+    /// Each rider's connected accounts, by account email.
+    profiles: RwLock<std::collections::HashMap<String, Vec<SocialLink>>>,
+}
+
+fn profiles_path(path: &std::path::Path) -> PathBuf {
+    path.with_extension("profiles.json")
 }
 
 fn clubs_path(path: &std::path::Path) -> PathBuf {
@@ -200,12 +261,13 @@ impl MeetupBoard {
     pub async fn load(path: PathBuf) -> Self {
         let meetups = crate::secure_store::load_json_or_exit(&path, "the community file");
         let clubs = crate::secure_store::load_json_or_exit(&clubs_path(&path), "the clubs file");
-        Self { path: Some(path), meetups: RwLock::new(meetups), clubs: RwLock::new(clubs) }
+        let profiles = crate::secure_store::load_json_or_exit(&profiles_path(&path), "the connected accounts file");
+        Self { path: Some(path), meetups: RwLock::new(meetups), clubs: RwLock::new(clubs), profiles: RwLock::new(profiles) }
     }
 
     #[cfg(test)]
     pub fn in_memory() -> Self {
-        Self { path: None, meetups: RwLock::new(Vec::new()), clubs: RwLock::new(Vec::new()) }
+        Self { path: None, meetups: RwLock::new(Vec::new()), clubs: RwLock::new(Vec::new()), profiles: RwLock::new(Default::default()) }
     }
 
     /// What one rider sees of a meetup: no account emails, only a count and
@@ -218,7 +280,120 @@ impl MeetupBoard {
             "going": meetup.going.len() + 1, "im_going": meetup.host_email == viewer || meetup.going.iter().any(|email| email == viewer),
             "distance_km": distance_km.map(|d| (d * 10.0).round() / 10.0),
             "kind": meetup.kind, "tags": meetup.tags, "links": meetup.links, "posted_unix": meetup.created_unix,
+            "updates": meetup.updates.len(), "last_update_unix": meetup.updates.last().map(|update| update.at_unix),
         })
+    }
+
+    /// A ride's thread as one rider sees it: first names only.
+    fn thread_view(meetup: &Meetup, viewer: &str) -> Vec<Value> {
+        meetup
+            .updates
+            .iter()
+            .map(|update| {
+                json!({
+                    "id": update.id, "author": first_name(&update.author_name), "text": update.text, "at_unix": update.at_unix,
+                    "from_host": update.author_email == meetup.host_email, "mine": update.author_email == viewer,
+                    "can_delete": update.author_email == viewer || meetup.host_email == viewer,
+                })
+            })
+            .collect()
+    }
+
+    /// The thread of one ride. `None` when there is no such post.
+    pub async fn thread(&self, viewer: &str, id: &str) -> Option<Vec<Value>> {
+        let viewer = viewer.to_lowercase();
+        let meetups = self.meetups.read().await;
+        meetups.iter().find(|meetup| meetup.id == id).map(|meetup| Self::thread_view(meetup, &viewer))
+    }
+
+    /// Adds a message to a ride's thread. Only the host and riders who are
+    /// going may write, which keeps the thread about the ride.
+    pub async fn post_update(&self, email: &str, name: &str, id: &str, text: &str, now: i64) -> Result<Vec<Value>, String> {
+        let email = email.to_lowercase();
+        let text = clean(text, MAX_UPDATE_CHARS);
+        if text.is_empty() {
+            return Err("Write a message first.".to_owned());
+        }
+        let thread = {
+            let mut meetups = self.meetups.write().await;
+            let Some(meetup) = meetups.iter_mut().find(|meetup| meetup.id == id) else {
+                return Err("That post is no longer there.".to_owned());
+            };
+            if meetup.host_email != email && !meetup.going.iter().any(|going| going == &email) {
+                return Err("Tap \"I'm in\" first: the thread is for riders who are going.".to_owned());
+            }
+            if meetup.updates.iter().filter(|update| update.author_email == email).count() >= MAX_UPDATES_PER_RIDER {
+                return Err("You've reached the limit of messages on this post.".to_owned());
+            }
+            if meetup.updates.len() >= MAX_UPDATES {
+                meetup.updates.remove(0);
+            }
+            meetup.updates.push(Update {
+                id: format!("u{:x}{:08x}", now, rand::random::<u32>()),
+                author_name: name.to_owned(),
+                author_email: email.clone(),
+                text,
+                at_unix: now,
+            });
+            Self::thread_view(meetup, &email)
+        };
+        self.persist().await;
+        Ok(thread)
+    }
+
+    /// Removes a message: its author can, and so can the ride's host.
+    pub async fn delete_update(&self, email: &str, id: &str, update_id: &str) -> Option<Vec<Value>> {
+        let email = email.to_lowercase();
+        let thread = {
+            let mut meetups = self.meetups.write().await;
+            let meetup = meetups.iter_mut().find(|meetup| meetup.id == id)?;
+            let host = meetup.host_email == email;
+            meetup.updates.retain(|update| !(update.id == update_id && (host || update.author_email == email)));
+            Self::thread_view(meetup, &email)
+        };
+        self.persist().await;
+        Some(thread)
+    }
+
+    /// Everything the rider wrote in ride threads, for "Download my data".
+    pub async fn updates_by(&self, email: &str) -> Vec<Value> {
+        let email = email.to_lowercase();
+        let meetups = self.meetups.read().await;
+        meetups
+            .iter()
+            .flat_map(|meetup| meetup.updates.iter().filter(|update| update.author_email == email).map(|update| json!({"on": meetup.title, "text": update.text, "at_unix": update.at_unix})))
+            .collect()
+    }
+
+    /// The rider's connected accounts.
+    pub async fn accounts_of(&self, email: &str) -> Vec<SocialLink> {
+        self.profiles.read().await.get(&email.to_lowercase()).cloned().unwrap_or_default()
+    }
+
+    /// Replaces the rider's connected accounts with what the page sent: a
+    /// username or link per platform, empty to disconnect.
+    pub async fn save_accounts(&self, email: &str, wanted: &serde_json::Map<String, Value>) -> Result<Vec<SocialLink>, String> {
+        let mut accounts: Vec<SocialLink> = Vec::new();
+        for platform in ACCOUNT_PLATFORMS {
+            let entry = wanted.iter().find(|(key, _)| key.eq_ignore_ascii_case(platform)).and_then(|(_, value)| value.as_str()).unwrap_or("").trim();
+            if !entry.is_empty() {
+                accounts.push(connected_account(platform, entry)?);
+            }
+        }
+        {
+            let mut profiles = self.profiles.write().await;
+            if accounts.is_empty() {
+                profiles.remove(&email.to_lowercase());
+            } else {
+                profiles.insert(email.to_lowercase(), accounts.clone());
+            }
+        }
+        if let Some(path) = &self.path {
+            if let Ok(snapshot) = serde_json::to_vec_pretty(&*self.profiles.read().await) {
+                crate::garage::write_private(&profiles_path(path), snapshot).await;
+            }
+        }
+        Ok(accounts)
     }
 
     /// A club is stored near where its lister was standing, which may be
@@ -343,7 +518,17 @@ impl MeetupBoard {
             .filter(|(meetup, distance)| *distance <= radius_km || meetup.host_email == viewer)
             .collect();
         found.sort_by_key(|(meetup, _)| meetup.starts_unix);
-        found.into_iter().take(100).map(|(meetup, distance)| Self::view(meetup, &viewer, Some(distance))).collect()
+        let profiles = self.profiles.read().await;
+        found
+            .into_iter()
+            .take(100)
+            .map(|(meetup, distance)| {
+                let mut view = Self::view(meetup, &viewer, Some(distance));
+                // The accounts the host chose to connect, shown with their posts.
+                view["host_accounts"] = json!(profiles.get(&meetup.host_email).cloned().unwrap_or_default());
+                view
+            })
+            .collect()
     }
 
     pub async fn create(&self, host_email: &str, host_name: &str, new: NewMeetup, now: i64) -> Result<Value, String> {
@@ -400,6 +585,7 @@ impl MeetupBoard {
                 kind: new.kind.clone(),
                 tags,
                 links,
+                updates: Vec::new(),
             };
             meetups.push(meetup.clone());
             meetup
@@ -461,6 +647,57 @@ mod tests {
 
     fn new(title: &str, starts: i64) -> NewMeetup {
         NewMeetup { title: title.to_owned(), details: "Coffee, then the coast road.".to_owned(), place: "Example Cafe".to_owned(), latitude: 37.80, longitude: -122.27, starts_unix: starts, kind: "ride".to_owned(), tags: Vec::new(), links: Vec::new() }
+    }
+
+    #[tokio::test]
+    async fn a_ride_thread_is_for_the_host_and_riders_who_are_going() {
+        let board = MeetupBoard::in_memory();
+        let id = board.create("host@example.com", "Sam Rivera", new("Sunday coast ride", NOW + 86_400), NOW).await.unwrap()["id"].as_str().unwrap().to_owned();
+        assert!(board.post_update("guest@example.com", "Alex Kim", &id, "Can I bring a friend?", NOW).await.is_err(), "not going yet");
+        board.set_going("guest@example.com", &id, true).await.unwrap();
+        board.post_update("Host@example.com", "Sam Rivera", &id, "  Leaving at 9 sharp\u{7}  ", NOW + 1).await.unwrap();
+        let thread = board.post_update("guest@example.com", "Alex Kim", &id, "See you there", NOW + 2).await.unwrap();
+        assert_eq!(thread.len(), 2);
+        assert_eq!((thread[0]["author"].as_str(), thread[0]["text"].as_str(), thread[0]["from_host"].as_bool()), (Some("Sam"), Some("Leaving at 9 sharp"), Some(true)));
+        assert_eq!((thread[1]["mine"].as_bool(), thread[0]["can_delete"].as_bool()), (Some(true), Some(false)));
+        let text = serde_json::to_string(&board.thread("other@example.com", &id).await.unwrap()).unwrap();
+        assert!(!text.contains("example.com") && !text.contains("Rivera") && !text.contains("Kim"), "first names only: {text}");
+        assert!(board.post_update("host@example.com", "Sam", &id, "   ", NOW).await.is_err());
+        assert!(board.post_update("host@example.com", "Sam", "missing", "hi", NOW).await.is_err());
+        // A guest can't delete the host's message; the host can delete anyone's.
+        let host_message = thread[0]["id"].as_str().unwrap();
+        let guest_message = thread[1]["id"].as_str().unwrap();
+        assert_eq!(board.delete_update("guest@example.com", &id, host_message).await.unwrap().len(), 2);
+        assert_eq!(board.delete_update("host@example.com", &id, guest_message).await.unwrap().len(), 1);
+        let seen = board.nearby("other@example.com", 37.77, -122.42, 50.0, NOW).await;
+        assert_eq!(seen[0]["updates"].as_u64(), Some(1));
+        assert_eq!(board.updates_by("host@example.com").await.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn connected_accounts_come_from_usernames_or_matching_links() {
+        assert_eq!(connected_account("instagram", "@example.rider").unwrap().url, "https://www.instagram.com/example.rider/");
+        assert_eq!(connected_account("TikTok", "example_rider").unwrap().url, "https://www.tiktok.com/@example_rider");
+        assert_eq!(connected_account("X", "https://twitter.com/example").unwrap().platform, "X");
+        assert_eq!(connected_account("Insta360", "www.insta360.com/user/example").unwrap().platform, "Insta360");
+        assert!(connected_account("Insta360", "example").is_err(), "needs a link");
+        assert!(connected_account("Facebook", "https://www.instagram.com/example").is_err(), "wrong platform");
+        assert!(connected_account("YouTube", "https://evil.example/@me").is_err());
+        assert!(connected_account("Instagram", "bad name!").is_err());
+        assert!(connected_account("Myspace", "example").is_err());
+
+        let board = MeetupBoard::in_memory();
+        let wanted = serde_json::json!({"Instagram": "example.rider", "YouTube": "@examplerides", "Facebook": ""});
+        let saved = board.save_accounts("Host@example.com", wanted.as_object().unwrap()).await.unwrap();
+        assert_eq!(saved.iter().map(|link| link.platform.as_str()).collect::<Vec<_>>(), ["Instagram", "YouTube"]);
+        assert_eq!(board.accounts_of("host@example.com").await.len(), 2);
+        board.create("host@example.com", "Sam Rivera", new("Sunday coast ride", NOW + 86_400), NOW).await.unwrap();
+        let seen = board.nearby("other@example.com", 37.77, -122.42, 50.0, NOW).await;
+        assert_eq!(seen[0]["host_accounts"].as_array().map(Vec::len), Some(2));
+        assert!(board.save_accounts("host@example.com", serde_json::json!({"X": "not a handle"}).as_object().unwrap()).await.is_err());
+        assert_eq!(board.accounts_of("host@example.com").await.len(), 2, "a refused save changes nothing");
+        board.save_accounts("host@example.com", &serde_json::Map::new()).await.unwrap();
+        assert!(board.accounts_of("host@example.com").await.is_empty());
     }
 
     #[tokio::test]

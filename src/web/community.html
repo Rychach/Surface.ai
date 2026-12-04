@@ -57,6 +57,20 @@
   .post .bar button, .post .bar a { flex: 1; background: none; border: 0; padding: 12px 6px; font-size: 14px; font-weight: 600; color: var(--muted); text-align: center; text-decoration: none; }
   .post .bar > * + * { border-left: 1px solid var(--line); }
   .post .bar .on { color: var(--ok); }
+  .host-accounts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+  .host-accounts .social { padding: 4px 9px; font-size: 13px; border-radius: 999px; }
+  .thread { border-top: 1px solid var(--line); padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+  .thread .msg { display: flex; gap: 10px; align-items: flex-start; }
+  .thread .msg .avatar { width: 30px; height: 30px; font-size: 13px; }
+  .thread .bubble { flex: 1; min-width: 0; background: var(--bg); border: 1px solid var(--line); border-radius: 14px; padding: 8px 12px; }
+  .thread .bubble .by { font-size: 13px; font-weight: 700; }
+  .thread .bubble .by span { font-weight: 400; color: var(--muted); }
+  .thread .bubble .text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; }
+  .thread form { display: flex; gap: 8px; }
+  .thread form input { flex: 1; min-width: 0; }
+  .thread .empty { margin: 0; }
+  .accounts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .accounts .social.off { color: var(--muted); border-style: dashed; background: none; }
   .going { font-size: 14px; }
   .going b { font-weight: 700; }
 
@@ -90,6 +104,12 @@
     <button type="button" id="postOpen">Planning a ride or event? Share it…</button>
   </div>
 
+  <div class="card hidden" id="accountsCard">
+    <div class="section-head" style="margin:0"><h2>Your accounts</h2><button class="link-btn" type="button" id="accountsOpen">Connect</button></div>
+    <p class="sub" id="accountsSub">Connect your social accounts so riders can find you from your posts.</p>
+    <div class="accounts" id="accounts"></div>
+  </div>
+
   <div class="section-head"><h2>Clubs and pages</h2><button class="link-btn" type="button" id="clubOpen">Add one</button></div>
   <div class="clubs" id="clubs"></div>
   <p class="empty hidden" id="clubsEmpty"></p>
@@ -99,7 +119,7 @@
   <div class="posts" id="posts"></div>
   <p class="empty" id="postsEmpty">Waiting for your location.</p>
 
-  <p class="note-line">Posts and links come from riders and aren't reviewed before they appear. Links open the event or page on its own platform; Surface doesn't read your Facebook or Instagram. Meet in public places and ride your own ride.</p>
+  <p class="note-line">Posts and links come from riders and aren't reviewed before they appear. Links open the event, page or profile on its own platform; Surface doesn't sign in to or read your social accounts. Ride updates are written here in Surface by the host and riders who are going. Meet in public places and ride your own ride.</p>
 </div>
 
 <!-- Post a ride or event -->
@@ -118,7 +138,7 @@
     <label for="pLink1">Where is it posted? (optional)</label>
     <input id="pLink1" type="text" inputmode="url" maxlength="300" placeholder="Facebook event or page link" autocomplete="off">
     <input class="second" id="pLink2" type="text" inputmode="url" maxlength="300" placeholder="Instagram post or profile link" autocomplete="off" aria-label="A second link">
-    <p class="note-line">Facebook, Instagram, Meetup, Eventbrite, Strava, Discord, WhatsApp or YouTube links.</p>
+    <p class="note-line">Facebook, Instagram, TikTok, X, YouTube, Insta360, Meetup, Eventbrite, Strava, Discord or WhatsApp links.</p>
     <label id="pTagsLabel">Tags (optional, up to four)</label>
     <div class="pick" id="pTags" role="group" aria-labelledby="pTagsLabel"></div>
     <label for="pDetails">Details (optional)</label><textarea id="pDetails" maxlength="500" placeholder="Route, pace, where you'll stop"></textarea>
@@ -126,6 +146,21 @@
     <div class="actions">
       <button class="primary" type="submit" id="postSubmit">Post</button>
       <button class="ghost" type="button" id="postCancel">Cancel</button>
+    </div>
+  </form>
+</div>
+
+<!-- Connect social accounts -->
+<div class="sheet-backdrop hidden" id="accountsSheet">
+  <form class="sheet" id="accountsForm" role="dialog" aria-label="Connect your accounts">
+    <h2>Connect your accounts</h2>
+    <p class="sub">Enter your username or paste your profile link. They appear as buttons on rides and events you post. Leave one empty to disconnect it.</p>
+    <div id="accountFields"></div>
+    <p class="note-line">Surface only stores the link. It never asks for your password on these platforms and can't post or read anything there.</p>
+    <div class="error" id="accountsError" role="status"></div>
+    <div class="actions">
+      <button class="primary" type="submit" id="accountsSubmit">Save</button>
+      <button class="ghost" type="button" id="accountsCancel">Cancel</button>
     </div>
   </form>
 </div>
@@ -153,12 +188,13 @@
 import { $, store, el, token, api, distanceText, locate, lastPosition, loadMap, addTiles } from "/marie/app.js";
 
 const state = { position: null, located: false, posts: [], clubs: [], filter: "all", radiusKm: store.get("marie.community.radius", 150),
-  pin: null, kind: "ride", tags: new Set(), error: null };
+  pin: null, kind: "ride", tags: new Set(), error: null, accounts: [], openThreads: new Set(), threads: {} };
+const ACCOUNT_PLATFORMS = ["Facebook", "Instagram", "TikTok", "X", "YouTube", "Insta360"];
 const KINDS = [{ id: "ride", name: "Group ride" }, { id: "event", name: "Event" }, { id: "meetup", name: "Meetup" }];
 const TAGS = ["Chill pace", "Spirited", "Twisties", "Coffee stop", "Beginner friendly", "Bike night", "Track day", "Charity", "Overnight", "Off-road"];
 // Plain lettered marks in each platform's usual colour, not their logos.
 const PLATFORMS = { Facebook: ["f", "#1877f2"], Instagram: ["ig", "#c13584"], Meetup: ["m", "#ed1c40"], Eventbrite: ["e", "#f05537"], Strava: ["s", "#fc4c02"],
-  Discord: ["d", "#5865f2"], WhatsApp: ["w", "#25a244"], YouTube: ["▶", "#d32f2f"] };
+  Discord: ["d", "#5865f2"], WhatsApp: ["w", "#25a244"], YouTube: ["▶", "#d32f2f"], TikTok: ["tt", "#111"], X: ["x", "#111"], Insta360: ["360", "#c9a400"] };
 const COVERS = { ride: ["#7a1f1a", "#2a1a3a"], event: ["#1d3f7a", "#2a1a3a"], meetup: ["#1f5a43", "#17303a"] };
 const AVATARS = ["#c2410c", "#1d4ed8", "#0f766e", "#7e22ce", "#b91c1c", "#4d7c0f", "#be185d", "#0369a1"];
 const avatarColour = (name) => AVATARS[[...(name || "?")].reduce((sum, letter) => sum + letter.codePointAt(0), 0) % AVATARS.length];
@@ -176,6 +212,8 @@ async function load() {
   try {
     const [board, clubs] = await Promise.all([api("/api/community/meetups", here), api("/api/community/clubs", here)]);
     state.posts = board.meetups; state.clubs = clubs.clubs; state.error = null;
+    // Threads the rider has open are refreshed with the feed.
+    await Promise.all([...state.openThreads].filter((id) => state.posts.some((post) => post.id === id)).map(loadThread));
   } catch (error) {
     state.error = error.status === 401 ? "Your sign-in has expired. Sign in again on the Marie tab." : error.message;
     if (error.status === 401) $("signin").classList.remove("hidden");
@@ -200,14 +238,14 @@ function timeUntil(unix) {
   const days = Math.round(minutes / 1440);
   return days === 1 ? "tomorrow" : `in ${days} days`;
 }
-function socialLink(link) {
+function socialLink(link, label) {
   const [mark, colour] = Object.hasOwn(PLATFORMS, link.platform) ? PLATFORMS[link.platform] : ["↗", "#555"];
   // The server only stores https links on known platforms; checked again here before it becomes a link.
   let safe; try { safe = new URL(link.url); } catch { return null; }
   if (safe.protocol !== "https:") return null;
   const anchor = el("a", "social"); anchor.href = safe.href; anchor.target = "_blank"; anchor.rel = "noopener noreferrer";
   const badge = el("span", "mark", mark); badge.style.setProperty("--brand", colour); badge.setAttribute("aria-hidden", "true");
-  anchor.append(badge, `Open on ${link.platform}`);
+  anchor.append(badge, label || `Open on ${link.platform}`);
   return anchor;
 }
 function postCard(post) {
@@ -236,6 +274,8 @@ function postCard(post) {
   if (post.tags?.length) { const tags = el("div", "tags"); for (const tag of post.tags) tags.append(el("span", "tag", tag)); body.append(tags); }
   const links = (post.links || []).map(socialLink).filter(Boolean);
   if (links.length) { const socials = el("div", "socials"); socials.append(...links); body.append(socials); }
+  const hostAccounts = (post.host_accounts || []).map((link) => socialLink(link, link.platform)).filter(Boolean);
+  if (hostAccounts.length) { const row = el("div", "host-accounts"); row.append(`${post.mine ? "You" : post.host} on`, ...hostAccounts); body.append(row); }
   const going = el("div", "going"); going.append(el("b", "", String(post.going)), ` ${post.going === 1 ? "rider" : "riders"} going`);
   body.append(going); card.append(body);
 
@@ -264,9 +304,99 @@ function postCard(post) {
       else { await navigator.clipboard.writeText(url ? `${text}\n${url}` : text); share.textContent = "Copied"; setTimeout(() => (share.textContent = "Share"), 1800); }
     } catch {}
   };
-  bar.append(directions, share); card.append(bar);
+  const open = state.openThreads.has(post.id);
+  const updates = el("button", open ? "on" : "", post.updates ? `Updates (${post.updates})` : "Updates"); updates.type = "button";
+  updates.setAttribute("aria-expanded", String(open));
+  updates.onclick = async () => {
+    if (state.openThreads.has(post.id)) { state.openThreads.delete(post.id); return render(); }
+    state.openThreads.add(post.id); render(); await loadThread(post.id); render();
+  };
+  bar.append(updates, directions, share); card.append(bar);
+  if (open) card.append(threadBox(post));
   return card;
 }
+// ---- Ride threads ----------------------------------------------------------
+async function loadThread(id) {
+  try { state.threads[id] = (await api("/api/community/meetups/thread", { id })).thread; } catch { state.threads[id] = state.threads[id] || []; }
+}
+function gotThread(post, thread) { state.threads[post.id] = thread; post.updates = thread.length; render(); }
+function threadBox(post) {
+  const box = el("div", "thread");
+  const thread = state.threads[post.id];
+  if (!thread) box.append(el("p", "empty", "Loading…"));
+  else if (!thread.length) box.append(el("p", "empty", "No updates yet. Changes of plan, meeting details and questions go here."));
+  for (const message of thread || []) {
+    const row = el("div", "msg"), bubble = el("div", "bubble"), by = el("div", "by", message.mine ? "You" : message.author);
+    const when = new Date(message.at_unix * 1000);
+    by.append(el("span", "", ` · ${message.from_host ? "host · " : ""}${when.toLocaleDateString(undefined, { month: "short", day: "numeric" })}, ${when.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`));
+    bubble.append(by, el("div", "text", message.text));
+    if (message.can_delete) {
+      const remove = el("button", "link-btn", "Delete"); remove.type = "button"; remove.style.fontSize = "12px";
+      remove.onclick = async () => { try { gotThread(post, (await api("/api/community/meetups/thread/delete", { id: post.id, update_id: message.id })).thread); } catch {} };
+      bubble.append(remove);
+    }
+    row.append(avatar(message.author), bubble); box.append(row);
+  }
+  if (post.mine || post.im_going) {
+    const form = el("form"), input = el("input"), send = el("button", "primary", "Send");
+    input.type = "text"; input.maxLength = 300; input.placeholder = "Write an update…"; input.autocomplete = "off"; input.setAttribute("aria-label", "Write an update");
+    send.type = "submit";
+    const error = el("div", "error");
+    form.onsubmit = async (event) => {
+      event.preventDefault();
+      if (!input.value.trim()) return;
+      send.disabled = true;
+      try { gotThread(post, (await api("/api/community/meetups/thread/post", { id: post.id, text: input.value })).thread); }
+      catch (failure) { error.textContent = failure.message; send.disabled = false; }
+    };
+    form.append(input, send); box.append(form, error);
+  } else box.append(el("p", "note-line", "Tap \"I'm in\" to write in this thread."));
+  return box;
+}
+// ---- Connected accounts ----------------------------------------------------
+async function loadAccounts() {
+  if (!token()) return;
+  try { state.accounts = (await api("/api/community/profile")).accounts; } catch { return; }
+  renderAccounts();
+}
+function renderAccounts() {
+  $("accountsCard").classList.remove("hidden");
+  const holder = $("accounts"); holder.replaceChildren();
+  for (const platform of ACCOUNT_PLATFORMS) {
+    const link = state.accounts.find((each) => each.platform === platform);
+    if (link) { const chip = socialLink(link, `${platform} ✓`); if (chip) holder.append(chip); continue; }
+    const add = el("button", "social off", `+ ${platform}`); add.type = "button"; add.onclick = () => openAccounts(platform);
+    holder.append(add);
+  }
+  const count = state.accounts.length;
+  $("accountsOpen").textContent = count ? "Manage" : "Connect";
+  $("accountsSub").textContent = count ? `${count} connected. They appear on rides and events you post.` : "Connect your social accounts so riders can find you from your posts.";
+}
+function openAccounts(focus) {
+  const fields = $("accountFields"); fields.replaceChildren();
+  for (const platform of ACCOUNT_PLATFORMS) {
+    const id = `acct${platform}`, label = el("label", "", platform), input = el("input");
+    label.htmlFor = id; input.id = id; input.type = "text"; input.maxLength = 300; input.autocomplete = "off"; input.autocapitalize = "none"; input.spellcheck = false;
+    input.placeholder = platform === "Insta360" ? "Link to your Insta360 Community profile" : "Username or profile link";
+    input.value = state.accounts.find((each) => each.platform === platform)?.url || "";
+    fields.append(label, input);
+  }
+  $("accountsError").textContent = ""; $("accountsSheet").classList.remove("hidden");
+  $(`acct${typeof focus === "string" ? focus : ACCOUNT_PLATFORMS[0]}`).focus();
+}
+const closeAccounts = () => $("accountsSheet").classList.add("hidden");
+$("accountsOpen").onclick = openAccounts; $("accountsCancel").onclick = closeAccounts;
+$("accountsSheet").onclick = (event) => { if (event.target === $("accountsSheet")) closeAccounts(); };
+$("accountsForm").onsubmit = async (event) => {
+  event.preventDefault();
+  $("accountsSubmit").disabled = true; $("accountsError").textContent = "";
+  try {
+    const accounts = Object.fromEntries(ACCOUNT_PLATFORMS.map((platform) => [platform, $(`acct${platform}`).value.trim()]));
+    state.accounts = (await api("/api/community/profile/save", { accounts })).accounts;
+    closeAccounts(); renderAccounts(); load();
+  } catch (error) { $("accountsError").textContent = error.message; }
+  $("accountsSubmit").disabled = false;
+};
 function clubCard(club) {
   const card = el("div", "club");
   const top = el("div", "top");
@@ -395,7 +525,7 @@ $("clubForm").onsubmit = async (event) => {
   } catch (error) { $("clubError").textContent = error.message; }
   $("clubSubmit").disabled = false;
 };
-document.addEventListener("keydown", (event) => { if (event.key === "Escape") { closePost(); closeClub(); } });
+document.addEventListener("keydown", (event) => { if (event.key === "Escape") { closePost(); closeClub(); closeAccounts(); } });
 
 // ---- Start -----------------------------------------------------------------
 async function start() {
@@ -411,7 +541,7 @@ async function start() {
 const myName = store.get("marie.preferredName", "") || store.get("marie.name", "") || "You";
 $("myAvatar").textContent = myName.trim().charAt(0).toUpperCase(); $("myAvatar").style.background = avatarColour(myName);
 if (!token()) { $("signin").classList.remove("hidden"); $("composer").classList.add("hidden"); }
-render(); start();
+render(); start(); loadAccounts();
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/marie/sw.js", { scope: "/marie/" }).catch(() => {});
 </script>
 </body>

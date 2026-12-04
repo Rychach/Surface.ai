@@ -555,6 +555,119 @@ async fn geocode(place: &str) -> Result<(String, f64, f64), String> {
     Err(format!("I couldn't find a place called {place}."))
 }
 
+/// One address or place found by a search, for the Ride page.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct Place {
+    pub name: String,
+    pub detail: String,
+    pub latitude: f64,
+    pub longitude: f64,
+}
+
+/// A route along roads between two points.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct RoadRoute {
+    pub distance_km: f64,
+    pub minutes: f64,
+    /// `[latitude, longitude]` pairs along the road.
+    pub points: Vec<[f64; 2]>,
+}
+
+/// OpenStreetMap's search asks for at most one request a second from an app.
+async fn wait_for_search_turn() {
+    static LAST: std::sync::OnceLock<tokio::sync::Mutex<Option<std::time::Instant>>> = std::sync::OnceLock::new();
+    let mut last = LAST.get_or_init(|| tokio::sync::Mutex::new(None)).lock().await;
+    if let Some(at) = *last {
+        let since = at.elapsed();
+        if since < Duration::from_millis(1100) {
+            tokio::time::sleep(Duration::from_millis(1100) - since).await;
+        }
+    }
+    *last = Some(std::time::Instant::now());
+}
+
+/// Addresses and places matching what the rider typed, nearest first when
+/// their position is known.
+pub async fn search_places(query: &str, near: Option<(f64, f64)>) -> Result<Vec<Place>, String> {
+    let mut url = format!("https://nominatim.openstreetmap.org/search?q={}&format=jsonv2&limit=6", urlencoding::encode(query));
+    if let Some((lat, lon)) = near {
+        // Prefer matches in the rider's region, without excluding the rest.
+        url.push_str(&format!("&viewbox={:.2},{:.2},{:.2},{:.2}&bounded=0", lon - 1.5, lat + 1.5, lon + 1.5, lat - 1.5));
+    }
+    wait_for_search_turn().await;
+    let page = fetch(&url, "application/json").await.map_err(|_| "The address search isn't answering right now.".to_owned())?;
+    let value = serde_json::from_slice::<Value>(&page.body).map_err(|_| "The address search gave an answer I couldn't read.".to_owned())?;
+    Ok(parse_places(&value))
+}
+
+fn parse_places(value: &Value) -> Vec<Place> {
+    let mut places: Vec<Place> = Vec::new();
+    for found in value.as_array().map(Vec::as_slice).unwrap_or_default() {
+        let number = |key: &str| found.get(key).and_then(Value::as_str).and_then(|text| text.parse::<f64>().ok()).filter(|n| n.is_finite());
+        let (Some(latitude), Some(longitude)) = (number("lat"), number("lon")) else { continue };
+        if latitude.abs() > 90.0 || longitude.abs() > 180.0 {
+            continue;
+        }
+        let full = found.get("display_name").and_then(Value::as_str).unwrap_or("").trim();
+        let mut parts = full.split(", ").map(str::trim).filter(|part| !part.is_empty());
+        let Some(first) = parts.next() else { continue };
+        let mut rest: Vec<&str> = parts.collect();
+        // "1600, Some Avenue, …": a house number belongs with its street.
+        let name = if first.chars().all(|c| c.is_ascii_digit() || c == '-') && !rest.is_empty() { format!("{first} {}", rest.remove(0)) } else { first.to_owned() };
+        let place = Place { name: truncate_chars(&name, 80).0, detail: truncate_chars(&rest.join(", "), 140).0, latitude, longitude };
+        if !places.iter().any(|seen| seen.name == place.name && seen.detail == place.detail) {
+            places.push(place);
+        }
+        if places.len() == MAX_RESULTS {
+            break;
+        }
+    }
+    places
+}
+
+/// The road route between two points, from OpenStreetMap's routing service.
+/// `None` when it can't be worked out; the page then shows a straight line.
+pub async fn road_route(from: (f64, f64), to: (f64, f64)) -> Option<RoadRoute> {
+    let url = format!(
+        "https://routing.openstreetmap.de/routed-car/route/v1/driving/{:.5},{:.5};{:.5},{:.5}?overview=full&geometries=geojson",
+        from.1, from.0, to.1, to.0
+    );
+    let page = fetch(&url, "application/json").await.ok()?;
+    parse_road_route(&serde_json::from_slice::<Value>(&page.body).ok()?)
+}
+
+fn parse_road_route(value: &Value) -> Option<RoadRoute> {
+    let route = value.get("routes")?.get(0)?;
+    let distance_m = route.get("distance")?.as_f64().filter(|n| n.is_finite() && *n >= 0.0)?;
+    let seconds = route.get("duration")?.as_f64().filter(|n| n.is_finite() && *n >= 0.0)?;
+    let points: Vec<[f64; 2]> = route
+        .get("geometry")?
+        .get("coordinates")?
+        .as_array()?
+        .iter()
+        .filter_map(|pair| Some([pair.get(1)?.as_f64()?, pair.get(0)?.as_f64()?]))
+        .filter(|[lat, lon]| lat.abs() <= 90.0 && lon.abs() <= 180.0)
+        .collect();
+    if points.len() < 2 {
+        return None;
+    }
+    // Enough detail to follow the road on the map, without sending a long
+    // route's every point: keep an even sample, and always the last point.
+    const MAX_POINTS: usize = 1_500;
+    let points = if points.len() > MAX_POINTS {
+        let step = points.len().div_ceil(MAX_POINTS);
+        let last = points[points.len() - 1];
+        let mut kept: Vec<[f64; 2]> = points.into_iter().step_by(step).collect();
+        if kept.last() != Some(&last) {
+            kept.push(last);
+        }
+        kept
+    } else {
+        points
+    };
+    Some(RoadRoute { distance_km: (distance_m / 100.0).round() / 10.0, minutes: (seconds / 60.0).round(), points })
+}
+
 fn parse_nominatim_search(value: &Value) -> Option<(String, f64, f64)> {
     let first = value.get(0)?;
     let latitude = first.get("lat")?.as_str()?.parse::<f64>().ok()?;
@@ -733,6 +846,36 @@ mod tests {
         assert_eq!(summary["next_24_hours"]["strongest_gust_kmh"], 50.4);
         assert_eq!(summary["next_24_hours"]["total_rain_mm"], 1.0);
         assert_eq!(summary["next_24_hours"]["rain_expected"], true);
+    }
+
+    #[test]
+    fn place_search_results_are_cleaned_and_capped() {
+        let reply = json!([
+            {"lat": "37.80", "lon": "-122.40", "display_name": "1, Example Street, San Francisco, California, United States"},
+            {"lat": "37.80", "lon": "-122.40", "display_name": "1, Example Street, San Francisco, California, United States"},
+            {"lat": "north", "lon": "-122.40", "display_name": "Broken"},
+            {"lat": "37.90", "lon": "-122.50", "display_name": "Alice's Restaurant, Skyline Boulevard, Woodside, California"},
+        ]);
+        let places = parse_places(&reply);
+        assert_eq!(places.len(), 2, "duplicates and unreadable rows are dropped");
+        assert_eq!(places[0].name, "1 Example Street");
+        assert_eq!(places[0].detail, "San Francisco, California, United States");
+        assert_eq!(places[1].name, "Alice's Restaurant");
+        assert!(parse_places(&json!({"error": "x"})).is_empty());
+    }
+
+    #[test]
+    fn a_road_route_is_read_as_latitude_first_points() {
+        let reply = json!({"routes": [{"distance": 12345.0, "duration": 900.0, "geometry": {"coordinates": [[-122.4, 37.8], [-122.3, 37.7]]}}]});
+        let route = parse_road_route(&reply).expect("route");
+        assert_eq!(route.distance_km, 12.3);
+        assert_eq!(route.minutes, 15.0);
+        assert_eq!(route.points, vec![[37.8, -122.4], [37.7, -122.3]]);
+        assert!(parse_road_route(&json!({"routes": []})).is_none());
+        let long: Vec<[f64; 2]> = (0..10_000).map(|n| [-122.0 - f64::from(n) * 0.0001, 37.0]).collect();
+        let route = parse_road_route(&json!({"routes": [{"distance": 1.0, "duration": 1.0, "geometry": {"coordinates": long}}]})).expect("route");
+        assert!(route.points.len() <= 1_501);
+        assert_eq!(route.points.last(), Some(&[37.0, -122.0 - 9_999.0 * 0.0001]), "the destination is kept");
     }
 
     #[test]

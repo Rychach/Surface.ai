@@ -1,4 +1,6 @@
+import AVFoundation
 import AppKit
+import CoreLocation
 import SwiftUI
 
 /// Surface for Mac: the Marie web app in a desktop window, plus a menu-bar
@@ -50,14 +52,57 @@ struct MenuBarContent: View {
     }
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
     private var hotKey: GlobalHotKey?
+    private let locationManager = CLLocationManager()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Control-Option-M from any app starts or ends a conversation with Marie.
         hotKey = GlobalHotKey(keyCode: GlobalHotKey.keyM, modifiers: GlobalHotKey.controlOption) {
             MarieController.shared.toggleTalk()
         }
+        askForPermissions()
+    }
+
+    /// Asks for the microphone and location as soon as Surface opens, so the
+    /// macOS prompts appear up front and not in the middle of a first call or
+    /// a first look at the Ride map. macOS shows each prompt once; after
+    /// that the answer is kept (and can be changed in System Settings).
+    private func askForPermissions() {
+        // Bring Surface forward first: macOS shows these prompts over the active app.
+        NSApp.activate(ignoringOtherApps: true)
+        AVCaptureDevice.requestAccess(for: .audio) { [weak self] _ in
+            DispatchQueue.main.async { self?.recordPermissions() }
+        }
+        locationManager.delegate = self
+        if locationManager.authorizationStatus == .notDetermined {
+            locationManager.requestWhenInUseAuthorization()
+        }
+        recordPermissions()
+    }
+
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        recordPermissions()
+    }
+
+    /// Keeps the current answers where they can be checked from outside the
+    /// app (`defaults read com.cloudsurf.surface.mac permissions`).
+    private func recordPermissions() {
+        let microphone: String
+        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .authorized: microphone = "allowed"
+        case .denied: microphone = "denied"
+        case .restricted: microphone = "restricted"
+        default: microphone = "not asked yet"
+        }
+        let location: String
+        switch locationManager.authorizationStatus {
+        case .authorizedAlways, .authorized: location = "allowed"
+        case .denied: location = CLLocationManager.locationServicesEnabled() ? "denied" : "location services are off"
+        case .restricted: location = "restricted"
+        default: location = "not asked yet"
+        }
+        UserDefaults.standard.set(["microphone": microphone, "location": location], forKey: "permissions")
     }
 
     /// Closing the window keeps Surface in the menu bar, so the shortcut still works.

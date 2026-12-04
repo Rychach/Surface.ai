@@ -27,6 +27,9 @@ const THREE_JS: &str = include_str!("web/vendor/three-0.169.0.module.min.js");
 const MANIFEST: &str = include_str!("web/marie.webmanifest");
 const SERVICE_WORKER: &str = include_str!("web/marie-sw.js");
 const VAPI_SDK: &str = include_str!("web/vendor/vapi-web-2.7.1.js");
+// The Android app (a thin wrapper around these pages), for installing on a
+// phone directly. The same build is what goes to Google Play.
+const ANDROID_APP: &[u8] = include_bytes!("web/download/surface.apk");
 const ICON_192: &[u8] = include_bytes!("web/marie-icon-192.png");
 const ICON_512: &[u8] = include_bytes!("web/marie-icon-512.png");
 
@@ -149,6 +152,7 @@ pub fn asset(request_line: &str) -> Option<Asset> {
         "/marie/manifest.webmanifest" => ("application/manifest+json", "no-cache", MANIFEST.as_bytes()),
         "/marie/sw.js" => ("text/javascript; charset=utf-8", "no-cache", SERVICE_WORKER.as_bytes()),
         "/marie/vapi.js" => ("text/javascript; charset=utf-8", "public, max-age=86400", VAPI_SDK.as_bytes()),
+        "/download/surface.apk" => ("application/vnd.android.package-archive", "no-cache", ANDROID_APP),
         "/marie/icon-192.png" => ("image/png", "public, max-age=86400", ICON_192),
         "/marie/icon-512.png" => ("image/png", "public, max-age=86400", ICON_512),
         _ => return None,
@@ -225,6 +229,14 @@ mod tests {
         let page = asset("GET /marie/privacy HTTP/1.1").expect("privacy page");
         let html = std::str::from_utf8(page.body).unwrap();
         assert!(html.contains("Privacy") && !html.contains("<script"));
+    }
+
+    #[test]
+    fn the_android_app_can_be_downloaded() {
+        let app = asset("GET /download/surface.apk HTTP/1.1").expect("apk");
+        assert_eq!(app.content_type, "application/vnd.android.package-archive");
+        assert_eq!(&app.body[..2], b"PK", "an APK is a zip archive");
+        assert!(app.body.len() > 100_000);
     }
 
     #[test]
