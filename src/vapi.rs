@@ -151,6 +151,13 @@ impl VapiSessions {
         Ok(commands)
     }
 
+    /// The phone's answer to "listen for a song", for the rider's own session.
+    pub async fn deliver_song(&self, id: &str, account: &AccountPublic, answer: Value) -> Result<(), SessionError> {
+        let entry = self.get_owned(id, account).await?;
+        entry.session.song.deliver(answer).await;
+        Ok(())
+    }
+
     pub async fn close(&self, id: &str, account: &AccountPublic) {
         let mut entries = self.entries.write().await;
         if entries.get(id).is_some_and(|entry| entry.owner_email == account.email) {

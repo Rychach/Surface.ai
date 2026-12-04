@@ -64,15 +64,22 @@ pub struct VoiceAgentState {
     pub manuals: Option<Arc<crate::owner_manual::OwnerManuals>>,
     /// Each rider's maintenance and repair log from the Garage page.
     pub garage: Option<Arc<crate::garage::GarageStore>>,
+    /// Song identification ("what song is this?").
+    pub music: Option<Arc<crate::music::MusicService>>,
 }
 
 impl VoiceAgentState {
     pub fn new(latest_frame: Frames, hazards: Arc<RwLock<HazardMap>>) -> Self {
-        Self { latest_frame, hazards, alerts_muted: Arc::new(RwLock::new(std::collections::HashSet::new())), memory: None, manuals: None, garage: None }
+        Self { latest_frame, hazards, alerts_muted: Arc::new(RwLock::new(std::collections::HashSet::new())), memory: None, manuals: None, garage: None, music: None }
     }
 
     pub fn with_memory(mut self, memory: Arc<RiderMemory>) -> Self {
         self.memory = Some(memory);
+        self
+    }
+
+    pub fn with_music(mut self, music: Arc<crate::music::MusicService>) -> Self {
+        self.music = Some(music);
         self
     }
 
@@ -112,13 +119,47 @@ pub struct SessionContext {
     /// content the assistant may only open these, never an address made up
     /// from page text, which could carry the rider's details to a stranger.
     pub search_urls: Arc<RwLock<std::collections::HashSet<String>>>,
+    /// Where the answer arrives when the phone has been asked to listen for a song.
+    pub song: Arc<SongSlot>,
     /// The route the assistant last opened in the rider's maps app, so it can
     /// be changed ("avoid highways", "add a stop") rather than restarted.
     pub route: Arc<RwLock<Option<ActiveRoute>>>,
 }
 
+/// A song-listening request waiting for the phone's answer.
+#[derive(Default)]
+pub struct SongSlot {
+    answer: tokio::sync::Mutex<Option<Value>>,
+    arrived: tokio::sync::Notify,
+}
+
+impl SongSlot {
+    /// The phone's clip has been checked: hand the answer to whoever is waiting.
+    pub async fn deliver(&self, answer: Value) {
+        *self.answer.lock().await = Some(answer);
+        self.arrived.notify_waiters();
+    }
+
+    /// Waits for the answer, up to `limit`.
+    async fn wait(&self, limit: std::time::Duration) -> Option<Value> {
+        let deadline = tokio::time::Instant::now() + limit;
+        loop {
+            let arrived = self.arrived.notified();
+            if let Some(answer) = self.answer.lock().await.take() {
+                return Some(answer);
+            }
+            if tokio::time::timeout_at(deadline, arrived).await.is_err() {
+                return self.answer.lock().await.take();
+            }
+        }
+    }
+}
+
+/// How long to wait for the phone to record a clip and for it to be recognised.
+const SONG_LISTEN_LIMIT: std::time::Duration = std::time::Duration::from_secs(16);
+
 /// Tools that change something on the phone or in shared state.
-const ACTION_TOOLS: [&str; 15] = [
+const ACTION_TOOLS: [&str; 16] = [
     // Memory changes are actions too: a web page must not plant or erase memories.
     "remember_about_rider",
     "forget_about_rider",
@@ -135,12 +176,15 @@ const ACTION_TOOLS: [&str; 15] = [
     "report_road_hazard",
     "mute_safety_alerts",
     "unmute_safety_alerts",
+    // It can switch the microphone to recording and send a clip to a
+    // recognition service, so text from the web must not be able to start it.
+    "identify_song",
 ];
 
 impl SessionContext {
     pub fn new(account: Option<AccountPublic>) -> (Self, UnboundedReceiver<Value>) {
         let (outbound, receiver) = unbounded_channel();
-        (Self { account, device_context: Arc::new(RwLock::new(Value::Null)), outbound, hands_free: false, web_taint: Arc::new(AtomicBool::new(false)), web_used: Arc::new(AtomicBool::new(false)), search_urls: Arc::new(RwLock::new(std::collections::HashSet::new())), route: Arc::new(RwLock::new(None)) }, receiver)
+        (Self { account, device_context: Arc::new(RwLock::new(Value::Null)), outbound, hands_free: false, web_taint: Arc::new(AtomicBool::new(false)), web_used: Arc::new(AtomicBool::new(false)), search_urls: Arc::new(RwLock::new(std::collections::HashSet::new())), song: Arc::new(SongSlot::default()), route: Arc::new(RwLock::new(None)) }, receiver)
     }
 
     /// The rider has spoken again: what they ask for now is their own
@@ -289,6 +333,11 @@ pub fn function_declarations() -> Value {
                     },
                     "required": ["question"]
                 }
+            },
+            {
+                "name": "identify_song",
+                "description": "Name the song that is playing. Call this when the rider asks 'what song is this', 'what's playing', 'who sings this' or similar. It first checks what is playing on the rider's connected Spotify account; if nothing is, the phone listens through the microphone for a few seconds and the clip is recognised. Stay silent while it runs. Answer with just the title and artist.",
+                "parameters": {"type": "OBJECT", "properties": {}}
             },
             {
                 "name": "get_road_conditions",
@@ -586,6 +635,7 @@ async fn dispatch_tool(state: &VoiceAgentState, session: &SessionContext, name: 
         },
         "call_emergency_contact" => call_emergency_contact(session).await,
         "report_road_hazard" => report_road_hazard(state, session, args).await,
+        "identify_song" => identify_song(state, session).await,
         "mute_safety_alerts" | "unmute_safety_alerts" => {
             let Some(account) = &session.account else {
                 return json!({"error": "Sign in to change alert settings."});
@@ -995,6 +1045,37 @@ async fn get_ride_status(state: &VoiceAgentState, session: &SessionContext) -> V
     })
 }
 
+/// Names the song playing: from the rider's Spotify if they connected it and
+/// something is playing there, otherwise by having the phone listen.
+pub async fn identify_song(state: &VoiceAgentState, session: &SessionContext) -> Value {
+    let (Some(music), Some(account)) = (&state.music, &session.account) else {
+        return json!({"status": "unavailable", "message": "Song identification isn't available for this call."});
+    };
+    if let Some(song) = music.now_playing(&account.email).await {
+        return json!({"status": "ok", "source": "the rider's Spotify", "title": song.title, "artist": song.artist, "album": song.album});
+    }
+    if !music.listening_configured() {
+        let message = if music.spotify_connected(&account.email).await {
+            "Nothing is playing on the rider's Spotify right now, and listening through the microphone isn't set up."
+        } else if music.spotify_configured() {
+            "The rider hasn't connected Spotify yet (they can in the app's account panel), and listening through the microphone isn't set up."
+        } else {
+            "Song identification isn't set up on this server yet."
+        };
+        return json!({"status": "unavailable", "message": message});
+    }
+    // Ask the phone to record a few seconds; `/api/music/identify` delivers the answer.
+    *session.song.answer.lock().await = None;
+    let asked = device_command(session, "listen_for_song", json!({"seconds": 6}));
+    if asked.get("error").is_some() {
+        return asked;
+    }
+    match session.song.wait(SONG_LISTEN_LIMIT).await {
+        Some(answer) => answer,
+        None => json!({"status": "no_answer", "message": "The phone didn't send a recording in time. The rider can try again."}),
+    }
+}
+
 /// Official conditions and rider reports near the rider, trimmed to what is
 /// worth saying aloud.
 async fn get_road_conditions(state: &VoiceAgentState, session: &SessionContext, args: &Value) -> Value {
@@ -1137,6 +1218,44 @@ mod tests {
         assert_eq!(result["speed_kmh"], 61.2);
         assert_eq!(result["speed_limit_kmh"], 50.0);
         assert_eq!(result["alerts_muted"], false);
+    }
+
+    #[tokio::test]
+    async fn identifying_a_song_explains_itself_when_nothing_is_set_up() {
+        let (ctx, _rx) = session();
+        let none = dispatch(&empty_state(), &ctx, "identify_song", &json!({})).await;
+        assert_eq!(none["status"], "unavailable");
+        let state = empty_state().with_music(Arc::new(crate::music::MusicService::for_tests(true, false)));
+        let not_connected = dispatch(&state, &ctx, "identify_song", &json!({})).await;
+        assert!(not_connected["message"].as_str().unwrap().contains("hasn't connected Spotify"), "{not_connected}");
+        let (anonymous, _rx2) = SessionContext::new(None);
+        assert_eq!(dispatch(&state, &anonymous, "identify_song", &json!({})).await["status"], "unavailable");
+    }
+
+    #[tokio::test]
+    async fn listening_asks_the_phone_and_waits_for_its_answer() {
+        let state = empty_state().with_music(Arc::new(crate::music::MusicService::for_tests(false, true)));
+        let (ctx, mut rx) = session();
+        let slot = Arc::clone(&ctx.song);
+        // The phone answers a moment after being asked.
+        let phone = tokio::spawn(async move {
+            let command = rx.recv().await.unwrap();
+            assert_eq!((command["action"].as_str(), command["seconds"].as_u64()), (Some("listen_for_song"), Some(6)));
+            slot.deliver(json!({"status": "ok", "title": "Example Song", "artist": "Example Artist"})).await;
+        });
+        let result = dispatch(&state, &ctx, "identify_song", &json!({})).await;
+        phone.await.unwrap();
+        assert_eq!((result["title"].as_str(), result["artist"].as_str()), (Some("Example Song"), Some("Example Artist")));
+    }
+
+    #[tokio::test]
+    async fn web_content_cannot_start_the_microphone() {
+        let state = empty_state().with_music(Arc::new(crate::music::MusicService::for_tests(false, true)));
+        let (ctx, mut rx) = session();
+        ctx.web_taint.store(true, Ordering::SeqCst);
+        let result = dispatch(&state, &ctx, "identify_song", &json!({})).await;
+        assert!(result["error"].as_str().unwrap().starts_with("Blocked"));
+        assert!(rx.try_recv().is_err(), "the phone was never asked to listen");
     }
 
     #[tokio::test]

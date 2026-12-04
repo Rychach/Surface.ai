@@ -72,6 +72,7 @@ const KNOWLEDGE_TOOLS: [&str; 3] = ["lookup_traffic_law", "lookup_rider_aid", "r
 
 /// Tools slow enough (seconds) that Marie says a few words before running them.
 const SLOW_TOOLS: [&str; 3] = ["web_search", "read_webpage", "get_road_conditions"];
+// `identify_song` is deliberately not here: Marie must not talk over the music she is listening to.
 const SLOW_TOOL_CUES: [&str; 3] = ["Let me look that up.", "Checking on that now.", "One moment while I look."];
 /// Vapi often cancels a request and re-sends it a moment later (the rider
 /// was still talking). A tool that already ran for the cancelled request
@@ -514,6 +515,24 @@ pub async fn respond<W: AsyncWrite + Unpin>(
         tracing::info!("marie_turn_stopped");
         sse.say(READY).await?;
         return sse.finish().await;
+    }
+    // "What song is this?" needs no thinking either: look it up and say it.
+    if let (Some(id), Some(message)) = (&session_id, history.last()) {
+        if message.get("role").and_then(Value::as_str) == Some("user") && crate::music::is_song_question(&message_text(message)) {
+            if let Some(result) = sessions.run_tool(state, id, "identify_song", &json!({}), rider_turns).await {
+                let answer = match (result.get("title").and_then(Value::as_str), result.get("status").and_then(Value::as_str)) {
+                    (Some(title), _) => {
+                        let artist = result.get("artist").and_then(Value::as_str).unwrap_or("");
+                        if artist.is_empty() { format!("That's {title}.") } else { format!("That's {title} by {artist}.") }
+                    }
+                    (None, Some("not_recognised")) => "I couldn't place that one.".to_owned(),
+                    (None, _) => result.get("message").or_else(|| result.get("error")).and_then(Value::as_str).unwrap_or("I couldn't check the song just now.").to_owned(),
+                };
+                tracing::info!(found = result.get("title").is_some(), ms = started.elapsed().as_millis() as u64, "marie_song");
+                sse.say(&answer).await?;
+                return sse.finish().await;
+            }
+        }
     }
     let owner = match &session_id {
         Some(id) => sessions.owner(id).await,

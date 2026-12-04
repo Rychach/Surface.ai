@@ -171,6 +171,12 @@
       <input id="preferredName" type="text" maxlength="30" autocomplete="nickname" aria-label="Preferred name">
       <button class="icon-btn" id="savePreferredName">Save</button>
     </div>
+    <h2 style="margin-top:22px">Music</h2>
+    <p class="sub" id="musicNote">Ask Marie "what song is this?"</p>
+    <div class="row">
+      <button class="icon-btn hidden" id="spotifyConnect">Connect Spotify</button>
+      <button class="icon-btn hidden" id="spotifyDisconnect">Disconnect Spotify</button>
+    </div>
     <h2 style="margin-top:22px">Your account and data</h2>
     <p class="sub">Get a copy of everything Surface stores about you, or end your sign-in on every device.</p>
     <div class="row">
@@ -384,7 +390,7 @@ const TOOL_LABELS = {
   lookup_owner_manual: "Checked your owner's manual", riding_coach: "Riding coach", remember_about_rider: "Remembered that",
   forget_about_rider: "Forgot that", recall_rider_memory: "Checked what I know about you",
   get_garage: "Checked your garage", get_profile: "Read your profile", report_road_hazard: "Reported a road hazard",
-  save_place: "Saved a place", get_ride_status: "Checked ride status", get_road_conditions: "Checked road conditions",
+  save_place: "Saved a place", get_ride_status: "Checked ride status", get_road_conditions: "Checked road conditions", identify_song: "Checked the song",
 };
 function addToFeed(node) {
   $("feedEmpty")?.remove();
@@ -537,6 +543,7 @@ async function pollCommands() {
   try {
     const reply = await api("/api/voice/vapi/commands", { surface_session: state.session });
     for (const command of reply.commands || []) {
+      if (command.action === "listen_for_song") { listenForSong(command.seconds); continue; }
       if (command.action === "open_url") {
         const safe = mapsLink(command.url);
         if (safe) { addMapAction(safe.href, command.label); window.open(safe.href, "_blank", "noopener"); }
@@ -602,6 +609,55 @@ $("savePreferredName").onclick = () => {
   sendContext(true);
   $("accountNote").textContent = state.preferredName ? `Marie will call you ${state.preferredName}.` : "Marie will use the first name on your account.";
 };
+// ---- Music: "what song is this?" ------------------------------------------
+async function loadMusic() {
+  try {
+    const status = await api("/api/music/status", {});
+    $("spotifyConnect").classList.toggle("hidden", !status.spotify_available || status.spotify_connected);
+    $("spotifyDisconnect").classList.toggle("hidden", !status.spotify_connected);
+    const ways = [];
+    if (status.spotify_connected) ways.push("Marie checks what's playing on your Spotify");
+    else if (status.spotify_available) ways.push("connect Spotify and Marie can read what's playing on your account (read-only)");
+    if (status.listening_available) ways.push(`${ways.length ? "otherwise " : ""}she listens through the microphone for a few seconds and sends that clip to a song-recognition service`);
+    $("musicNote").textContent = ways.length ? `Ask Marie "what song is this?" ${ways.join("; ").replace(/^./, (letter) => letter.toUpperCase())}.` : "Song identification isn't set up on this server yet.";
+  } catch { $("musicNote").textContent = "Couldn't check the music settings."; }
+}
+$("spotifyConnect").onclick = async () => {
+  try { const reply = await api("/api/music/spotify/start", {}); const page = new URL(reply.url); if (page.protocol === "https:" && page.hostname === "accounts.spotify.com") window.open(page.href, "_blank", "noopener"); }
+  catch (error) { toast(error.message); }
+};
+$("spotifyDisconnect").onclick = async () => { try { await api("/api/music/spotify/disconnect", {}); } catch (error) { toast(error.message); } loadMusic(); };
+// Marie asked the app to listen: record a few seconds of what the microphone
+// hears, as it is (no noise removal, which would strip the music), and send it.
+async function listenForSong(seconds) {
+  const session = state.session;
+  if (!session || listenForSong.busy) return;
+  listenForSong.busy = true;
+  const giveUp = (message) => api("/api/music/identify", { surface_session: session, audio_base64: "", mime: "" }).catch(() => {}).finally(() => { if (message) toast(message); });
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    const mime = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"].find((type) => window.MediaRecorder?.isTypeSupported?.(type)) || "";
+    const recorder = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 64000 } : undefined);
+    const chunks = [];
+    recorder.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data); };
+    const stopped = new Promise((resolve) => { recorder.onstop = resolve; });
+    setStatus("Listening to the music", "A few seconds…");
+    recorder.start();
+    setTimeout(() => recorder.state !== "inactive" && recorder.stop(), Math.min(Math.max(Number(seconds) || 6, 3), 8) * 1000);
+    await stopped;
+    const clip = new Blob(chunks, { type: recorder.mimeType || mime || "audio/webm" });
+    const bytes = new Uint8Array(await clip.arrayBuffer());
+    let binary = ""; for (let index = 0; index < bytes.length; index += 0x8000) binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+    await api("/api/music/identify", { surface_session: session, audio_base64: btoa(binary), mime: clip.type });
+  } catch { await giveUp("Couldn't record the music."); }
+  finally {
+    stream?.getTracks().forEach((track) => track.stop());
+    listenForSong.busy = false;
+    if (state.live) setStatus("Listening", "Go ahead, Marie is listening.");
+  }
+}
+
 $("downloadData").onclick = async () => {
   const code = prompt("Enter the 6-digit code from your authenticator app to download your data.");
   if (code === null) return;
@@ -622,7 +678,7 @@ $("signOutEverywhere").onclick = async () => {
   try { await api("/api/account/sessions/revoke", {}); toast("Signed out everywhere."); } catch (error) { toast(error.message); return; }
   signOut(true);
 };
-$("openMemory").onclick = () => { $("memorySheet").classList.remove("hidden"); $("preferredName").value = state.preferredName; loadMemory(); };
+$("openMemory").onclick = () => { $("memorySheet").classList.remove("hidden"); $("preferredName").value = state.preferredName; loadMemory(); loadMusic(); };
 $("closeMemory").onclick = () => $("memorySheet").classList.add("hidden");
 $("memorySheet").onclick = (event) => { if (event.target === $("memorySheet")) $("memorySheet").classList.add("hidden"); };
 $("forgetAll").onclick = async () => {
