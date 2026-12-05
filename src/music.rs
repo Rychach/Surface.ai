@@ -27,6 +27,9 @@ use tokio::sync::{Mutex, RwLock};
 const SPOTIFY_SCOPES: &str = "user-read-currently-playing user-read-playback-state";
 /// How long a rider has to finish connecting after pressing "Connect Spotify".
 const CONNECT_WINDOW: Duration = Duration::from_secs(600);
+/// How long the voice path waits on each Spotify request before giving up on
+/// it and listening through the microphone instead (the client allows 12 s).
+const SPOTIFY_VOICE_TIMEOUT: Duration = Duration::from_secs(3);
 /// The longest clip accepted for recognition, as bytes of audio.
 pub const MAX_CLIP_BYTES: usize = 180 * 1024;
 
@@ -195,6 +198,7 @@ impl MusicService {
             .post("https://accounts.spotify.com/api/token")
             .basic_auth(client_id, Some(client_secret))
             .form(&[("grant_type", "refresh_token"), ("refresh_token", refresh_token.as_str())])
+            .timeout(SPOTIFY_VOICE_TIMEOUT)
             .send()
             .await
             .ok()?;
@@ -222,7 +226,7 @@ impl MusicService {
     pub async fn now_playing(&self, email: &str) -> Option<Song> {
         let email = email.to_lowercase();
         let token = self.access_token(&email).await?;
-        let reply = CLIENT.get("https://api.spotify.com/v1/me/player/currently-playing").bearer_auth(token).send().await.ok()?;
+        let reply = CLIENT.get("https://api.spotify.com/v1/me/player/currently-playing").bearer_auth(token).timeout(SPOTIFY_VOICE_TIMEOUT).send().await.ok()?;
         if reply.status().as_u16() != 200 {
             return None; // 204: nothing playing
         }

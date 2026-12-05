@@ -25,6 +25,13 @@ const CHP_TTL: Duration = Duration::from_secs(90);
 const WEATHER_TTL: Duration = Duration::from_secs(300);
 /// How long to wait before retrying a feed that failed.
 const RETRY_AFTER: Duration = Duration::from_secs(60);
+/// A copy older than its TTL but younger than this many TTLs is answered with
+/// straight away (its age is reported) while a fresh one is fetched behind it.
+const STALE_SERVE_FACTOR: u32 = 2;
+/// The longest a request waits on feeds. A feed that hasn't answered by then
+/// keeps loading in the background for the next request, and this one says
+/// which source is missing (or how old the copy it shows is).
+pub const WAIT_BUDGET: Duration = Duration::from_millis(2_000);
 /// The largest radius a caller may ask for.
 pub const MAX_RADIUS_KM: f64 = 80.0;
 /// Caltrans and CHP only cover California: skip them when the rider is
@@ -77,8 +84,11 @@ pub struct Condition {
 #[derive(Debug, Clone, Serialize)]
 pub struct SourceStatus {
     pub name: &'static str,
+    /// False when the source didn't answer this time (or doesn't cover the area).
     pub ok: bool,
     pub note: String,
+    /// How old the data shown from this source is; `None` when there is none.
+    pub age_seconds: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -406,109 +416,216 @@ static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
         .build()
         .unwrap_or_default()
 });
-type Cached = (Instant, Arc<Vec<Condition>>);
-static CACHE: LazyLock<RwLock<HashMap<String, Cached>>> = LazyLock::new(|| RwLock::new(HashMap::new()));
 
-async fn fetch_text(url: &str) -> Result<String, String> {
-    let response = CLIENT.get(url).send().await.map_err(|error| error.to_string())?;
+/// One feed's cached copy.
+#[derive(Clone)]
+struct Entry {
+    conditions: Arc<Vec<Condition>>,
+    /// When `conditions` were fetched; `None` if the feed has never answered.
+    data_at: Option<Instant>,
+    /// When the feed was last asked, successfully or not.
+    checked_at: Instant,
+    /// Whether that last ask succeeded.
+    ok: bool,
+}
+
+/// What one feed gave a request.
+#[derive(Debug, Clone)]
+struct FeedResult {
+    conditions: Arc<Vec<Condition>>,
+    /// False when the feed didn't answer (in time, or at all) for this request.
+    ok: bool,
+    /// Age of `conditions`; `None` when there are none from this feed.
+    age: Option<Duration>,
+}
+
+impl FeedResult {
+    fn from_entry(entry: Option<&Entry>, answered: bool) -> Self {
+        match entry {
+            Some(entry) => FeedResult { conditions: Arc::clone(&entry.conditions), ok: answered && entry.ok, age: entry.data_at.map(|at| at.elapsed()) },
+            None => FeedResult { conditions: Arc::default(), ok: false, age: None },
+        }
+    }
+}
+
+static CACHE: LazyLock<RwLock<HashMap<String, Entry>>> = LazyLock::new(|| RwLock::new(HashMap::new()));
+type Refresh = futures_util::future::Shared<futures_util::future::BoxFuture<'static, ()>>;
+/// Feeds being fetched right now, so riders asking at once share one download.
+static IN_FLIGHT: LazyLock<std::sync::Mutex<HashMap<String, Refresh>>> = LazyLock::new(|| std::sync::Mutex::new(HashMap::new()));
+
+async fn fetch_text(url: String) -> Result<String, String> {
+    let response = CLIENT.get(&url).send().await.map_err(|error| error.to_string())?;
     if !response.status().is_success() {
         return Err(format!("answered {}", response.status()));
     }
     response.text().await.map_err(|error| error.to_string())
 }
 
-/// One feed, from the cache when fresh. When a refresh fails the last good
-/// copy is used and `ok` is false.
-async fn feed(key: String, url: String, ttl: Duration, parse: impl FnOnce(&str) -> Vec<Condition>) -> (Arc<Vec<Condition>>, bool) {
-    let cached = CACHE.read().await.get(&key).cloned();
-    if let Some((at, conditions)) = &cached {
-        if at.elapsed() < ttl {
-            return (Arc::clone(conditions), true);
+/// Starts fetching a feed in the background, or joins the fetch already
+/// running. The fetch finishes and fills the cache even if nobody waits.
+fn refresh<F, P>(key: &str, fetch: F, parse: P) -> Refresh
+where
+    F: std::future::Future<Output = Result<String, String>> + Send + 'static,
+    P: FnOnce(&str) -> Vec<Condition> + Send + 'static,
+{
+    use futures_util::FutureExt;
+    // Held while spawning, so the task can't remove its entry before it is in.
+    let mut running = IN_FLIGHT.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(running) = running.get(key) {
+        return running.clone();
+    }
+    let owned_key = key.to_owned();
+    let task = tokio::spawn(async move {
+        // Clears the in-flight mark however the task ends (even a panic or a
+        // runtime shutdown), so a feed is never stuck as "being fetched".
+        struct Done(String);
+        impl Drop for Done {
+            fn drop(&mut self) {
+                IN_FLIGHT.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&self.0);
+            }
+        }
+        let _done = Done(owned_key.clone());
+        let fetched = fetch.await;
+        // Feeds run to megabytes of JSON: parse off the async workers.
+        let parsed = match fetched {
+            Ok(body) => tokio::task::spawn_blocking(move || parse(&body)).await.map_err(|error| error.to_string()),
+            Err(error) => Err(error),
+        };
+        let mut cache = CACHE.write().await;
+        let now = Instant::now();
+        match parsed {
+            Ok(conditions) => {
+                cache.insert(owned_key.clone(), Entry { conditions: Arc::new(conditions), data_at: Some(now), checked_at: now, ok: true });
+            }
+            Err(error) => {
+                tracing::warn!(feed = %owned_key, error = %error, "road_feed_failed");
+                // Keep the last good copy (with its real age) and don't ask
+                // again for a minute, so a feed that is down isn't hit on every request.
+                let previous = cache.get(&owned_key).cloned();
+                let (conditions, data_at) = previous.map(|entry| (entry.conditions, entry.data_at)).unwrap_or_default();
+                cache.insert(owned_key.clone(), Entry { conditions, data_at, checked_at: now, ok: false });
+            }
+        }
+    });
+    let shared = async move {
+        let _ = task.await;
+    }
+    .boxed()
+    .shared();
+    running.insert(key.to_owned(), shared.clone());
+    shared
+}
+
+/// One feed for one request:
+/// - a copy younger than `ttl` is used as it is;
+/// - a copy younger than `STALE_SERVE_FACTOR` TTLs is used straight away
+///   (with its age) while a fresh one loads in the background;
+/// - otherwise the request waits for the feed until `deadline`, and then
+///   uses whatever it has, marked as not answered.
+async fn feed_with<F, P>(key: &str, ttl: Duration, deadline: tokio::time::Instant, fetch: F, parse: P) -> FeedResult
+where
+    F: std::future::Future<Output = Result<String, String>> + Send + 'static,
+    P: FnOnce(&str) -> Vec<Condition> + Send + 'static,
+{
+    let cached = CACHE.read().await.get(key).cloned();
+    if let Some(entry) = &cached {
+        let recheck_after = if entry.ok { ttl } else { RETRY_AFTER };
+        if entry.checked_at.elapsed() < recheck_after {
+            return FeedResult::from_entry(Some(entry), true);
         }
     }
-    match fetch_text(&url).await {
-        Ok(body) => {
-            let conditions = Arc::new(parse(&body));
-            CACHE.write().await.insert(key, (Instant::now(), Arc::clone(&conditions)));
-            (conditions, true)
-        }
-        Err(error) => {
-            tracing::warn!(feed = %key, error = %error, "road_feed_failed");
-            // Keep the last good copy and don't ask again for a minute, so a
-            // feed that is down isn't hit on every request.
-            let conditions = cached.map(|(_, conditions)| conditions).unwrap_or_default();
-            let retry_at = Instant::now().checked_sub(ttl.saturating_sub(RETRY_AFTER)).unwrap_or_else(Instant::now);
-            CACHE.write().await.insert(key, (retry_at, Arc::clone(&conditions)));
-            (conditions, false)
-        }
+    let loading = refresh(key, fetch, parse);
+    if let Some(entry) = cached.as_ref().filter(|entry| entry.ok && entry.data_at.is_some_and(|at| at.elapsed() < ttl * STALE_SERVE_FACTOR)) {
+        return FeedResult::from_entry(Some(entry), true);
     }
+    let answered = tokio::time::timeout_at(deadline, loading).await.is_ok();
+    let entry = CACHE.read().await.get(key).cloned();
+    FeedResult::from_entry(entry.as_ref(), answered)
+}
+
+async fn feed(key: String, url: String, ttl: Duration, deadline: tokio::time::Instant, parse: impl FnOnce(&str) -> Vec<Condition> + Send + 'static) -> FeedResult {
+    feed_with(&key, ttl, deadline, fetch_text(url), parse).await
 }
 
 fn json_feed(body: &str, parse: impl FnOnce(&Value) -> Vec<Condition>) -> Vec<Condition> {
     serde_json::from_str::<Value>(body).map(|value| parse(&value)).unwrap_or_default()
 }
 
+/// A source's status line from the feeds behind it. `ok` is false if any
+/// feed didn't answer; the age is that of the oldest copy shown.
+fn source_status(name: &'static str, parts: &[&FeedResult], ttl: Duration) -> SourceStatus {
+    let ok = parts.iter().all(|part| part.ok);
+    let age = parts.iter().filter_map(|part| part.age).max();
+    let minutes = |age: Duration| age.as_secs().div_ceil(60).max(1);
+    let note = match (ok, age) {
+        (false, Some(age)) => format!("Didn't answer just now; showing its report from {} min ago.", minutes(age)),
+        (false, None) => "Didn't answer just now.".to_owned(),
+        (true, Some(age)) if age > ttl => format!("Updated {} min ago; refreshing.", minutes(age)),
+        _ => String::new(),
+    };
+    SourceStatus { name, ok, note, age_seconds: age.map(|age| age.as_secs()) }
+}
+
 /// Everything official within `radius_km` of the rider, nearest first, with
-/// weather alerts (which cover the rider's area) at the top.
+/// weather alerts (which cover the rider's area) at the top. Waits on the
+/// feeds for at most `WAIT_BUDGET`; `sources` says what is missing or old.
 pub async fn nearby(latitude: f64, longitude: f64, radius_km: f64) -> Report {
     let radius_km = radius_km.clamp(1.0, MAX_RADIUS_KM);
     let now = now_unix();
+    let deadline = tokio::time::Instant::now() + WAIT_BUDGET;
     let districts = districts_near(latitude, longitude);
     let in_california = !districts.is_empty();
 
-    let caltrans = async {
-        let mut all = Vec::new();
-        let mut ok = true;
-        for district in &districts {
-            let base = format!("https://cwwp2.dot.ca.gov/data/d{district}");
-            let (closures, a) = feed(format!("lcs{district}"), format!("{base}/lcs/lcsStatusD{district:02}.json"), CALTRANS_TTL, |body| json_feed(body, |value| parse_lane_closures(value, now))).await;
-            // Districts without mountain passes publish no chain-control feed,
-            // so a failure there says nothing about Caltrans being reachable.
-            let (chains, _) = feed(format!("cc{district}"), format!("{base}/cc/ccStatusD{district:02}.json"), CALTRANS_TTL, |body| json_feed(body, parse_chain_controls)).await;
-            let (signs, c) = feed(format!("cms{district}"), format!("{base}/cms/cmsStatusD{district:02}.json"), CALTRANS_TTL, |body| json_feed(body, parse_signs)).await;
-            ok &= a && c;
-            all.extend(closures.iter().chain(chains.iter()).chain(signs.iter()).cloned());
-        }
-        (all, ok)
-    };
+    // Every district feed at once: they used to be fetched one after another.
+    let caltrans = futures_util::future::join_all(districts.iter().map(|&district| async move {
+        let base = format!("https://cwwp2.dot.ca.gov/data/d{district}");
+        let closures = feed(format!("lcs{district}"), format!("{base}/lcs/lcsStatusD{district:02}.json"), CALTRANS_TTL, deadline, move |body| json_feed(body, |value| parse_lane_closures(value, now)));
+        let chains = feed(format!("cc{district}"), format!("{base}/cc/ccStatusD{district:02}.json"), CALTRANS_TTL, deadline, |body| json_feed(body, parse_chain_controls));
+        let signs = feed(format!("cms{district}"), format!("{base}/cms/cmsStatusD{district:02}.json"), CALTRANS_TTL, deadline, |body| json_feed(body, parse_signs));
+        tokio::join!(closures, chains, signs)
+    }));
     let chp = async {
         if !in_california {
-            return (Arc::new(Vec::new()), true);
+            return FeedResult { conditions: Arc::default(), ok: true, age: None };
         }
-        feed("chp".to_owned(), "https://media.chp.ca.gov/sa_xml/sa.xml".to_owned(), CHP_TTL, parse_chp).await
+        feed("chp".to_owned(), "https://media.chp.ca.gov/sa_xml/sa.xml".to_owned(), CHP_TTL, deadline, parse_chp).await
     };
     // Weather is cached per ~1 km cell so nearby riders share an answer.
     let (cell_lat, cell_lon) = ((latitude * 100.0).round() / 100.0, (longitude * 100.0).round() / 100.0);
-    let weather = feed(format!("nws{cell_lat:.2},{cell_lon:.2}"), format!("https://api.weather.gov/alerts/active?point={cell_lat:.2},{cell_lon:.2}"), WEATHER_TTL, |body| json_feed(body, parse_weather));
-    let ((caltrans, caltrans_ok), (chp, chp_ok), (weather, weather_ok)) = tokio::join!(caltrans, chp, weather);
+    let weather = feed(format!("nws{cell_lat:.2},{cell_lon:.2}"), format!("https://api.weather.gov/alerts/active?point={cell_lat:.2},{cell_lon:.2}"), WEATHER_TTL, deadline, |body| json_feed(body, parse_weather));
+    let (caltrans, chp, weather) = tokio::join!(caltrans, chp, weather);
 
     let mut located: Vec<Condition> = caltrans
-        .into_iter()
-        .chain(chp.iter().cloned())
-        .filter_map(|mut condition| {
+        .iter()
+        .flat_map(|(closures, chains, signs)| closures.conditions.iter().chain(chains.conditions.iter()).chain(signs.conditions.iter()))
+        .chain(chp.conditions.iter())
+        .filter_map(|condition| {
             let (lat, lon) = (condition.latitude?, condition.longitude?);
             let distance = distance_km(latitude, longitude, lat, lon);
             if distance > radius_km {
                 return None;
             }
+            let mut condition = condition.clone();
             condition.distance_km = Some((distance * 10.0).round() / 10.0);
             condition.bearing_deg = Some(bearing_deg(latitude, longitude, lat, lon).round());
             Some(condition)
         })
         .collect();
     located.sort_by(|a, b| a.distance_km.unwrap_or(0.0).total_cmp(&b.distance_km.unwrap_or(0.0)));
-    let mut conditions: Vec<Condition> = weather.iter().cloned().collect();
+    let mut conditions: Vec<Condition> = weather.conditions.iter().cloned().collect();
     conditions.sort_by(|a, b| b.severity.cmp(&a.severity));
     conditions.extend(located);
 
-    let note = |ok: bool| if ok { String::new() } else { "Couldn't refresh; showing the last copy, if any.".to_owned() };
-    let outside = "Only covers California.".to_owned();
+    // Districts without mountain passes publish no chain-control feed, so a
+    // failure there says nothing about Caltrans being reachable.
+    let caltrans_parts: Vec<&FeedResult> = caltrans.iter().flat_map(|(closures, _, signs)| [closures, signs]).collect();
+    let outside = |name| SourceStatus { name, ok: false, note: "Only covers California.".to_owned(), age_seconds: None };
     Report {
         conditions,
         sources: vec![
-            SourceStatus { name: "Caltrans", ok: caltrans_ok && in_california, note: if in_california { note(caltrans_ok) } else { outside.clone() } },
-            SourceStatus { name: "CHP", ok: chp_ok && in_california, note: if in_california { note(chp_ok) } else { outside } },
-            SourceStatus { name: "National Weather Service", ok: weather_ok, note: note(weather_ok) },
+            if in_california { source_status("Caltrans", &caltrans_parts, CALTRANS_TTL) } else { outside("Caltrans") },
+            if in_california { source_status("CHP", &[&chp], CHP_TTL) } else { outside("CHP") },
+            source_status("National Weather Service", &[&weather], WEATHER_TTL),
         ],
         fetched_at_unix: now,
     }
@@ -616,6 +733,98 @@ mod tests {
         assert_eq!(districts_near(34.05, -118.24)[0], 7);
         assert_eq!(districts_near(37.77, -122.42).len(), 3);
         assert!(districts_near(40.71, -74.0).is_empty(), "New York gets no Caltrans feeds");
+    }
+
+    fn sample(id: &str) -> Vec<Condition> {
+        vec![Condition { id: id.to_owned(), source: "chp", kind: "incident", severity: 2, title: "Traffic hazard".to_owned(), detail: String::new(), road: String::new(), place: String::new(), latitude: Some(37.8), longitude: Some(-122.3), starts_unix: None, ends_unix: None, distance_km: None, bearing_deg: None }]
+    }
+
+    fn soon(millis: u64) -> tokio::time::Instant {
+        tokio::time::Instant::now() + Duration::from_millis(millis)
+    }
+
+    async fn put(key: &str, age: Duration, ok: bool) {
+        let at = Instant::now().checked_sub(age).unwrap();
+        CACHE.write().await.insert(key.to_owned(), Entry { conditions: Arc::new(sample("old")), data_at: Some(at), checked_at: at, ok });
+    }
+
+    #[tokio::test]
+    async fn a_slow_feed_doesnt_hold_up_the_answer_and_still_fills_the_cache() {
+        let key = "test-slow";
+        let slow = async {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            Ok::<_, String>(String::new())
+        };
+        let started = Instant::now();
+        let first = feed_with(key, CHP_TTL, soon(50), slow, |_| sample("new")).await;
+        assert!(started.elapsed() < Duration::from_millis(250), "waited past the budget");
+        assert!(!first.ok && first.conditions.is_empty() && first.age.is_none(), "reported as not answered");
+        // The fetch carried on in the background; the next request gets it at once.
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        let next = feed_with(key, CHP_TTL, soon(50), async { panic!("fresh copy: no fetch") }, |_| Vec::new()).await;
+        assert!(next.ok);
+        assert_eq!(next.conditions[0].id, "new");
+    }
+
+    #[tokio::test]
+    async fn a_somewhat_old_copy_answers_at_once_with_its_age_while_refreshing() {
+        let key = "test-stale";
+        put(key, CHP_TTL + Duration::from_secs(10), true).await;
+        let started = Instant::now();
+        let slow = async {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            Ok::<_, String>(String::new())
+        };
+        let served = feed_with(key, CHP_TTL, soon(1_000), slow, |_| sample("new")).await;
+        assert!(started.elapsed() < Duration::from_millis(100), "didn't wait for the refresh");
+        assert!(served.ok);
+        assert_eq!(served.conditions[0].id, "old");
+        assert!(served.age.unwrap() >= CHP_TTL, "the age goes with it");
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(CACHE.read().await.get(key).unwrap().conditions[0].id, "new");
+    }
+
+    #[tokio::test]
+    async fn a_very_old_copy_is_not_served_as_current() {
+        let key = "test-very-old";
+        put(key, CHP_TTL * 5, true).await;
+        let failing = async { Err::<String, _>("down".to_owned()) };
+        let served = feed_with(key, CHP_TTL, soon(500), failing, |_| Vec::new()).await;
+        assert!(!served.ok, "the source is marked as not answering");
+        assert_eq!(served.conditions[0].id, "old", "the last copy is kept");
+        assert!(served.age.unwrap() >= CHP_TTL * 5, "with its real age, not the time of the failed retry");
+        let status = source_status("CHP", &[&served], CHP_TTL);
+        assert!(status.note.contains("min ago") && !status.ok, "{}", status.note);
+    }
+
+    #[tokio::test]
+    async fn riders_asking_at_once_share_one_download() {
+        let key = "test-shared";
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let ask = || {
+            let calls = Arc::clone(&calls);
+            let fetch = async move {
+                calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                Ok::<_, String>(String::new())
+            };
+            feed_with(key, CHP_TTL, soon(1_000), fetch, |_| sample("new"))
+        };
+        let (a, b, c) = tokio::join!(ask(), ask(), ask());
+        assert!(a.ok && b.ok && c.ok);
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn source_notes_say_what_is_missing_or_old() {
+        let fresh = FeedResult { conditions: Arc::default(), ok: true, age: Some(Duration::from_secs(30)) };
+        let old = FeedResult { conditions: Arc::default(), ok: true, age: Some(Duration::from_secs(250)) };
+        let missing = FeedResult { conditions: Arc::default(), ok: false, age: None };
+        assert_eq!(source_status("Caltrans", &[&fresh], CALTRANS_TTL).note, "");
+        let stale = source_status("Caltrans", &[&fresh, &old], CALTRANS_TTL);
+        assert_eq!((stale.ok, stale.note.as_str(), stale.age_seconds), (true, "Updated 5 min ago; refreshing.", Some(250)));
+        let down = source_status("Caltrans", &[&fresh, &missing], CALTRANS_TTL);
+        assert!(!down.ok && down.note.starts_with("Didn't answer"));
     }
 
     #[test]

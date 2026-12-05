@@ -210,27 +210,57 @@ impl BikeLog {
     /// What Marie is told: open repairs, what is due, and the latest work.
     pub fn summary(&self, today: &str) -> Value {
         let brief = |record: &Record| {
-            json!({
+            without_blanks(json!({
                 "part": record.part.replace('_', " "),
                 "what": record.title,
-                "note": record.note,
+                "note": short_note(&record.note),
                 "date": record.date,
                 "odometer": record.odometer,
                 "due_odometer": record.due_odometer,
                 "due_date": record.due_date,
-            })
+            }))
         };
         let mut recent: Vec<&Record> = self.records.iter().filter(|record| record.done).collect();
         recent.sort_by(|a, b| b.date.cmp(&a.date));
-        json!({
+        let (repairs, due) = (self.open_repairs(), self.due(today));
+        let mut summary = json!({
             "odometer": self.odometer,
             "unit": if self.unit == "km" { "kilometres" } else { "miles" },
-            "repairs_needed": self.open_repairs().into_iter().map(brief).collect::<Vec<_>>(),
-            "maintenance_due": self.due(today).into_iter().map(brief).collect::<Vec<_>>(),
+            "repairs_needed": repairs.iter().take(SUMMARY_LIST_MAX).map(|record| brief(record)).collect::<Vec<_>>(),
+            "maintenance_due": due.iter().take(SUMMARY_LIST_MAX).map(|record| brief(record)).collect::<Vec<_>>(),
             "recent_work": recent.into_iter().take(5).map(brief).collect::<Vec<_>>(),
-            "note": "Entered by the rider on the Garage page. Due dates and distances are the rider's own, not the manufacturer's schedule.",
-        })
+        });
+        // Long lists are cut for speaking; the counts still say how many there are.
+        if repairs.len() > SUMMARY_LIST_MAX {
+            summary["repairs_needed_count"] = json!(repairs.len());
+        }
+        if due.len() > SUMMARY_LIST_MAX {
+            summary["maintenance_due_count"] = json!(due.len());
+        }
+        without_blanks(summary)
     }
+}
+
+/// Most open repairs or due jobs listed per bike in Marie's summary.
+const SUMMARY_LIST_MAX: usize = 10;
+/// Longest record note passed to Marie; the Garage page shows the whole note.
+const SUMMARY_NOTE_CHARS: usize = 200;
+
+fn short_note(note: &str) -> String {
+    if note.chars().count() <= SUMMARY_NOTE_CHARS {
+        return note.to_owned();
+    }
+    let cut: String = note.chars().take(SUMMARY_NOTE_CHARS).collect();
+    format!("{}…", cut.trim_end())
+}
+
+/// An object without its empty-text and null fields, which tell Marie nothing
+/// and cost tokens on every garage question. Lists, numbers and booleans stay.
+fn without_blanks(mut value: Value) -> Value {
+    if let Some(object) = value.as_object_mut() {
+        object.retain(|_, field| !field.is_null() && field.as_str() != Some(""));
+    }
+    value
 }
 
 /// Shapes the Garage's 3D model can take.
@@ -397,11 +427,11 @@ impl Paddock {
             .iter()
             .map(|bike| {
                 let active = Some(bike.id.as_str()) == active_id;
-                let mut entry = json!({
-                    "name": bike.name(), "nickname": bike.nickname, "year": bike.year, "make": bike.make,
+                let mut entry = without_blanks(json!({
+                    "name": bike.name(), "nickname": bike.nickname, "year": (bike.year != 0).then_some(bike.year), "make": bike.make,
                     "model": bike.model_with_trim(),
                     "active": active,
-                });
+                }));
                 // Every bike's log, so "what's due on the Ducati?" works too.
                 if bike.log.odometer.is_some() || !bike.log.records.is_empty() {
                     entry["maintenance"] = bike.log.summary(today);
@@ -412,9 +442,14 @@ impl Paddock {
         let gear: Vec<Value> = self
             .gear
             .iter()
-            .map(|item| json!({"kind": item.category.replace('_', " "), "brand": item.brand, "name": item.model, "size": item.size, "purchased": item.purchased, "note": item.note}))
+            .map(|item| without_blanks(json!({"kind": item.category.replace('_', " "), "brand": item.brand, "name": item.model, "size": item.size, "purchased": item.purchased, "note": short_note(&item.note)})))
             .collect();
-        json!({"motorcycles": bikes, "gear": gear})
+        json!({
+            "motorcycles": bikes,
+            "gear": gear,
+            // Said once here rather than in every bike's log.
+            "note": "Entered by the rider on the Garage page. Due dates and distances are the rider's own, not the manufacturer's schedule.",
+        })
     }
 }
 
@@ -624,6 +659,23 @@ mod tests {
         assert_eq!(summary["maintenance_due"][0]["what"], "Clean and lube");
         assert_eq!(summary["recent_work"].as_array().unwrap().len(), 2);
         assert_eq!(summary["unit"], "miles");
+    }
+
+    #[test]
+    fn long_lists_and_notes_are_cut_for_marie_with_counts() {
+        let repairs: Vec<Record> = (0..14).map(|n| record(&format!("r{n}"), "chain", Kind::Repair, &format!("Job {n}"))).collect();
+        let mut noted = record("m1", "engine", Kind::Maintenance, "Oil change");
+        noted.note = "x".repeat(400);
+        let mut records = repairs;
+        records.push(noted);
+        let summary = log(records).validated().unwrap().summary("2026-12-01");
+        assert_eq!(summary["repairs_needed"].as_array().unwrap().len(), SUMMARY_LIST_MAX);
+        assert_eq!(summary["repairs_needed_count"], 14);
+        assert!(summary.get("maintenance_due_count").is_none());
+        let note = summary["recent_work"][0]["note"].as_str().unwrap();
+        assert_eq!(note.chars().count(), SUMMARY_NOTE_CHARS + 1, "cut, with an ellipsis");
+        assert!(summary["repairs_needed"][0].get("note").is_none(), "empty notes are left out");
+        assert!(summary["repairs_needed"][0].get("due_date").is_none(), "as are missing dates");
     }
 
     fn bike(id: &str, records: Vec<Record>) -> Bike {

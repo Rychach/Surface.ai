@@ -227,17 +227,17 @@ pub fn function_declarations() -> Value {
         "functionDeclarations": [
             {
                 "name": "get_ride_status",
-                "description": "Get the rider's current speed, the posted speed limit, whether they are over it, the nearest road-surface hazard ahead, any vehicle-proximity alert, and whether spoken safety alerts are currently muted. Call this whenever the rider asks about their speed, the speed limit, hazards, or alert status instead of guessing.",
+                "description": "The rider's current speed, the posted speed limit and whether they are over it, the nearest road-surface hazard ahead, any vehicle-proximity alert, and whether spoken safety alerts are muted. Call it for speed, speed limit, hazard or alert-status questions instead of guessing.",
                 "parameters": {"type": "OBJECT", "properties": {}}
             },
             {
                 "name": "get_profile",
-                "description": "Read the rider's account and profile: sign-in name and email, plus the name, phone, email, and emergency contact saved in their rider profile. Call this for questions like 'what's my email', 'who is my emergency contact', or 'what name is on my account'.",
+                "description": "The rider's account (sign-in name, email) and rider profile (name, phone, email, emergency contact). For 'what's my email', 'who is my emergency contact', 'what name is on my account'.",
                 "parameters": {"type": "OBJECT", "properties": {}}
             },
             {
                 "name": "get_garage",
-                "description": "List the motorcycles saved in the rider's garage, each with its maintenance and repair log (repairs still needed, maintenance that is due, recent work, odometer), and their riding gear (helmets, jackets, airbag vests, pants, boots, gloves). The bike marked active is the one they are riding. Call this for questions about their bikes or gear, what needs fixing, what is due, or when something was last done.",
+                "description": "The rider's motorcycles, each with its maintenance and repair log (repairs needed, maintenance due, recent work, odometer), and their riding gear (helmets, jackets, airbag vests, pants, boots, gloves). The active bike is the one they ride. For questions about their bikes or gear, what needs fixing, what is due, or when something was last done.",
                 "parameters": {"type": "OBJECT", "properties": {}}
             },
             {
@@ -303,7 +303,7 @@ pub fn function_declarations() -> Value {
             },
             {
                 "name": "riding_coach",
-                "description": "Riding technique coaching with sources: lane splitting and filtering done efficiently and safely (speed limits from the evidence, which lanes, gaps, large vehicles), rev matching and downshifting, gear choice in traffic, engine braking, throttle and brake control, cornering, emergency stops, slow-speed clutch control, traffic strategy (scanning, lane position, escape paths, intersections, being seen, assertive versus aggressive riding), and wheelies (power and clutch-up technique, rear-brake control, balance point, Yamaha lift control, where it's legal). Use it whenever the rider asks how to ride better or get through traffic.",
+                "description": "Sourced riding-technique coaching: lane splitting and filtering (evidence-based speeds, which lanes, gaps, large vehicles), rev matching and downshifting, gear choice in traffic, engine braking, throttle and brake control, cornering, emergency stops, slow-speed clutch control, traffic strategy (scanning, lane position, escape paths, intersections, being seen, assertive versus aggressive), and wheelies (power and clutch-up, rear brake, balance point, Yamaha lift control, where legal). Use whenever the rider asks how to ride better or get through traffic.",
                 "parameters": {
                     "type": "OBJECT",
                     "properties": {"question": {"type": "STRING", "description": "The rider's question in plain words, e.g. 'how do I rev match' or 'how fast should I split lanes'."}},
@@ -312,7 +312,7 @@ pub fn function_declarations() -> Value {
             },
             {
                 "name": "lookup_owner_manual",
-                "description": "Search the official owner's manual for the rider's own motorcycle (from their garage): controls, display and menus, riding modes and rider-aid settings, warning lights, pre-ride checks, tire pressures, fuel and oil, break-in, maintenance intervals and procedures, fuses, specifications. Returns the relevant passages with the manual's page numbers. Prefer this over general knowledge whenever it covers the question.",
+                "description": "Search the official owner's manual for the rider's garage bike: controls, display and menus, riding modes and rider-aid settings, warning lights, pre-ride checks, tire pressures, fuel and oil, break-in, maintenance intervals and procedures, fuses, specifications. Returns passages with page numbers. Prefer it over general knowledge when it covers the question.",
                 "parameters": {
                     "type": "OBJECT",
                     "properties": {
@@ -323,7 +323,7 @@ pub fn function_declarations() -> Value {
             },
             {
                 "name": "lookup_rider_aid",
-                "description": "Explain a motorcycle's electronic rider aids: ABS and cornering ABS, traction, wheelie, slide and launch control, engine-brake control, riding modes, quickshifters, automated clutches (DCT, E-Clutch, Y-AMT, ASA, AMT), cruise and radar adaptive cruise, blind-spot and collision warning, semi-active suspension, hill hold, tyre pressure, emergency call. Covers Japanese and European brands, 2016-2026: what each does, how to use or switch it, its limits, and which models have it. Uses the rider's garage bike when no bike is named. Use this instead of answering from memory.",
+                "description": "Electronic rider aids: ABS and cornering ABS, traction, wheelie, slide and launch control, engine-brake control, riding modes, quickshifters, automated clutches (DCT, E-Clutch, Y-AMT, ASA, AMT), cruise and radar adaptive cruise, blind-spot and collision warning, semi-active suspension, hill hold, tyre pressure, emergency call. Japanese and European brands, 2016-2026: what each does, how to use or switch it, limits, which models have it. Uses the garage bike when none is named. Use instead of answering from memory.",
                 "parameters": {
                     "type": "OBJECT",
                     "properties": {
@@ -336,12 +336,12 @@ pub fn function_declarations() -> Value {
             },
             {
                 "name": "identify_song",
-                "description": "Name the song that is playing. Call this when the rider asks 'what song is this', 'what's playing', 'who sings this' or similar. It first checks what is playing on the rider's connected Spotify account; if nothing is, the phone listens through the microphone for a few seconds and the clip is recognised. Stay silent while it runs. Answer with just the title and artist.",
+                "description": "Name the song playing, for 'what song is this', 'what's playing', 'who sings this'. Checks the rider's connected Spotify first; otherwise the phone listens for a few seconds and the clip is recognised. Stay silent while it runs. Answer with just the title and artist.",
                 "parameters": {"type": "OBJECT", "properties": {}}
             },
             {
                 "name": "get_road_conditions",
-                "description": "Check official road conditions around the rider right now: Caltrans lane and road closures, chain controls and highway sign messages, CHP traffic incidents (collisions, hazards, flooding), National Weather Service alerts, and hazards other riders reported. Covers California; weather alerts cover the whole US. Call this for 'any closures or accidents near me', 'what's the road like ahead', 'is there a wind advisory', 'do I need chains'. Results are nearest first with distance in kilometres and a compass bearing from the rider.",
+                "description": "Official road conditions around the rider now: Caltrans lane and road closures and chain controls, CHP incidents (collisions, hazards, flooding), National Weather Service alerts, and hazards other riders reported. California; weather alerts cover the whole US. For 'any closures or accidents near me', 'what's the road like ahead', 'is there a wind advisory', 'do I need chains'. Nearest first, with distance in kilometres and compass direction from the rider; source_notes says if a source is missing or its data is minutes old.",
                 "parameters": {
                     "type": "OBJECT",
                     "properties": {
@@ -351,7 +351,7 @@ pub fn function_declarations() -> Value {
             },
             {
                 "name": "lookup_traffic_law",
-                "description": "Look up California traffic and motorcycle law and how the California Highway Patrol enforces it: lane splitting, helmets, speed limits, headsets and helmet speakers, phone use, passengers, licensing, DUI, what happens when pulled over, tickets, fines and DMV points. Returns the official code section, a short quote and the source. Always use this for legal questions instead of answering from memory.",
+                "description": "California traffic and motorcycle law and how CHP enforces it: lane splitting, helmets, speed limits, headsets and helmet speakers, phone use, passengers, licensing, DUI, being pulled over, tickets, fines, DMV points. Returns the code section, a short quote and the source. Always use for legal questions instead of answering from memory.",
                 "parameters": {
                     "type": "OBJECT",
                     "properties": {
@@ -997,6 +997,7 @@ async fn get_garage(state: &VoiceAgentState, session: &SessionContext) -> Value 
         // The paddock is the fuller record: it replaces the phone's short list.
         result["garage"] = paddock["motorcycles"].clone();
         result["gear"] = paddock["gear"].clone();
+        result["note"] = paddock["note"].clone();
     }
     result
 }
@@ -1089,23 +1090,51 @@ async fn get_road_conditions(state: &VoiceAgentState, session: &SessionContext, 
     // Signs mostly repeat what the closures and incidents already say.
     conditions.extend(report.conditions.into_iter().filter(|condition| condition.kind != "sign"));
     let total = conditions.len();
-    let listed: Vec<Value> = conditions
-        .iter()
-        .take(10)
-        .map(|condition| {
-            json!({
-                "what": condition.title, "detail": condition.detail, "road": condition.road, "where": condition.place,
-                "distance_km": condition.distance_km, "bearing_deg": condition.bearing_deg, "seriousness_1_to_3": condition.severity,
-                "from": match condition.source { "caltrans" => "Caltrans", "chp" => "CHP", "nws" => "National Weather Service", _ => "another rider" },
-            })
-        })
-        .collect();
+    let listed: Vec<Value> = conditions.iter().take(ROAD_CONDITIONS_LISTED).map(spoken_condition).collect();
     let unavailable: Vec<&str> = report.sources.iter().filter(|source| !source.ok).map(|source| source.name).collect();
-    json!({
+    let mut result = json!({
         "status": "ok", "radius_km": radius_km, "count": total, "conditions": listed,
         "sources_unavailable": unavailable,
         "note": if total == 0 { "Nothing reported in range. That means no reports, not a guarantee the road is clear." } else { "Nearest first; weather alerts cover the rider's area. Mention only what matters for the question." },
-    })
+    });
+    // A source that didn't answer, or whose copy is a few minutes old, says so,
+    // so an old report is never passed on as current.
+    let source_notes: Vec<String> = report.sources.iter().filter(|source| !source.note.is_empty()).map(|source| format!("{}: {}", source.name, source.note)).collect();
+    if !source_notes.is_empty() {
+        result["source_notes"] = json!(source_notes);
+    }
+    result
+}
+
+/// How many conditions Marie is given; `count` still says how many there are.
+const ROAD_CONDITIONS_LISTED: usize = 8;
+
+/// One condition as Marie needs it: no empty fields, the direction as a
+/// compass point she can say rather than degrees.
+fn spoken_condition(condition: &crate::road_conditions::Condition) -> Value {
+    let mut entry = json!({
+        "what": condition.title,
+        "seriousness_1_to_3": condition.severity,
+        "from": match condition.source { "caltrans" => "Caltrans", "chp" => "CHP", "nws" => "National Weather Service", _ => "another rider" },
+    });
+    for (key, text) in [("detail", &condition.detail), ("road", &condition.road), ("where", &condition.place)] {
+        if !text.is_empty() {
+            entry[key] = json!(text);
+        }
+    }
+    if let Some(distance) = condition.distance_km {
+        entry["distance_km"] = json!(distance);
+    }
+    if let Some(bearing) = condition.bearing_deg {
+        entry["direction"] = json!(compass_point(bearing));
+    }
+    entry
+}
+
+/// "N", "NE", ... "NW" for a bearing in degrees.
+fn compass_point(bearing_deg: f64) -> &'static str {
+    const POINTS: [&str; 8] = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+    POINTS[((bearing_deg.rem_euclid(360.0) + 22.5) / 45.0) as usize % 8]
 }
 
 fn parse_material(value: &str) -> Option<SurfaceMaterial> {
@@ -1280,6 +1309,34 @@ mod tests {
         assert_eq!(rider_location(&state, &owner).await, Some((37.5, -122.1)));
         let (anonymous, _rx) = SessionContext::new(None);
         assert_eq!(dispatch(&state, &anonymous, "get_ride_status", &json!({})).await["status"], "no_data");
+    }
+
+    #[test]
+    fn road_conditions_reach_marie_without_empty_fields_and_with_a_spoken_direction() {
+        let condition = crate::road_conditions::Condition {
+            id: "chp-1".into(), source: "chp", kind: "incident", severity: 2, title: "Traffic hazard".into(), detail: String::new(), road: String::new(),
+            place: "I-80 E, Berkeley".into(), latitude: Some(37.87), longitude: Some(-122.3), starts_unix: None, ends_unix: None, distance_km: Some(3.4), bearing_deg: Some(312.0),
+        };
+        let spoken = spoken_condition(&condition);
+        assert_eq!(spoken, json!({"what": "Traffic hazard", "seriousness_1_to_3": 2, "from": "CHP", "where": "I-80 E, Berkeley", "distance_km": 3.4, "direction": "NW"}));
+        assert_eq!([0.0, 22.4, 22.6, 90.0, 180.0, 269.0, 337.6, 359.9].map(compass_point), ["N", "N", "NE", "E", "S", "W", "N", "N"]);
+    }
+
+    #[tokio::test]
+    async fn garage_answer_skips_blank_fields_but_keeps_the_note_once() {
+        let store = Arc::new(crate::garage::GarageStore::in_memory());
+        let paddock: crate::garage::Paddock = serde_json::from_value(json!({
+            "bikes": [{"id": "a", "year": 2024, "make": "Honda", "model": "CB650R", "log": {"odometer": 1200, "unit": "mi", "records": [], "updated_at_unix": 0}}],
+            "gear": [{"id": "g", "category": "helmet", "brand": "Acme", "model": "Roadster"}],
+        })).unwrap();
+        store.replace("rider@example.com", paddock).await.unwrap();
+        let (ctx, _rx) = session();
+        let result = dispatch(&empty_state().with_garage(store), &ctx, "get_garage", &json!({})).await;
+        let bike = &result["garage"][0];
+        assert!(bike.get("nickname").is_none() && result["gear"][0].get("note").is_none() && result["gear"][0].get("purchased").is_none(), "{result}");
+        assert_eq!(bike["maintenance"]["repairs_needed"], json!([]), "an empty list still says nothing needs fixing");
+        assert!(bike["maintenance"].get("note").is_none());
+        assert!(result["note"].as_str().unwrap().contains("rider's own"));
     }
 
     #[test]
