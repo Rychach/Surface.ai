@@ -44,23 +44,30 @@ struct CoachFile {
 static COACH: LazyLock<CoachFile> =
     LazyLock::new(|| serde_json::from_str(COACH_JSON).expect("src/knowledge/riding_coach.json must be valid"));
 
+/// The search index, one per entry in file order, built once.
+static INDEX: LazyLock<Vec<knowledge::Indexed>> = LazyLock::new(|| {
+    COACH
+        .entries
+        .iter()
+        .map(|entry| {
+            let searchable =
+                knowledge::Searchable { keywords: &entry.keywords, title: &entry.topic, body: &entry.coaching, exact: &[] };
+            knowledge::Indexed::new(&searchable, &COACH_STOP_WORDS)
+        })
+        .collect()
+});
+
 /// The `riding_coach` tool.
 pub fn lookup(args: &Value) -> Value {
     let question = args.get("question").and_then(Value::as_str).unwrap_or("").trim();
     if question.is_empty() {
         return json!({"error": "Say what you'd like help with, for example 'how do I rev match' or 'lane splitting tips'."});
     }
-    let question_words = knowledge::words(question, &COACH_STOP_WORDS);
-    let mut ranked: Vec<(u32, &CoachEntry)> = COACH
-        .entries
-        .iter()
-        .filter_map(|entry| {
-            let searchable =
-                knowledge::Searchable { keywords: &entry.keywords, title: &entry.topic, body: &entry.coaching, exact: None };
-            knowledge::score(question, &question_words, &searchable, &COACH_STOP_WORDS).map(|points| (points, entry))
-        })
-        .collect();
-    ranked.sort_by(|a, b| b.0.cmp(&a.0));
+    let query = knowledge::Query::new(question, &COACH_STOP_WORDS);
+    let ranked = knowledge::best(
+        COACH.entries.iter().zip(INDEX.iter()).filter_map(|(entry, index)| index.score(&query).map(|points| (points, entry))),
+        MAX_RESULTS,
+    );
     if ranked.is_empty() {
         return json!({
             "status": "no_match",
@@ -69,8 +76,7 @@ pub fn lookup(args: &Value) -> Value {
     }
     let matches: Vec<Value> = ranked
         .iter()
-        .take(MAX_RESULTS)
-        .map(|(_, entry)| {
+        .map(|entry| {
             json!({
                 "topic": entry.topic,
                 "category": entry.category,
@@ -128,6 +134,8 @@ mod tests {
         assert!(top_topic("what does lift control do on my bike").contains("Lift Control"));
         assert!(top_topic("is it legal to wheelie on the street").contains("legal"));
         assert!(top_topic("how do I clutch up").contains("Clutch-up"));
+        // Plurals find singular keywords ("corners" -> "corner").
+        assert!(top_topic("braking in corners").to_lowercase().contains("brak"));
     }
 
     #[test]

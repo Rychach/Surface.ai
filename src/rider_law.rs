@@ -50,22 +50,20 @@ static CALIFORNIA: LazyLock<LawFile> = LazyLock::new(|| {
 /// Domain words that don't help tell one law entry from another.
 const LAW_STOP_WORDS: [&str; 4] = ["law", "legal", "california", "ca"];
 
-fn words(text: &str) -> Vec<String> {
-    knowledge::words(text, &LAW_STOP_WORDS)
-}
-
-/// Ranks one entry for a question; `None` when it doesn't match (see [`knowledge::score`]).
-/// An exact code section such as "27400" in the question wins outright.
-fn score(entry: &LawEntry, question: &str, question_words: &[String]) -> Option<u32> {
-    let citation_digits: String = entry.citation.chars().filter(|c| c.is_ascii_digit() || *c == '.').collect();
-    let searchable = knowledge::Searchable {
-        keywords: &entry.keywords,
-        title: &entry.topic,
-        body: &entry.rule,
-        exact: Some(citation_digits.as_str()),
-    };
-    knowledge::score(question, question_words, &searchable, &LAW_STOP_WORDS)
-}
+/// The search index, one per entry in file order, built once. A code
+/// section named in the question ("27400") wins outright.
+static INDEX: LazyLock<Vec<knowledge::Indexed>> = LazyLock::new(|| {
+    CALIFORNIA
+        .entries
+        .iter()
+        .map(|entry| {
+            let sections = knowledge::section_numbers(&entry.citation);
+            let searchable =
+                knowledge::Searchable { keywords: &entry.keywords, title: &entry.topic, body: &entry.rule, exact: &sections };
+            knowledge::Indexed::new(&searchable, &LAW_STOP_WORDS)
+        })
+        .collect()
+});
 
 /// The `lookup_traffic_law` tool.
 pub fn lookup(args: &Value) -> Value {
@@ -81,13 +79,11 @@ pub fn lookup(args: &Value) -> Value {
         });
     }
     let file = &*CALIFORNIA;
-    let question_words = words(question);
-    let mut ranked: Vec<(u32, &LawEntry)> = file
-        .entries
-        .iter()
-        .filter_map(|entry| score(entry, question, &question_words).map(|points| (points, entry)))
-        .collect();
-    ranked.sort_by(|a, b| b.0.cmp(&a.0));
+    let query = knowledge::Query::new(question, &LAW_STOP_WORDS);
+    let ranked = knowledge::best(
+        file.entries.iter().zip(INDEX.iter()).filter_map(|(entry, index)| index.score(&query).map(|points| (points, entry))),
+        MAX_RESULTS,
+    );
     if ranked.is_empty() {
         return json!({
             "status": "no_match",
@@ -98,8 +94,7 @@ pub fn lookup(args: &Value) -> Value {
     }
     let matches: Vec<Value> = ranked
         .iter()
-        .take(MAX_RESULTS)
-        .map(|(_, entry)| {
+        .map(|entry| {
             json!({
                 "topic": entry.topic,
                 "rule": entry.rule,
@@ -150,6 +145,11 @@ mod tests {
             ("what is the move over law", "CVC 21809 (AB 390)"),
             ("what do I do after a crash", "CVC 20001, 20002, 16000"),
             ("do I have to consent to a search when CHP pulls me over", "DMV California Driver Handbook, Your Rights During the Enforcement Stop"),
+            // Plurals find singular entries.
+            ("are helmets required", "CVC 27803"),
+            // A section number finds its entry, even in a citation naming several.
+            ("what does section 27803 say", "CVC 27803"),
+            ("what does 27800 cover", "CVC 27800 and 27803; DMV Motorcycle Handbook, Child Passengers"),
         ];
         for (question, citation) in cases {
             let result = lookup(&json!({"question": question}));
@@ -164,6 +164,15 @@ mod tests {
         assert_eq!(lookup(&json!({"question": "what's the best pizza in town"}))["status"], "no_match");
         assert_eq!(lookup(&json!({"question": "best pizza near me"}))["status"], "no_match");
         assert_eq!(lookup(&json!({"question": "what time is it"}))["status"], "no_match");
+    }
+
+    #[test]
+    fn weak_matches_are_left_out() {
+        // Only entries scoring near the best one are sent to Marie.
+        let result = lookup(&json!({"question": "what happens if I get pulled over"}));
+        let matches = result["matches"].as_array().unwrap();
+        assert_eq!(matches[0]["topic"], "What to do when pulled over", "{result}");
+        assert_eq!(matches.len(), 1, "{result}");
     }
 
     #[test]

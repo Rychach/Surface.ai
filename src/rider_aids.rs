@@ -49,6 +49,20 @@ struct AidsFile {
 static AIDS: LazyLock<AidsFile> =
     LazyLock::new(|| serde_json::from_str(RIDER_AIDS_JSON).expect("src/knowledge/rider_aids.json must be valid"));
 
+/// Per entry, in file order and built once: its search index and its
+/// fitment text (models it is standard or optional on), lower-case.
+static INDEX: LazyLock<Vec<(knowledge::Indexed, String)>> = LazyLock::new(|| {
+    AIDS.entries
+        .iter()
+        .map(|entry| {
+            let body = format!("{} {} {}", entry.what_it_does, entry.how_to_use, entry.aid_type.replace('_', " "));
+            let searchable = knowledge::Searchable { keywords: &entry.keywords, title: &entry.name, body: &body, exact: &[] };
+            let fitment = format!("{} {}", entry.standard_on, entry.optional_on).to_lowercase();
+            (knowledge::Indexed::new(&searchable, &AID_STOP_WORDS), fitment)
+        })
+        .collect()
+});
+
 /// Domain words that don't help tell one aid from another.
 const AID_STOP_WORDS: [&str; 6] = ["bike", "motorcycle", "motorbike", "my", "mine", "work"];
 
@@ -95,35 +109,27 @@ pub fn lookup(args: &Value, garage_bike: Option<(String, String)>) -> Value {
         },
     };
 
-    let question_words = knowledge::words(question, &AID_STOP_WORDS);
+    let query = knowledge::Query::new(question, &AID_STOP_WORDS);
     let model_words = knowledge::words(&model, &AID_STOP_WORDS);
-    let mut ranked: Vec<(u32, &AidEntry)> = AIDS
-        .entries
-        .iter()
-        .filter_map(|entry| {
-            let body = format!("{} {} {}", entry.what_it_does, entry.how_to_use, entry.aid_type.replace('_', " "));
-            let searchable =
-                knowledge::Searchable { keywords: &entry.keywords, title: &entry.name, body: &body, exact: None };
-            let mut points = knowledge::score(question, &question_words, &searchable, &AID_STOP_WORDS)?;
-            match brand {
-                // The rider's brand first, then the plain explanation of the technology.
-                Some(brand) if entry.brand == brand => {
-                    points += 12;
-                    let fitment = format!("{} {}", entry.standard_on, entry.optional_on).to_lowercase();
-                    if model_words.iter().any(|word| word.len() > 1 && fitment.contains(word.as_str())) {
-                        points += 6;
-                    }
+    let scored = AIDS.entries.iter().zip(INDEX.iter()).filter_map(|(entry, (index, fitment))| {
+        let mut points = index.score(&query)?;
+        match brand {
+            // The rider's brand first, then the plain explanation of the technology.
+            Some(brand) if entry.brand == brand => {
+                points += 12;
+                if model_words.iter().any(|word| word.len() > 1 && fitment.contains(word.as_str())) {
+                    points += 6;
                 }
-                Some(_) if entry.brand == GENERIC_BRAND => points += 4,
-                // Another brand's system: only if nothing better fits.
-                Some(_) => points = points.saturating_sub(10),
-                None if entry.brand == GENERIC_BRAND => points += 6,
-                None => {}
             }
-            (points > 0).then_some((points, entry))
-        })
-        .collect();
-    ranked.sort_by(|a, b| b.0.cmp(&a.0));
+            Some(_) if entry.brand == GENERIC_BRAND => points += 4,
+            // Another brand's system: only if nothing better fits.
+            Some(_) => points = points.saturating_sub(10),
+            None if entry.brand == GENERIC_BRAND => points += 6,
+            None => {}
+        }
+        (points > 0).then_some((points, entry))
+    });
+    let ranked = knowledge::best(scored, MAX_RESULTS);
     if ranked.is_empty() {
         return json!({
             "status": "no_match",
@@ -132,8 +138,7 @@ pub fn lookup(args: &Value, garage_bike: Option<(String, String)>) -> Value {
     }
     let matches: Vec<Value> = ranked
         .iter()
-        .take(MAX_RESULTS)
-        .map(|(_, entry)| {
+        .map(|entry| {
             json!({
                 "name": entry.name,
                 "brand": entry.brand,
@@ -218,6 +223,14 @@ mod tests {
         assert_eq!(yamaha["brand"], "Yamaha", "{yamaha}");
         let suzuki = first_match("how many traction control levels", Some(("Suzuki", "Hayabusa")));
         assert_eq!(suzuki["brand"], "Suzuki", "{suzuki}");
+    }
+
+    #[test]
+    fn other_brands_drop_out_when_the_riders_brand_answers() {
+        let result = lookup(&json!({"question": "how do I change riding modes"}), Some(("Yamaha".into(), "MT-10 SP".into())));
+        let brands: Vec<&str> = result["matches"].as_array().unwrap().iter().map(|m| m["brand"].as_str().unwrap()).collect();
+        assert_eq!(brands[0], "Yamaha", "{result}");
+        assert!(brands.iter().all(|brand| *brand == "Yamaha" || *brand == GENERIC_BRAND), "{brands:?}");
     }
 
     #[test]
