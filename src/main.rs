@@ -26,6 +26,7 @@ mod riding_coach;
 mod route_safety;
 mod safety;
 mod secure_store;
+mod sensors;
 mod surface;
 mod telemetry;
 mod ui;
@@ -450,6 +451,8 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
     let connection_slots = Arc::new(tokio::sync::Semaphore::new(http_guard::MAX_CONNECTIONS));
     let body_budget = Arc::new(http_guard::BodyBudget::default());
     let hazards = Arc::new(RwLock::new(route_safety::HazardMap::new()));
+    // What each rider's own hazard sensors report right now (in memory only).
+    let sensor_hub = Arc::new(RwLock::new(sensors::SensorHub::new()));
     let last_spoken = Arc::new(RwLock::new(std::collections::HashMap::<String, Option<String>>::new()));
     let accounts = Arc::new(
         auth::AccountStore::load(
@@ -562,6 +565,7 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
         let body_budget = Arc::clone(&body_budget);
         let latest = Arc::clone(&latest);
         let hazards = Arc::clone(&hazards);
+        let sensor_hub = Arc::clone(&sensor_hub);
         let last_spoken = Arc::clone(&last_spoken);
         let accounts = Arc::clone(&accounts);
         let ride_store = Arc::clone(&ride_store);
@@ -797,6 +801,7 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                 } else if request_line.starts_with("POST /api/road/conditions")
                     || request_line.starts_with("POST /api/rides")
                     || request_line.starts_with("POST /api/places/")
+                    || request_line.starts_with("POST /api/sensors/")
                     || request_line.starts_with("POST /api/community/meetups")
                     || request_line.starts_with("POST /api/community/clubs")
                     || request_line.starts_with("POST /api/community/profile")
@@ -828,6 +833,40 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                             ok(serde_json::to_value(&report).unwrap_or_default())
                         }
                         (Some(_), "/api/road/conditions", None) => bad("latitude and longitude are required"),
+                        // The rider's own hazard sensors. A device posts what its sensors
+                        // see; the reply says what to warn the rider about right now.
+                        (Some(account), "/api/sensors/report", _) => match payload.get("report").cloned().map(serde_json::from_value::<sensors::SensorReport>) {
+                            Some(Ok(report)) => {
+                                let imperial = payload.get("unit").and_then(|value| value.as_str()) != Some("km");
+                                let (now, position) = (now_unix(), report.position);
+                                let mut hub = sensor_hub.write().await;
+                                match hub.ingest(&account.email, report, now, imperial) {
+                                    Ok(ingested) => {
+                                        let snapshot = hub.snapshot(&account.email, now);
+                                        drop(hub);
+                                        // A confident sighting of something on the road is shared with
+                                        // riders nearby as an anonymous hazard, like a rider's own report.
+                                        if let Some(position) = position {
+                                            let mut map = hazards.write().await;
+                                            for seen in ingested.surface_to_share.iter().filter(|seen| seen.confidence >= 0.75) {
+                                                let (latitude, longitude) = match position.heading_deg {
+                                                    Some(heading) => route_safety::project(position.latitude, position.longitude, heading + f64::from(seen.bearing_deg), f64::from(seen.distance_m)),
+                                                    None => (position.latitude, position.longitude),
+                                                };
+                                                map.report(route_safety::HazardReport { material: seen.material, latitude, longitude, confidence: seen.confidence, reported_at_unix: now, source: "sensor".to_owned() });
+                                            }
+                                        }
+                                        if let Some(worst) = ingested.announce.first() {
+                                            tracing::info!(rider = %log_id(&account.email), category = worst.category, kind = %worst.kind, severity = worst.severity, "sensor_alert");
+                                        }
+                                        ok(serde_json::json!({"announce": ingested.announce, "snapshot": snapshot}))
+                                    }
+                                    Err(message) => bad(&message),
+                                }
+                            }
+                            _ => bad("Send {\"report\": {...}} in the documented sensor format."),
+                        },
+                        (Some(account), "/api/sensors/status", _) => ok(serde_json::to_value(sensor_hub.read().await.snapshot(&account.email, now_unix())).unwrap_or_default()),
                         // Address search for the Ride page. The search goes out from
                         // the server, so the map service never sees the rider's device.
                         (Some(_), "/api/places/search", near) => {

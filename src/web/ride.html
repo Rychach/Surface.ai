@@ -72,6 +72,14 @@
     </div>
 
     <div class="card">
+      <h2>Sensors</h2>
+      <p class="sub" id="sensorSub">No hazard sensors connected. Nothing is watching the road.</p>
+      <ul class="items" id="sensorAlerts" style="margin-top:10px"></ul>
+      <div class="actions"><button class="ghost" id="sensorDemo" type="button">Run a simulated demo</button></div>
+      <p class="note-line">Sensors that spot oil, water, mud or debris on the road, and dangerous traffic around you, report here and to Marie. They can miss things: no warning doesn't mean a clear road.</p>
+    </div>
+
+    <div class="card">
       <h2>Around you</h2>
       <div class="row" style="align-items:end;margin-bottom:10px">
         <div><label for="radius" style="margin-top:0">Within</label><select id="radius"></select></div>
@@ -469,6 +477,97 @@ function renderHistory() {
 $("speedUnit").textContent = speedUnit(); $("distanceUnit").textContent = unit();
 renderConditions(); loadHistory(); setInterval(tick, 1000);
 if (!token()) $("signin").classList.remove("hidden");
+// ---- Hazard sensors ----------------------------------------------------------
+// What the rider's own sensors see right now: the road surface ahead and
+// traffic behaving dangerously. The server ranks it; this page shows it and
+// speaks the urgent ones straight away, without waiting for Marie.
+const SENSOR_KIND = { camera: "camera", radar: "radar", lidar: "lidar", ultrasonic: "ultrasonic", traction: "traction", thermal: "thermal", v2x: "vehicle link" };
+const sensors = { heard: new Map(), timer: null, demo: null };
+function showSensors(snapshot, simulated = false) {
+  const working = snapshot.sensors.filter((sensor) => sensor.working), faulty = snapshot.sensors.length - working.length;
+  const names = working.map((sensor) => `${sensor.facing} ${SENSOR_KIND[sensor.kind] || sensor.kind}`).join(", ");
+  $("sensorSub").textContent = !snapshot.watching ? "No hazard sensors connected. Nothing is watching the road."
+    : `${simulated ? "Simulated: " : ""}${working.length} sensor${working.length === 1 ? "" : "s"} watching (${names})${faulty ? `; ${faulty} not working` : ""}.`;
+  const list = $("sensorAlerts"); list.replaceChildren();
+  for (const alert of snapshot.alerts) {
+    const item = el("li", "item");
+    item.append(el("div", "tag", alert.severity === 3 ? "Act now" : alert.severity === 2 ? "Take care" : "Nearby"), el("div", "title", alert.message));
+    const meta = [alert.category === "surface" ? "Road surface" : "Traffic", `${Math.round(alert.confidence * 100)}% sure`];
+    if (alert.seconds_away != null) meta.push(`about ${Math.max(1, Math.round(alert.seconds_away))} s away`);
+    item.append(el("div", "meta", meta.join(" · ")));
+    list.append(item);
+  }
+}
+// Speak and show a warning. `always` is for the demo, which the rider asked to hear.
+function warnFromSensors(alerts, always = false) {
+  for (const alert of alerts) {
+    const banner = $("banner"); banner.className = `banner s${alert.severity}`; banner.replaceChildren(alert.message);
+    clearTimeout(warnFromSensors.timer); warnFromSensors.timer = setTimeout(() => banner.classList.add("hidden"), 8000);
+    navigator.vibrate?.(alert.severity === 3 ? [220, 80, 220] : 140);
+    if ((always || state.speak) && "speechSynthesis" in window) {
+      if (alert.severity === 3) speechSynthesis.cancel();   // an urgent warning doesn't queue behind anything
+      speechSynthesis.speak(new SpeechSynthesisUtterance(alert.message));
+    }
+  }
+}
+// Another device (or the bike) is reporting: follow along from here.
+async function watchSensors() {
+  clearTimeout(sensors.timer);
+  let wait = 15000;
+  if (token() && !sensors.demo && document.visibilityState === "visible") {
+    try {
+      const snapshot = await api("/api/sensors/status");
+      showSensors(snapshot);
+      const now = Date.now(), fresh = [];
+      for (const alert of snapshot.alerts) {
+        if (alert.severity < 2) continue;
+        const key = `${alert.category}:${alert.kind}:${alert.actor || ""}:${alert.direction}`, last = sensors.heard.get(key);
+        if (!last || now - last.at > 8000 || alert.severity > last.severity) { sensors.heard.set(key, { at: now, severity: alert.severity }); fresh.push(alert); }
+      }
+      warnFromSensors(fresh.slice(0, 2));
+      if (snapshot.watching) wait = 1500;
+    } catch {}
+  }
+  sensors.timer = setTimeout(watchSensors, wait);
+}
+// A scripted run of made-up detections, so the warnings can be seen and heard
+// before any real sensor exists. It sends no position, so nothing made up is
+// ever shared with other riders as a hazard.
+const DEMO_SENSORS = [{ id: "demo-front-cam", kind: "camera", facing: "front" }, { id: "demo-rear-radar", kind: "radar", facing: "rear" }, { id: "demo-left-radar", kind: "radar", facing: "left" }];
+const DEMO_STEPS = [
+  {},
+  { surface: [{ sensor_id: "demo-front-cam", material: "debris", confidence: 0.86, distance_m: 110, bearing_deg: 0 }] },
+  { surface: [{ sensor_id: "demo-front-cam", material: "debris", confidence: 0.93, distance_m: 45, bearing_deg: 0 }] },
+  {},
+  { traffic: [{ sensor_id: "demo-rear-radar", actor: "car", behavior: "closing_fast", direction: "behind", confidence: 0.9, distance_m: 55, closing_speed_kmh: 45 }] },
+  { traffic: [{ sensor_id: "demo-rear-radar", actor: "car", behavior: "closing_fast", direction: "behind", confidence: 0.94, distance_m: 18, closing_speed_kmh: 45 }] },
+  {},
+  { surface: [{ sensor_id: "demo-front-cam", material: "oil", confidence: 0.88, distance_m: 70, bearing_deg: -14 }] },
+  { traffic: [{ sensor_id: "demo-front-cam", actor: "pedestrian", behavior: "crossing_path", direction: "ahead_right", confidence: 0.91, distance_m: 35, closing_speed_kmh: 60 }] },
+  { traffic: [{ sensor_id: "demo-left-radar", actor: "truck", behavior: "in_blind_spot", direction: "left", confidence: 0.9, distance_m: 4, closing_speed_kmh: 0 }] },
+  {}, {},
+];
+async function runSensorDemo() {
+  if (sensors.demo) return;
+  if (!token()) { $("sensorSub").textContent = "Sign in to try the sensor demo."; return; }
+  const button = $("sensorDemo"); button.disabled = true; button.textContent = "Demo running…";
+  let step = 0;
+  const next = async () => {
+    if (step >= DEMO_STEPS.length) {
+      clearInterval(sensors.demo); sensors.demo = null; button.disabled = false; button.textContent = "Run a simulated demo";
+      $("sensorAlerts").replaceChildren(); $("sensorSub").textContent = "Demo finished. No hazard sensors connected. Nothing is watching the road.";
+      watchSensors(); return;
+    }
+    const report = { timestamp_unix: Math.floor(Date.now() / 1000), speed_kmh: 65, sensors: DEMO_SENSORS, surface: [], traffic: [], ...DEMO_STEPS[step++] };
+    try { const reply = await api("/api/sensors/report", { report, unit: unit() }); showSensors(reply.snapshot, true); warnFromSensors(reply.announce, true); }
+    catch (error) { $("sensorSub").textContent = `The demo couldn't reach Surface: ${error.message}`; step = DEMO_STEPS.length; }
+  };
+  sensors.demo = setInterval(next, 1500); next();
+}
+$("sensorDemo").onclick = runSensorDemo;
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") watchSensors(); });
+watchSensors();
+
 startMap().then(startLocation);
 setInterval(() => { if (document.visibilityState === "visible" && Date.now() - state.fetchedAt > 120000) loadConditions(); }, 30000);
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/marie/sw.js", { scope: "/marie/" }).catch(() => {});

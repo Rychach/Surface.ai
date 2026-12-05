@@ -252,6 +252,8 @@ pub enum Class {
     Register,
     /// Routes that make the server fetch from other services.
     Upstream,
+    /// Hazard-sensor reports, which arrive a few times a second while riding.
+    Sensor,
     /// Everything else.
     General,
     /// Health checks and Vapi's own (secret-protected) calls.
@@ -265,6 +267,7 @@ impl Class {
             Class::Auth => (10.0, 6.0),       // 10 a minute
             Class::Register => (5.0, 720.0),  // 5 an hour
             Class::Upstream => (30.0, 2.0),   // 30 a minute
+            Class::Sensor => (60.0, 0.2),     // 5 a second
             Class::General => (120.0, 0.5),   // 120 a minute
             Class::Exempt => (f64::INFINITY, 0.0),
         }
@@ -281,6 +284,8 @@ pub fn classify(request_line: &str) -> Class {
         Class::Auth
     } else if path.starts_with("/api/bikes/") || path.starts_with("/api/road/") || path.starts_with("/api/csp-report") || path.starts_with("/api/music/") {
         Class::Upstream
+    } else if path.starts_with("/api/sensors/") {
+        Class::Sensor
     } else {
         Class::General
     }
