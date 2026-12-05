@@ -1117,6 +1117,47 @@ async function startViewer() {
     mesh.position.z = options.z || 0;
     return add(id, mesh);
   };
+  // A smooth curve through [x, value] pairs, for describing a shape along the bike.
+  const along = (table) => (x) => {
+    const points = [...table].sort((a, b) => a[0] - b[0]);
+    if (x <= points[0][0]) return points[0][1];
+    if (x >= points[points.length - 1][0]) return points[points.length - 1][1];
+    const i = points.findIndex((point) => point[0] > x) - 1, [x0, y0] = points[i], [x1, y1] = points[i + 1];
+    const before = points[i - 1] || points[i], after = points[i + 2] || points[i + 1];
+    const m0 = (y1 - before[1]) / (x1 - before[0]), m1 = (after[1] - y0) / (after[0] - x0), h = x1 - x0, t = (x - x0) / h;
+    return (2 * t ** 3 - 3 * t ** 2 + 1) * y0 + (t ** 3 - 2 * t ** 2 + t) * h * m0 + (-2 * t ** 3 + 3 * t ** 2) * y1 + (t ** 3 - t ** 2) * h * m1;
+  };
+  // A curved shell wrapped over the bike from one side to the other (a fairing).
+  // `section(x)` gives the right-hand half of the cross-section at x, top to
+  // bottom, as [y, z] pairs; the left half mirrors it. Where the top of the
+  // section is away from the centreline, the shell is left open there.
+  const shell = (id, look, from, to, stations, section) => {
+    const positions = [], index = [], open = [];
+    let across = 0;
+    for (let i = 0; i <= stations; i++) {
+      const x = from + ((to - from) * i) / stations, half = section(x);
+      across = half.length * 2;
+      open.push(half[0][1] > 0.004);
+      for (const [y, z] of [...half].reverse()) positions.push(x, y, -z);
+      for (const [y, z] of half) positions.push(x, y, z);
+    }
+    for (let i = 0; i < stations; i++) for (let j = 0; j < across - 1; j++) {
+      if (j === across / 2 - 1 && (open[i] || open[i + 1])) continue;   // the gap over the middle
+      const a = i * across + j, b = a + 1, c = a + across, d = c + 1;
+      index.push(a, c, b, b, c, d);
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setIndex(index); geometry.computeVertexNormals();
+    // The two halves meet on the centreline: share the normal there so no crease shows.
+    const normal = geometry.attributes.normal;
+    for (let i = 0; i <= stations; i++) if (!open[i]) {
+      const left = i * across + across / 2 - 1, right = left + 1;
+      const merged = V(normal.getX(left) + normal.getX(right), normal.getY(left) + normal.getY(right), 0).normalize();
+      normal.setXYZ(left, merged.x, merged.y, 0); normal.setXYZ(right, merged.x, merged.y, 0);
+    }
+    return add(id, new THREE.Mesh(geometry, material(id, look)));
+  };
   // A flat ring (brake rotor, sprocket carrier).
   const annulus = (id, look, outer, inner, thickness, position) => {
     const shape = new THREE.Shape(); shape.absarc(0, 0, outer, 0, Math.PI * 2, false);
@@ -1530,7 +1571,6 @@ async function startViewer() {
     if (sport) {
       const nose = V(TOP.x + 0.15, TOP.y - 0.06);
       for (const side of sides) {
-        slab("body", "paint", [[0.64, 0.84], [0.68, 0.62], [0.52, 0.3], [0.32, 0.19], [-0.13, 0.19], [-0.17, 0.3], [0.04, 0.42], [0.2, 0.6], [0.28, 0.8]], 0.022, { z: side * 0.2, bevel: 0.008 });
         slab("body", "black", [[0.26, 0.5], [0.44, 0.56], [0.41, 0.63], [0.25, 0.57]], 0.012, { z: side * 0.212, bevel: 0.002 });   // vents
         slab("body", "black", [[0.22, 0.42], [0.4, 0.47], [0.38, 0.52], [0.21, 0.47]], 0.012, { z: side * 0.212, bevel: 0.002 });
         slab("body", "black", [[0.56, 0.74], [0.72, 0.7], [0.72, 0.715], [0.56, 0.76]], 0.09, { z: side * 0.255, bevel: 0.003 });   // winglet
@@ -1539,10 +1579,27 @@ async function startViewer() {
         blob("controls", "black", [0.014, 0.034, 0.06], V(nose.x - 0.07, nose.y + 0.18, side * 0.31));
         indicator(V(nose.x + 0.02, nose.y - 0.16, side * 0.2), side);
       }
-      blob("body", "paint", [0.21, 0.125, 0.185], nose, -0.25);                                             // nose
+      // One fairing, from the tip of the nose round both sides and down to the belly.
+      const topEdge = along([[0.83, 0.8], [0.76, 0.86], [0.66, 0.905], [0.55, 0.92], [0.45, 0.88], [0.35, 0.82], [0.22, 0.72], [0.08, 0.56], [-0.04, 0.42], [-0.16, 0.3]]);
+      const lowEdge = along([[0.83, 0.775], [0.76, 0.735], [0.66, 0.69], [0.6, 0.62], [0.55, 0.48], [0.5, 0.33], [0.42, 0.22], [0.3, 0.175], [0.0, 0.17], [-0.16, 0.19]]);
+      const widest = along([[0.83, 0.03], [0.78, 0.1], [0.7, 0.155], [0.6, 0.185], [0.45, 0.2], [0.1, 0.2], [-0.16, 0.185]]);
+      const topGap = along([[0.83, 0], [0.52, 0], [0.44, 0.08], [0.35, 0.165], [-0.16, 0.175]]);
+      const tuck = along([[0.83, 0.03], [0.76, 0.09], [0.66, 0.14], [0.55, 0.175], [0.45, 0.17], [0.35, 0.12], [-0.16, 0.11]]);
+      shell("body", "paint", 0.83, -0.16, 44, (x) => {
+        const top = topEdge(x), low = Math.min(lowEdge(x), top - 0.02), wide = Math.max(0.02, widest(x));
+        const gap = Math.min(Math.max(0, topGap(x)), wide), under = Math.min(Math.max(0.02, tuck(x)), wide), half = [];
+        for (let step = 0; step <= 14; step++) {
+          const t = step / 14;
+          let z = wide;
+          if (t < 0.4) z = gap + (wide - gap) * Math.sin((t / 0.4) * Math.PI / 2);          // rolls over the top
+          else if (t > 0.72) z = wide - (wide - under) * (1 - Math.cos(((t - 0.72) / 0.28) * Math.PI / 2));   // tucks in underneath
+          half.push([top - (top - low) * t ** 1.35, z]);
+        }
+        return half;
+      });
       blob("body", "black", [0.06, 0.03, 0.04], V(nose.x + 0.17, nose.y - 0.045, 0));                       // air intake
-      blob("body", "screen", [0.16, 0.085, 0.14], V(nose.x - 0.05, nose.y + 0.11, 0), 0.55);                // screen
-      slab("body", "paint", [[0.36, 0.25], [0.3, 0.16], [-0.14, 0.16], [-0.2, 0.23]], 0.3, { bevel: 0.03 });   // belly pan
+      blob("body", "screen", [0.15, 0.07, 0.115], V(nose.x - 0.045, nose.y + 0.075, 0), 0.5);               // screen
+      slab("body", "paint", [[0.34, 0.215], [0.3, 0.15], [-0.14, 0.15], [-0.2, 0.215]], 0.21, { bevel: 0.03 });   // belly pan
       seatPad(-0.06, 0.83, -0.44, 0.84, 0.06, 0.26);
       slab("body", "paint", [[-0.36, 0.8], [-0.46, 0.9], [-0.9, 1.03], [-0.9, 0.96], [-0.6, 0.82], [-0.44, 0.76]], 0.2, { bevel: 0.035, edge: 0.012 });   // tail
       seatPad(-0.5, 0.925, -0.76, 1.0, 0.035, 0.15);
