@@ -501,6 +501,7 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
         .with_memory(Arc::clone(&rider_memory))
         .with_garage(Arc::clone(&garage_store))
         .with_music(Arc::clone(&music_service))
+        .with_sensors(Arc::clone(&sensor_hub))
         .with_manuals(owner_manuals);
     let voice_port = env::var("HUD_VOICE_PORT")
         .ok()

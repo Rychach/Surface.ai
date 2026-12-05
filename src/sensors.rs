@@ -582,11 +582,6 @@ impl SensorHub {
     pub fn prune(&mut self, now_unix: i64) {
         self.riders.retain(|_, state| now_unix - state.last_report_unix <= IDLE_SECONDS);
     }
-
-    /// Forget one rider (sign-out, account removal).
-    pub fn forget(&mut self, rider: &str) {
-        self.riders.remove(rider);
-    }
 }
 
 const NOT_WATCHING: &str = "No hazard sensors are connected and working right now, so nothing is watching the road. This says nothing about whether the road is clear.";
@@ -743,8 +738,6 @@ mod tests {
         assert_eq!(hub.snapshot("rider-a", NOW).alerts.len(), 1);
         assert!(hub.snapshot("rider-b", NOW).alerts.is_empty());
         assert!(!hub.snapshot("rider-b", NOW).watching);
-        hub.forget("rider-a");
-        assert!(!hub.snapshot("rider-a", NOW).watching);
     }
 
     #[test]

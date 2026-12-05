@@ -72,6 +72,25 @@ A change to Marie's prompt, tools or speech settings needs **both** a Fly deploy
 - Server-to-server requests from Vapi are authenticated with `VAPI_SERVER_SECRET` (header `X-Vapi-Secret`, or a bearer token on `/vapi/llm`).
 - Tuning knobs: `MARIE_MODEL`, `MARIE_EFFORT`, `MARIE_THINKING`, `MARIE_PROXY`.
 
+### Hazard sensors (`src/sensors.rs`)
+
+No hazard sensor ships yet; this is the contract they will report to. A rider's device posts what its sensors see to `POST /api/sensors/report` (signed in, up to 5 a second) as `{"report": {...}, "unit": "mi"|"km"}`:
+
+```json
+{"timestamp_unix": 1800000000, "speed_kmh": 88,
+ "position": {"latitude": 37.8, "longitude": -122.4, "heading_deg": 90},
+ "sensors": [{"id": "front-cam", "kind": "camera", "facing": "front", "working": true}],
+ "surface": [{"sensor_id": "front-cam", "material": "oil", "confidence": 0.9, "distance_m": 60, "bearing_deg": -5}],
+ "traffic": [{"sensor_id": "rear-radar", "actor": "car", "behavior": "closing_fast", "direction": "behind", "confidence": 0.9, "distance_m": 12, "closing_speed_kmh": 36}]}
+```
+
+- The reply's `announce` lists what to warn the rider about now (at most two, not repeated within 8 s unless it gets worse); `snapshot` is the whole picture, also at `POST /api/sensors/status` and through Marie's `get_sensor_alerts` tool.
+- Reports hold only numbers and fixed choices (`deny_unknown_fields`, enums, id charset). Never add a free-text field: it would let a sensor put words in front of the model.
+- With no working sensor the answer is "nothing is watching", never "the road is clear". Keep that wording in the module, the tool description and the prompt.
+- State is per rider, in memory only, and expires in seconds (traffic 4 s, surface 20 s, a silent sensor 15 s).
+- `position` is optional. With it, a surface detection of confidence 0.75 or more is added to the shared hazard map, anonymously. The Ride page's simulated demo sends no position, so nothing made up is shared.
+- Urgent warnings are spoken by the page from the report's reply, without the model in the loop. A real collision warning should be decided on the device; this server path is for Marie's awareness and for sharing.
+
 ## Security model
 
 Read this before touching request handling, data files, or Marie's tools.

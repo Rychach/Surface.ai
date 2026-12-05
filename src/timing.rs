@@ -15,7 +15,6 @@
 
 // `TurnTimer` is called from `marie_llm::respond`, which lands in a separate
 // change; remove this once it does.
-#![allow(dead_code)]
 
 use serde_json::Value;
 use std::time::{Duration, Instant};
@@ -83,6 +82,7 @@ pub struct TurnTimer {
 
 impl TurnTimer {
     /// Starts the clock when the request is received.
+    #[cfg(test)]
     pub fn start() -> Self {
         Self::starting_at(Instant::now())
     }
@@ -129,6 +129,7 @@ impl TurnTimer {
         };
     }
 
+    #[cfg(test)]
     pub fn cache_state(&self) -> Cache {
         self.cache
     }

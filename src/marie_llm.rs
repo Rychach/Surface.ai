@@ -99,7 +99,8 @@ fn cache_short() -> Value {
 /// found, which later calls check), and so is every action tool: a round that
 /// contains any tool not listed here runs its tools one after another, in
 /// order, exactly as before.
-const CONCURRENT_TOOLS: [&str; 13] = [
+const CONCURRENT_TOOLS: [&str; 14] = [
+    "get_sensor_alerts",
     "get_current_route",
     "get_device_settings",
     "get_garage",
@@ -116,7 +117,8 @@ const CONCURRENT_TOOLS: [&str; 13] = [
 ];
 /// How long a call's frozen rider notes are kept (longer than any call).
 const RIDER_NOTES_KEEP: Duration = Duration::from_secs(4 * 3600);
-const HABITS_PREFIX: &str = "- Frequent requests:";
+use crate::memory::HABITS_PREFIX;
+use crate::timing::{Stage, TurnTimer};
 
 static RECENT_TOOL_RESULTS: LazyLock<Mutex<HashMap<String, (Instant, Value)>>> = LazyLock::new(Default::default);
 /// The rider notes each voice session's first turn used, by session id.
@@ -474,6 +476,7 @@ async fn stream_round<W: AsyncWrite + Unpin>(
     sse: &mut Sse<'_, W>,
     first_words: &mut Option<Duration>,
     started: Instant,
+    timer: &mut TurnTimer,
 ) -> Result<Round, RoundError> {
     let response = CLIENT
         .post(API_URL)
@@ -507,6 +510,9 @@ async fn stream_round<W: AsyncWrite + Unpin>(
             let raw = String::from_utf8_lossy(&event_bytes);
             let Some(data) = raw.lines().find_map(|line| line.strip_prefix("data:")) else { continue };
             let Ok(event) = serde_json::from_str::<Value>(data.trim()) else { continue };
+            if matches!(event.get("type").and_then(Value::as_str), Some("content_block_start" | "content_block_delta")) {
+                timer.mark(Stage::FirstToken);
+            }
             if event.get("type").and_then(Value::as_str) == Some("error") {
                 let kind = event.pointer("/error/type").and_then(Value::as_str).unwrap_or("unknown");
                 return Err(RoundError::Failed(format!("Claude API stream error: {kind}")));
@@ -514,6 +520,7 @@ async fn stream_round<W: AsyncWrite + Unpin>(
             if let Some(text) = apply_event(&event, &mut blocks, &mut partial_json, &mut round) {
                 if first_words.is_none() {
                     *first_words = Some(started.elapsed());
+                    timer.mark(Stage::FirstText);
                 }
                 // One event, not a separate one for the space.
                 let text = if needs_space && !text.starts_with(char::is_whitespace) { format!(" {text}") } else { text };
@@ -621,6 +628,7 @@ pub async fn respond<W: AsyncWrite + Unpin>(
     thinking_override: Option<&str>,
 ) -> std::io::Result<()> {
     let started = Instant::now();
+    let mut timer = TurnTimer::starting_at(started);
     let thinking = thinking_mode(thinking_override);
     let model = model();
     let mut sse = Sse::start(out, model.clone()).await?;
@@ -647,6 +655,7 @@ pub async fn respond<W: AsyncWrite + Unpin>(
     // there is nothing to work out. Acknowledge in a word and wait.
     if history.last().is_some_and(|message| message.get("role").and_then(Value::as_str) == Some("user") && is_stop_request(message_text(message))) {
         tracing::info!("marie_turn_stopped");
+        timer.log("stop");
         sse.say(READY).await?;
         return sse.finish().await;
     }
@@ -663,6 +672,7 @@ pub async fn respond<W: AsyncWrite + Unpin>(
                     (None, _) => result.get("message").or_else(|| result.get("error")).and_then(Value::as_str).unwrap_or("I couldn't check the song just now.").to_owned(),
                 };
                 tracing::info!(found = result.get("title").is_some(), ms = started.elapsed().as_millis() as u64, "marie_song");
+                timer.log("song");
                 sse.say(&answer).await?;
                 return sse.finish().await;
             }
@@ -683,14 +693,16 @@ pub async fn respond<W: AsyncWrite + Unpin>(
     let mut cache = (0, 0);
     let mut output_tokens = 0;
     let mut cancelled = false;
+    let mut failed = false;
     // After the last allowed round of tools, one more request is made with
     // tools turned off, so their results still get an answer.
     for round_number in 0..=MAX_TOOL_ROUNDS {
         let mut body = request_body(&model, &rider_memory, &messages, &thinking);
+        timer.mark(Stage::PromptBuilt);
         if round_number == MAX_TOOL_ROUNDS {
             body["tool_choice"] = json!({"type": "none"});
         }
-        let round = match stream_round(&key, &body, &mut sse, &mut first_words, started).await {
+        let round = match stream_round(&key, &body, &mut sse, &mut first_words, started, &mut timer).await {
             Ok(round) => round,
             Err(RoundError::Cancelled) => {
                 cancelled = true;
@@ -698,6 +710,7 @@ pub async fn respond<W: AsyncWrite + Unpin>(
             }
             Err(RoundError::Failed(error)) => {
                 tracing::warn!(%error, "marie_llm_failed");
+                failed = true;
                 // Say so even if she had already started ("Let me check..."),
                 // or the rider is left waiting for an answer that isn't coming.
                 let notice = if sse.spoken.is_empty() { TROUBLE } else { LOST_PARTWAY };
@@ -707,6 +720,7 @@ pub async fn respond<W: AsyncWrite + Unpin>(
         };
         if round_number == 0 {
             cache = (round.cache_read, round.cache_write);
+            timer.cache(round.cache_read, round.cache_write);
         }
         output_tokens += round.output_tokens;
         match round.stop_reason.as_str() {
@@ -727,19 +741,34 @@ pub async fn respond<W: AsyncWrite + Unpin>(
                         break;
                     }
                     first_words.get_or_insert(started.elapsed());
+                    timer.mark(Stage::FirstText);
                 }
                 let tool_started = Instant::now();
                 tools_used.extend(calls.iter().map(|call| call["name"].as_str().unwrap_or("").to_owned()));
                 let session_id = session_id.as_deref();
-                let results: Vec<Value> = if runs_concurrently(&calls) {
-                    futures_util::future::join_all(calls.iter().map(|call| run_call(sessions, state, session_id, call, rider_turns))).await
-                } else {
-                    let mut results = Vec::with_capacity(calls.len());
-                    for call in &calls {
-                        results.push(run_call(sessions, state, session_id, call, rider_turns).await);
+                // Each call is timed on its own, whether they run together or in turn.
+                let timed = |call: &'_ Value| {
+                    let call = call.clone();
+                    async move {
+                        let clock = Instant::now();
+                        let result = run_call(sessions, state, session_id, &call, rider_turns).await;
+                        (result, clock.elapsed())
                     }
-                    results
                 };
+                let outcomes: Vec<(Value, Duration)> = if runs_concurrently(&calls) {
+                    futures_util::future::join_all(calls.iter().map(timed)).await
+                } else {
+                    let mut outcomes = Vec::with_capacity(calls.len());
+                    for call in &calls {
+                        outcomes.push(timed(call).await);
+                    }
+                    outcomes
+                };
+                let mut results = Vec::with_capacity(outcomes.len());
+                for (call, (result, took)) in calls.iter().zip(outcomes) {
+                    timer.tool(call["name"].as_str().unwrap_or(""), took);
+                    results.push(result);
+                }
                 tool_time += tool_started.elapsed();
                 messages.push(json!({"role": "user", "content": results}));
                 mark_tool_round(&mut messages);
@@ -759,6 +788,7 @@ pub async fn respond<W: AsyncWrite + Unpin>(
             tools = ?tools_used,
             "marie_turn_cancelled"
         );
+        timer.log("cancelled");
         return Ok(());
     }
     tracing::info!(
@@ -774,6 +804,7 @@ pub async fn respond<W: AsyncWrite + Unpin>(
         cache_write_tokens = cache.1,
         "marie_turn"
     );
+    timer.log(if failed { "failed" } else { "ok" });
     sse.finish().await
 }
 
@@ -883,21 +914,6 @@ mod tests {
         // Another call, and calls without a session, see their own notes.
         assert_eq!(stable_rider_notes(Some("other-session"), "Nothing yet.".to_owned()), "Nothing yet.");
         assert_eq!(stable_rider_notes(None, first.clone()), first);
-    }
-
-    #[tokio::test]
-    async fn the_habit_line_from_rider_memory_is_the_one_that_is_frozen() {
-        let memory = crate::memory::RiderMemory::in_memory();
-        for _ in 0..2 {
-            memory.record_request("rider@example.com", "get_weather", "").await;
-        }
-        let before = memory.prompt_text("rider@example.com").await;
-        assert!(before.lines().any(|line| line.starts_with(HABITS_PREFIX)), "memory.rs changed its habit line: {before}");
-        memory.record_request("rider@example.com", "get_weather", "").await;
-        let after = memory.prompt_text("rider@example.com").await;
-        assert_ne!(before, after, "a tool call changes the notes");
-        assert_eq!(stable_rider_notes(Some("habit-session"), before.clone()), before);
-        assert_eq!(stable_rider_notes(Some("habit-session"), after), before, "the call keeps its first notes");
     }
 
     #[test]

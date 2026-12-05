@@ -483,7 +483,9 @@ if (!token()) $("signin").classList.remove("hidden");
 // speaks the urgent ones straight away, without waiting for Marie.
 const SENSOR_KIND = { camera: "camera", radar: "radar", lidar: "lidar", ultrasonic: "ultrasonic", traction: "traction", thermal: "thermal", v2x: "vehicle link" };
 const sensors = { heard: new Map(), timer: null, demo: null };
-function showSensors(snapshot, simulated = false) {
+function showSensors(snapshot) {
+  // The demo's made-up sensors linger for a few seconds after it ends: keep saying so.
+  const simulated = snapshot.sensors.some((sensor) => sensor.id.startsWith("demo-"));
   const working = snapshot.sensors.filter((sensor) => sensor.working), faulty = snapshot.sensors.length - working.length;
   const names = working.map((sensor) => `${sensor.facing} ${SENSOR_KIND[sensor.kind] || sensor.kind}`).join(", ");
   $("sensorSub").textContent = !snapshot.watching ? "No hazard sensors connected. Nothing is watching the road."
@@ -559,7 +561,7 @@ async function runSensorDemo() {
       watchSensors(); return;
     }
     const report = { timestamp_unix: Math.floor(Date.now() / 1000), speed_kmh: 65, sensors: DEMO_SENSORS, surface: [], traffic: [], ...DEMO_STEPS[step++] };
-    try { const reply = await api("/api/sensors/report", { report, unit: unit() }); showSensors(reply.snapshot, true); warnFromSensors(reply.announce, true); }
+    try { const reply = await api("/api/sensors/report", { report, unit: unit() }); showSensors(reply.snapshot); warnFromSensors(reply.announce, true); }
     catch (error) { $("sensorSub").textContent = `The demo couldn't reach Surface: ${error.message}`; step = DEMO_STEPS.length; }
   };
   sensors.demo = setInterval(next, 1500); next();

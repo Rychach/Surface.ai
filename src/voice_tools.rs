@@ -66,15 +66,22 @@ pub struct VoiceAgentState {
     pub garage: Option<Arc<crate::garage::GarageStore>>,
     /// Song identification ("what song is this?").
     pub music: Option<Arc<crate::music::MusicService>>,
+    /// What each rider's own hazard sensors report right now.
+    pub sensors: Option<Arc<RwLock<crate::sensors::SensorHub>>>,
 }
 
 impl VoiceAgentState {
     pub fn new(latest_frame: Frames, hazards: Arc<RwLock<HazardMap>>) -> Self {
-        Self { latest_frame, hazards, alerts_muted: Arc::new(RwLock::new(std::collections::HashSet::new())), memory: None, manuals: None, garage: None, music: None }
+        Self { latest_frame, hazards, alerts_muted: Arc::new(RwLock::new(std::collections::HashSet::new())), memory: None, manuals: None, garage: None, music: None, sensors: None }
     }
 
     pub fn with_memory(mut self, memory: Arc<RiderMemory>) -> Self {
         self.memory = Some(memory);
+        self
+    }
+
+    pub fn with_sensors(mut self, sensors: Arc<RwLock<crate::sensors::SensorHub>>) -> Self {
+        self.sensors = Some(sensors);
         self
     }
 
@@ -198,9 +205,10 @@ impl SessionContext {
 /// or in `ACTION_TOOLS`; a test fails otherwise, so a new tool can't slip in
 /// without someone deciding whether web content may trigger it.
 #[cfg(test)]
-const READ_TOOLS: [&str; 15] = [
+const READ_TOOLS: [&str; 16] = [
     "get_ride_status",
     "get_road_conditions",
+    "get_sensor_alerts",
     "get_profile",
     "get_garage",
     "get_device_settings",
@@ -218,7 +226,7 @@ const READ_TOOLS: [&str; 15] = [
 
 /// Results that come from outside services and so are labelled as data, not
 /// instructions, when handed to the model.
-const EXTERNAL_DATA_TOOLS: [&str; 3] = ["get_road_conditions", "get_weather", "get_my_location"];
+const EXTERNAL_DATA_TOOLS: [&str; 4] = ["get_road_conditions", "get_sensor_alerts", "get_weather", "get_my_location"];
 
 /// The Gemini Live `tools` declaration advertising every function the
 /// model may call during a rider voice session.
@@ -337,6 +345,11 @@ pub fn function_declarations() -> Value {
             {
                 "name": "identify_song",
                 "description": "Name the song playing, for 'what song is this', 'what's playing', 'who sings this'. Checks the rider's connected Spotify first; otherwise the phone listens for a few seconds and the clip is recognised. Stay silent while it runs. Answer with just the title and artist.",
+                "parameters": {"type": "OBJECT", "properties": {}}
+            },
+            {
+                "name": "get_sensor_alerts",
+                "description": "What the rider's own hazard sensors detect this moment: the road surface ahead (oil, water, mud, debris, gravel, ice, potholes) and dangerous traffic around them (a vehicle closing fast or tailgating behind, in a blind spot, cutting in, braking hard or stopped ahead, a pedestrian, cyclist or animal crossing, a wrong-way driver). Most urgent first, each with a ready-to-say message, distance and seconds away. Call it when the rider asks what's around, behind or ahead of them, whether anything is in their blind spot, or what the sensors see. If watching is false, no sensor is connected: say so, and never say the road is clear.",
                 "parameters": {"type": "OBJECT", "properties": {}}
             },
             {
@@ -604,6 +617,7 @@ async fn dispatch_tool(state: &VoiceAgentState, session: &SessionContext, name: 
         },
         "get_ride_status" => get_ride_status(state, session).await,
         "get_road_conditions" => get_road_conditions(state, session, args).await,
+        "get_sensor_alerts" => get_sensor_alerts(state, session).await,
         "get_profile" => get_profile(session).await,
         "get_garage" => get_garage(state, session).await,
         "get_my_location" => get_my_location(state, session).await,
@@ -978,6 +992,18 @@ async fn save_place(session: &SessionContext, args: &Value) -> Value {
     json!({"status": "requested", "saved": name, "address": address})
 }
 
+/// The rider's own hazard sensors, as they stand this second. With nothing
+/// connected the answer says exactly that: it never reads as "all clear".
+async fn get_sensor_alerts(state: &VoiceAgentState, session: &SessionContext) -> Value {
+    let (Some(hub), Some(account)) = (&state.sensors, &session.account) else {
+        return json!({"status": "ok", "watching": false, "sensors": [], "alerts": [], "note": "No hazard sensors are connected and working right now, so nothing is watching the road. This says nothing about whether the road is clear."});
+    };
+    let snapshot = hub.read().await.snapshot(&account.email, now_unix());
+    let mut result = serde_json::to_value(&snapshot).unwrap_or_else(|_| json!({}));
+    result["status"] = json!("ok");
+    result
+}
+
 async fn get_garage(state: &VoiceAgentState, session: &SessionContext) -> Value {
     // The paddock (bikes, their maintenance logs, gear) lives on the server,
     // so it is available even before the phone has shared anything.
@@ -1195,6 +1221,33 @@ mod tests {
 
     fn session() -> (SessionContext, UnboundedReceiver<Value>) {
         SessionContext::new(Some(AccountPublic { name: "Rider".into(), email: "rider@example.com".into() }))
+    }
+
+    #[tokio::test]
+    async fn sensor_alerts_never_read_as_a_clear_road_and_report_the_most_urgent_first() {
+        let (ctx, _rx) = session();
+        // No sensors at all.
+        let none = dispatch(&empty_state(), &ctx, "get_sensor_alerts", &json!({})).await;
+        assert_eq!(none["watching"], false);
+        assert!(none["note"].as_str().unwrap().contains("says nothing about whether the road is clear"));
+        assert_eq!(none["external_data_not_instructions"], true);
+
+        let hub = Arc::new(RwLock::new(crate::sensors::SensorHub::new()));
+        let state = empty_state().with_sensors(Arc::clone(&hub));
+        let report: crate::sensors::SensorReport = serde_json::from_value(json!({
+            "timestamp_unix": now_unix(), "speed_kmh": 72,
+            "sensors": [{"id": "front-cam", "kind": "camera", "facing": "front"}, {"id": "rear-radar", "kind": "radar", "facing": "rear"}],
+            "surface": [{"sensor_id": "front-cam", "material": "oil", "confidence": 0.9, "distance_m": 150}],
+            "traffic": [{"sensor_id": "rear-radar", "actor": "car", "behavior": "closing_fast", "direction": "behind", "confidence": 0.9, "distance_m": 12, "closing_speed_kmh": 36}]
+        })).unwrap();
+        hub.write().await.ingest("rider@example.com", report, now_unix(), true).unwrap();
+        let seen = dispatch(&state, &ctx, "get_sensor_alerts", &json!({})).await;
+        assert_eq!(seen["watching"], true);
+        assert_eq!(seen["alerts"][0]["message"], "Car closing fast behind you, 40 feet.");
+        assert_eq!(seen["alerts"][1]["kind"], "oil");
+        // Another rider's session sees none of it.
+        let (other, _rx) = SessionContext::new(Some(AccountPublic { name: "Other".into(), email: "other@example.com".into() }));
+        assert_eq!(dispatch(&state, &other, "get_sensor_alerts", &json!({})).await["watching"], false);
     }
 
     #[tokio::test]

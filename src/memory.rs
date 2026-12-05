@@ -39,6 +39,9 @@ const MAX_FACT_CHARS: usize = 200;
 /// model re-read the whole conversation instead of using its prompt cache).
 /// Habits are about weeks of riding, so nothing is lost by the delay.
 const HABIT_SETTLE_SECS: i64 = 3 * 60 * 60;
+/// How the habits line of the rider notes begins. The model proxy keeps this
+/// line fixed for a whole call, so it must be able to recognise it.
+pub const HABITS_PREFIX: &str = "- Frequent requests:";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -300,7 +303,7 @@ impl RiderMemory {
             lines.push(format!("- {}", fact.text));
         }
         if !habits.is_empty() {
-            lines.push(format!("- Frequent requests: {}", habits.join("; ")));
+            lines.push(format!("{HABITS_PREFIX} {}", habits.join("; ")));
         }
         lines.join("\n")
     }
