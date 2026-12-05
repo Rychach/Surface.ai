@@ -29,6 +29,7 @@ mod secure_store;
 mod sensors;
 mod surface;
 mod telemetry;
+mod timing;
 mod ui;
 mod vapi;
 mod voice_tools;

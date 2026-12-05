@@ -53,6 +53,10 @@ pub const LEARNINGS_OUTPUT_NAME: &str = "rider_learnings";
 /// (x, 0 to 1) that the rider is still talking: 100 ms at x = 0, about 700 ms
 /// at x = 0.5, 2400 ms at x = 1. Added to `waitSeconds`.
 const END_OF_TURN_WAIT: &str = "100 + 2300 * x * x";
+/// Fewest characters Vapi gathers before sending text to the voice
+/// (`voice.chunkPlan.minCharacters`, Vapi default 30). Below the shortest
+/// "let me check" cue in `marie_llm.rs`, so the cue is spoken straight away.
+const FIRST_CHUNK_MIN_CHARACTERS: u32 = 15;
 /// Words that stop Marie at once, even though two words are normally needed.
 const INTERRUPTION_PHRASES: [&str; 12] =
     ["stop", "wait", "no", "hold on", "cancel", "not now", "never mind", "nevermind", "that's enough", "quiet", "Marie", "hey Marie"];
@@ -249,6 +253,11 @@ impl VapiSessions {
         if message.get("type").and_then(Value::as_str) != Some("end-of-call-report") {
             return json!({"status": "ignored"});
         }
+        // Vapi's own per-turn timings (transcriber, endpointing, model,
+        // voice), so the whole pipeline's speed shows in the logs and not
+        // only the server's part. Numbers only: nothing about the rider, so
+        // this needs no session and runs before the memory checks below.
+        crate::timing::log_call_latency(message);
         let Some(memory) = memory else { return json!({"status": "memory_disabled"}) };
         let Some((email, web_used, bound_call)) = (match find_session_id(body) {
             Some(id) => self.owner_of(&id).await,
@@ -570,7 +579,19 @@ pub fn assistant_definition(public_base_url: &str, credential_id: Option<&str>, 
         // Voice, transcriber and turn-taking match the settings already in use
         // on this Vapi account (Vapi's own voice and Soniox real-time STT with
         // a Deepgram fallback), chosen for low latency.
-        "voice": {"provider": "vapi", "voiceId": "Clara", "version": "2", "speed": 1.05},
+        //
+        // chunkPlan: Vapi holds Marie's text until a chunk has at least
+        // `minCharacters` (default 30) and ends on a punctuation boundary,
+        // then sends it to the voice. "Let me look that up." (20 characters)
+        // was below 30, so the cue spoken before a slow lookup could wait for
+        // the lookup to finish, which is exactly the silence it is meant to
+        // fill; short first sentences ("Yes, it's open.") waited for the next
+        // one. 15 lets those go at once; punctuation boundaries stay Vapi's
+        // per-voice default, so chunks still end at sentence breaks.
+        "voice": {
+            "provider": "vapi", "voiceId": "Clara", "version": "2", "speed": 1.05,
+            "chunkPlan": {"enabled": true, "minCharacters": FIRST_CHUNK_MIN_CHARACTERS}
+        },
         "transcriber": {
             "provider": "soniox",
             "model": "stt-rt-v5",
@@ -994,6 +1015,47 @@ mod tests {
         assert!(definition["startSpeakingPlan"]["smartEndpointingPlan"]["waitFunction"].as_str().unwrap().contains('x'));
         assert!(definition["model"]["tools"].as_array().unwrap().iter().all(|tool| tool["messages"][0]["content"] == ""));
         assert_eq!(definition["artifactPlan"]["structuredOutputIds"][0], "so_1");
+    }
+
+    #[test]
+    fn speech_settings_send_short_first_chunks_and_keep_the_anti_cut_off_tuning() {
+        let definition = assistant_definition("https://x.example", None, DEFAULT_MODEL, None);
+        let chunk = &definition["voice"]["chunkPlan"];
+        assert_eq!(chunk["enabled"], true, "flush and formatting need chunking on");
+        let min = chunk["minCharacters"].as_u64().unwrap();
+        assert!((1..=80).contains(&min), "Vapi accepts 1 to 80");
+        assert!(min < "Let me look that up.".len() as u64, "the shortest lookup cue must not be held back");
+        assert!(chunk.get("punctuationBoundaries").is_none(), "boundaries stay Vapi's per-voice default");
+        // Deliberately tuned after riders were cut off mid-sentence: unchanged.
+        assert_eq!(definition["startSpeakingPlan"]["waitSeconds"], 0.4);
+        assert_eq!(definition["startSpeakingPlan"]["smartEndpointingPlan"]["waitFunction"], "100 + 2300 * x * x");
+        assert_eq!(definition["stopSpeakingPlan"]["numWords"], 2);
+        assert_eq!(definition["stopSpeakingPlan"]["backoffSeconds"], 1);
+        assert_eq!(definition["stopSpeakingPlan"]["interruptionPhrases"].as_array().unwrap().len(), 12);
+        assert_eq!(definition["backgroundSpeechDenoisingPlan"]["smartDenoisingPlan"]["enabled"], true);
+        assert_eq!(definition["voice"]["voiceId"], "Clara");
+        assert_eq!(definition["transcriber"]["provider"], "soniox");
+    }
+
+    #[tokio::test]
+    async fn a_report_with_latency_figures_is_handled_as_before() {
+        let sessions = VapiSessions::new();
+        let memory = RiderMemory::in_memory();
+        let rider = rider("rider@example.com");
+        let id = sessions.open(rider.clone()).await;
+        sessions.begin_turn(&id, Some("call_real"), 1).await;
+        let report = |call: &str| json!({"message": {"type": "end-of-call-report", "endedReason": "customer-ended-call", "call": {"id": call}, "artifact": {
+            "variableValues": {"surface_session": id},
+            "performanceMetrics": {"turnLatencies": [{"transcriberLatency": 200, "endpointingLatency": 600, "modelLatency": 500, "voiceLatency": 300, "turnLatency": 1500}]},
+            "structuredOutputs": {"so_1": {"name": LEARNINGS_OUTPUT_NAME, "result": {"facts": ["Uses mph"]}}}
+        }}});
+        // The call binding still decides who learns anything.
+        assert_eq!(sessions.handle_server_event(Some(&memory), &report("call_other")).await["status"], "wrong_call");
+        assert_eq!(sessions.handle_server_event(Some(&memory), &report("call_real")).await["facts_added"], 1);
+        // Without memory, or without a rider, the report is still answered.
+        assert_eq!(sessions.handle_server_event(None, &report("call_real")).await["status"], "memory_disabled");
+        let anonymous = json!({"message": {"type": "end-of-call-report", "artifact": {"performanceMetrics": {"turnLatencyAverage": 1200}}}});
+        assert_eq!(sessions.handle_server_event(Some(&memory), &anonymous).await["status"], "unknown_rider");
     }
 
     #[tokio::test]
