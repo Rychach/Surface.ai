@@ -23,7 +23,16 @@ use url::Url;
 const MAX_BODY_BYTES: usize = 1_500_000;
 const MAX_TEXT_CHARS: usize = 5_000;
 const MAX_REDIRECTS: usize = 4;
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+/// Time to open a connection. Public services that take longer are down.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
+/// Whole-request budget (every redirect hop and the body) for lookups Marie
+/// makes mid-conversation. A rider waiting in silence is worse than a short
+/// "that site isn't answering".
+const VOICE_BUDGET: Duration = Duration::from_secs(6);
+/// The Ride page's searches and routes, where nobody is waiting on speech.
+const PAGE_BUDGET: Duration = Duration::from_secs(10);
+/// If the main search hasn't answered by now, start the fallback alongside it.
+const SEARCH_HEDGE_AFTER: Duration = Duration::from_millis(1500);
 const MAX_RESULTS: usize = 5;
 const DEFAULT_USER_AGENT: &str = "Mozilla/5.0 (compatible; SurfaceVoiceAssistant/1.0; +https://github.com/surface-ai)";
 
@@ -75,8 +84,49 @@ fn is_public_v4(ip: Ipv4Addr) -> bool {
         || o[0] >= 240)
 }
 
-/// Checks an address is a public website and resolves it to a vetted IP.
-async fn vet_url(raw: &str) -> Result<(Url, SocketAddr), String> {
+/// An address that passed [`vet_url`]: the parsed URL and every IP its host
+/// resolved to, all of them public.
+struct Vetted {
+    url: Url,
+    addrs: Vec<SocketAddr>,
+}
+
+/// How long a vetted DNS answer is reused. Only answers whose every address
+/// passed [`is_public_ip`] are stored, so a cached answer is never less safe
+/// than a fresh one; it only means a host that moves is followed a minute late.
+const DNS_TTL: Duration = Duration::from_secs(60);
+const DNS_CACHE_CAPACITY: usize = 256;
+
+type DnsCache = std::collections::HashMap<(String, u16), (std::time::Instant, Vec<SocketAddr>)>;
+static DNS_CACHE: std::sync::LazyLock<std::sync::Mutex<DnsCache>> = std::sync::LazyLock::new(Default::default);
+
+/// Resolve a host name, refusing it unless every address is public.
+async fn resolve_public(domain: &str, port: u16) -> Result<Vec<SocketAddr>, String> {
+    let key = (domain.to_ascii_lowercase(), port);
+    if let Some((at, addrs)) = DNS_CACHE.lock().ok().and_then(|cache| cache.get(&key).cloned()) {
+        if at.elapsed() < DNS_TTL {
+            return Ok(addrs);
+        }
+    }
+    let addrs: Vec<SocketAddr> =
+        tokio::net::lookup_host((domain, port)).await.map_err(|_| "Couldn't find that website.".to_owned())?.collect();
+    if addrs.is_empty() || addrs.iter().any(|addr| !is_public_ip(addr.ip())) {
+        return Err("That address isn't a public website.".to_owned());
+    }
+    if let Ok(mut cache) = DNS_CACHE.lock() {
+        if cache.len() >= DNS_CACHE_CAPACITY {
+            cache.retain(|_, (at, _)| at.elapsed() < DNS_TTL);
+            if cache.len() >= DNS_CACHE_CAPACITY {
+                cache.clear();
+            }
+        }
+        cache.insert(key, (std::time::Instant::now(), addrs.clone()));
+    }
+    Ok(addrs)
+}
+
+/// Checks an address is a public website and resolves it to vetted IPs.
+async fn vet_url(raw: &str) -> Result<Vetted, String> {
     let url = Url::parse(raw.trim()).map_err(|_| "That isn't a valid web address.".to_owned())?;
     if !matches!(url.scheme(), "http" | "https") {
         return Err("Only http and https addresses can be opened.".to_owned());
@@ -91,16 +141,76 @@ async fn vet_url(raw: &str) -> Result<(Url, SocketAddr), String> {
     let addrs: Vec<SocketAddr> = match url.host() {
         Some(url::Host::Ipv4(ip)) => vec![SocketAddr::new(IpAddr::V4(ip), port)],
         Some(url::Host::Ipv6(ip)) => vec![SocketAddr::new(IpAddr::V6(ip), port)],
-        Some(url::Host::Domain(domain)) => tokio::net::lookup_host((domain, port))
-            .await
-            .map_err(|_| "Couldn't find that website.".to_owned())?
-            .collect(),
+        Some(url::Host::Domain(domain)) => resolve_public(domain, port).await?,
         None => return Err("That address has no website in it.".to_owned()),
     };
     if addrs.is_empty() || addrs.iter().any(|addr| !is_public_ip(addr.ip())) {
         return Err("That address isn't a public website.".to_owned());
     }
-    Ok((url, addrs[0]))
+    Ok(Vetted { url, addrs })
+}
+
+// ---------------------------------------------------------------------------
+// Pinned clients
+//
+// Building a client per request meant a new TCP and TLS handshake every time
+// (about 0.4-0.5 s to MET Norway or Open-Meteo from the Bay Area). Clients are
+// now kept, but each one is still pinned: it is keyed by the host *and* the
+// vetted IP it is pinned to, and only ever used for a URL with that host after
+// that URL was vetted to that IP. If DNS later gives another public address,
+// that is a different key and a new pinned client; if it gives a private one,
+// `vet_url` refuses before any client is looked up. Redirects stay off, so
+// every hop comes back through `fetch` and is vetted again.
+
+const MAX_PINNED_CLIENTS: usize = 64;
+/// Idle connections are dropped after this, a little under common server
+/// keep-alive limits so a reused connection is rarely already closed.
+const POOL_IDLE: Duration = Duration::from_secs(55);
+
+struct PinnedClient {
+    client: reqwest::Client,
+    last_used: std::time::Instant,
+}
+
+static PINNED: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<(String, IpAddr), PinnedClient>>> =
+    std::sync::LazyLock::new(Default::default);
+
+fn build_pinned_client(url: &Url, addr: SocketAddr) -> Result<reqwest::Client, String> {
+    let mut builder = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(CONNECT_TIMEOUT)
+        .pool_idle_timeout(POOL_IDLE)
+        .pool_max_idle_per_host(4)
+        .user_agent(user_agent());
+    if let Some(url::Host::Domain(domain)) = url.host() {
+        // Connect to the address we vetted, not whatever DNS says a moment later.
+        builder = builder.resolve(domain, addr);
+    }
+    builder.build().map_err(|error| error.to_string())
+}
+
+/// A client for `vetted.url`'s host that connects only to one of `vetted.addrs`.
+/// Returns the client and the address it is pinned to.
+fn pinned_client(vetted: &Vetted) -> Result<(reqwest::Client, IpAddr), String> {
+    let host = vetted.url.host_str().ok_or_else(|| "That address has no website in it.".to_owned())?.to_ascii_lowercase();
+    let first = *vetted.addrs.first().ok_or_else(|| "That address isn't a public website.".to_owned())?;
+    let mut pool = PINNED.lock().map_err(|_| "The web connection pool is unavailable.".to_owned())?;
+    // Prefer a warm client pinned to any of this host's vetted addresses (DNS
+    // answers often rotate their order).
+    for addr in &vetted.addrs {
+        if let Some(entry) = pool.get_mut(&(host.clone(), addr.ip())) {
+            entry.last_used = std::time::Instant::now();
+            return Ok((entry.client.clone(), addr.ip()));
+        }
+    }
+    let client = build_pinned_client(&vetted.url, first)?;
+    if pool.len() >= MAX_PINNED_CLIENTS {
+        if let Some(oldest) = pool.iter().min_by_key(|(_, entry)| entry.last_used).map(|(key, _)| key.clone()) {
+            pool.remove(&oldest);
+        }
+    }
+    pool.insert((host, first.ip()), PinnedClient { client: client.clone(), last_used: std::time::Instant::now() });
+    Ok((client, first.ip()))
 }
 
 struct Fetched {
@@ -109,26 +219,39 @@ struct Fetched {
     body: Vec<u8>,
 }
 
-/// Download a public web resource, following redirects safely.
-async fn fetch(raw_url: &str, accept: &str) -> Result<Fetched, String> {
+/// Download a public web resource, following redirects safely, within
+/// `budget` for the whole thing (every hop and the body together).
+async fn fetch(raw_url: &str, accept: &str, budget: Duration) -> Result<Fetched, String> {
+    fetch_with(raw_url, accept, budget, |raw| async move { vet_url(&raw).await }).await
+}
+
+/// [`fetch`] with the vetting step passed in, so tests can prove that every
+/// hop goes through it. Production code always passes [`vet_url`].
+async fn fetch_with<V, F>(raw_url: &str, accept: &str, budget: Duration, vet: V) -> Result<Fetched, String>
+where
+    V: Fn(String) -> F,
+    F: std::future::Future<Output = Result<Vetted, String>>,
+{
+    const TOO_SLOW: &str = "The website didn't respond in time.";
+    let deadline = tokio::time::Instant::now() + budget;
     let mut current = raw_url.to_owned();
     for _ in 0..=MAX_REDIRECTS {
-        let (url, addr) = vet_url(&current).await?;
-        let mut builder = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(REQUEST_TIMEOUT)
-            .user_agent(user_agent());
-        if let Some(url::Host::Domain(domain)) = url.host() {
-            // Connect to the address we vetted, not whatever DNS says a moment later.
-            builder = builder.resolve(domain, addr);
+        let vetted = tokio::time::timeout_at(deadline, vet(current.clone())).await.map_err(|_| TOO_SLOW.to_owned())??;
+        let (client, _pinned_to) = pinned_client(&vetted)?;
+        let url = vetted.url;
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return Err(TOO_SLOW.to_owned());
         }
-        let client = builder.build().map_err(|error| error.to_string())?;
         let mut response = client
             .get(url.clone())
             .header("Accept", accept)
+            .header("Accept-Encoding", "gzip")
+            // Covers the body as well as the headers.
+            .timeout(remaining)
             .send()
             .await
-            .map_err(|_| "The website didn't respond in time.".to_owned())?;
+            .map_err(|_| TOO_SLOW.to_owned())?;
 
         if response.status().is_redirection() {
             let location = response
@@ -154,6 +277,18 @@ async fn fetch(raw_url: &str, accept: &str) -> Result<Fetched, String> {
         if !readable {
             return Err("That isn't a text page the assistant can read.".to_owned());
         }
+        let encoding = response
+            .headers()
+            .get("content-encoding")
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or("")
+            .trim()
+            .to_ascii_lowercase();
+        let gzipped = match encoding.as_str() {
+            "" | "identity" => false,
+            "gzip" | "x-gzip" => true,
+            _ => return Err("The website sent the page in a form the assistant can't read.".to_owned()),
+        };
         let mut body = Vec::new();
         while let Some(chunk) = response.chunk().await.map_err(|_| "The download was interrupted.".to_owned())? {
             body.extend_from_slice(&chunk);
@@ -162,9 +297,29 @@ async fn fetch(raw_url: &str, accept: &str) -> Result<Fetched, String> {
                 break;
             }
         }
+        if gzipped {
+            body = gunzip_capped(&body, MAX_BODY_BYTES);
+        }
         return Ok(Fetched { url, content_type, body });
     }
     Err("The website redirected too many times.".to_owned())
+}
+
+/// Decompress a gzip body, keeping at most `limit` bytes of output (so a small
+/// download can't expand into a huge one) and whatever decoded cleanly if the
+/// stream was cut short.
+fn gunzip_capped(compressed: &[u8], limit: usize) -> Vec<u8> {
+    use std::io::Read;
+    let mut decoder = flate2::read::GzDecoder::new(compressed).take(limit as u64);
+    let mut out = Vec::new();
+    let mut buffer = [0u8; 16 * 1024];
+    loop {
+        match decoder.read(&mut buffer) {
+            Ok(0) | Err(_) => break,
+            Ok(read) => out.extend_from_slice(&buffer[..read]),
+        }
+    }
+    out
 }
 
 // ---------------------------------------------------------------------------
@@ -323,28 +478,75 @@ fn cache_put(key: String, ttl: Duration, value: &Value) {
     cache.insert(key, CachedValue { stored: std::time::Instant::now(), ttl, value: value.clone() });
 }
 
-/// Search the web (cached for 5 minutes per query).
-pub async fn web_search(query: &str) -> Value {
-    let key = format!("search:{}", query.trim().to_lowercase());
+// In-flight sharing.
+//
+// Vapi often cancels a request and sends it again while the rider is still
+// talking, and the model sometimes asks for the same lookup twice. Each
+// lookup runs as its own task, so a cancelled turn doesn't throw away a
+// half-finished download, and a second ask for the same key waits for the
+// first instead of starting another one. The task stores its result in the
+// cache before it finishes.
+
+type SharedLookup = futures_util::future::Shared<futures_util::future::BoxFuture<'static, Value>>;
+static IN_FLIGHT: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, SharedLookup>>> =
+    std::sync::LazyLock::new(Default::default);
+
+/// The cached value for `key`, or the result of `lookup` (shared with anyone
+/// else asking for `key` meanwhile), cached for `ttl` when `keep` says so.
+async fn cached_lookup<F>(key: String, ttl: Duration, keep: fn(&Value) -> bool, lookup: F) -> Value
+where
+    F: std::future::Future<Output = Value> + Send + 'static,
+{
+    use futures_util::FutureExt;
     if let Some(hit) = cache_get(&key) {
         return hit;
     }
-    let value = web_search_uncached(query).await;
-    if value.get("status").and_then(Value::as_str) != Some("no_results") {
-        cache_put(key, Duration::from_secs(5 * 60), &value);
-    }
-    value
+    let shared = {
+        let Ok(mut in_flight) = IN_FLIGHT.lock() else { return lookup.await };
+        if let Some(running) = in_flight.get(&key) {
+            running.clone()
+        } else {
+            let task_key = key.clone();
+            let task = tokio::spawn(async move {
+                let value = lookup.await;
+                if keep(&value) {
+                    cache_put(task_key.clone(), ttl, &value);
+                }
+                if let Ok(mut in_flight) = IN_FLIGHT.lock() {
+                    in_flight.remove(&task_key);
+                }
+                value
+            });
+            let shared = async move { task.await.unwrap_or_else(|_| json!({"error": "The lookup stopped unexpectedly."})) }.boxed().shared();
+            in_flight.insert(key, shared.clone());
+            shared
+        }
+    };
+    shared.await
+}
+
+fn always(_: &Value) -> bool {
+    true
+}
+
+/// Search the web (cached for 5 minutes per query).
+pub async fn web_search(query: &str) -> Value {
+    let key = format!("search:{}", query.trim().to_lowercase());
+    let query = query.to_owned();
+    cached_lookup(
+        key,
+        Duration::from_secs(5 * 60),
+        |value| value.get("status").and_then(Value::as_str) != Some("no_results"),
+        async move { web_search_uncached(&query).await },
+    )
+    .await
 }
 
 /// Open a public web page and return its readable text (cached for 10 minutes per URL).
 pub async fn read_webpage(raw_url: &str) -> Value {
     let key = format!("page:{}", raw_url.trim());
-    if let Some(hit) = cache_get(&key) {
-        return hit;
-    }
-    let value = read_webpage_uncached(raw_url).await;
-    cache_put(key, Duration::from_secs(10 * 60), &value);
-    value
+    let raw_url = raw_url.to_owned();
+    cached_lookup(key, Duration::from_secs(10 * 60), always, async move { read_webpage_uncached(&raw_url).await }).await
 }
 
 /// Weather for a place or the rider's location (cached for 10 minutes; the
@@ -357,29 +559,27 @@ pub async fn get_weather(place: Option<&str>, here: Option<(f64, f64)>) -> Value
             None => return get_weather_uncached(place, here).await,
         },
     };
-    if let Some(hit) = cache_get(&key) {
-        return hit;
-    }
-    let value = get_weather_uncached(place, here).await;
-    cache_put(key, Duration::from_secs(10 * 60), &value);
-    value
+    let place = place.map(str::to_owned);
+    cached_lookup(key, Duration::from_secs(10 * 60), always, async move { get_weather_uncached(place.as_deref(), here).await }).await
 }
 
 /// Name the street or neighbourhood for a GPS point (cached for 30 minutes,
 /// keyed to about 10 m).
 pub async fn reverse_geocode(latitude: f64, longitude: f64) -> Option<String> {
     let key = format!("reverse:{latitude:.4},{longitude:.4}");
-    if let Some(Value::String(hit)) = cache_get(&key) {
-        return Some(hit);
+    let found = cached_lookup(key, Duration::from_secs(30 * 60), always, async move {
+        reverse_geocode_uncached(latitude, longitude).await.map(Value::String).unwrap_or(Value::Null)
+    })
+    .await;
+    match found {
+        Value::String(name) => Some(name),
+        _ => None,
     }
-    let name = reverse_geocode_uncached(latitude, longitude).await?;
-    cache_put(key, Duration::from_secs(30 * 60), &Value::String(name.clone()));
-    Some(name)
 }
 
 /// Open a public web page and return its readable text.
 async fn read_webpage_uncached(raw_url: &str) -> Value {
-    match fetch(raw_url, "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.1").await {
+    match fetch(raw_url, "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.1", VOICE_BUDGET).await {
         Err(error) => json!({"error": error}),
         Ok(page) => {
             let body = String::from_utf8_lossy(&page.body).into_owned();
@@ -458,7 +658,7 @@ fn hits_json(source: &str, query: &str, hits: Vec<SearchHit>) -> Value {
 }
 
 async fn duckduckgo(query: &str) -> Result<Vec<SearchHit>, String> {
-    let page = fetch(&format!("https://html.duckduckgo.com/html/?q={}", urlencoding::encode(query)), "text/html").await?;
+    let page = fetch(&format!("https://html.duckduckgo.com/html/?q={}", urlencoding::encode(query)), "text/html", VOICE_BUDGET).await?;
     Ok(parse_duckduckgo(&String::from_utf8_lossy(&page.body)))
 }
 
@@ -466,6 +666,7 @@ async fn wikipedia(query: &str) -> Result<Vec<SearchHit>, String> {
     let page = fetch(
         &format!("https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch={}&format=json&srlimit={MAX_RESULTS}", urlencoding::encode(query)),
         "application/json",
+        VOICE_BUDGET,
     )
     .await?;
     let value: Value = serde_json::from_slice(&page.body).map_err(|_| "Wikipedia sent something unreadable.".to_owned())?;
@@ -494,12 +695,49 @@ async fn web_search_uncached(query: &str) -> Value {
     if query.is_empty() || query.chars().count() > 300 {
         return json!({"error": "Give a search of up to 300 characters."});
     }
-    match duckduckgo(query).await {
-        Ok(hits) if !hits.is_empty() => hits_json("DuckDuckGo", query, hits),
-        _ => match wikipedia(query).await {
-            Ok(hits) if !hits.is_empty() => hits_json("Wikipedia", query, hits),
-            Ok(_) => json!({"status": "no_results", "query": query, "message": "Nothing came back for that search."}),
-            Err(error) => json!({"error": format!("Web search is unavailable right now. {error}")}),
+    let (source, found) = hedged(duckduckgo(query), wikipedia(query), SEARCH_HEDGE_AFTER).await;
+    match found {
+        Ok(hits) if !hits.is_empty() => hits_json(if source == Source::Main { "DuckDuckGo" } else { "Wikipedia" }, query, hits),
+        Ok(_) => json!({"status": "no_results", "query": query, "message": "Nothing came back for that search."}),
+        Err(error) => json!({"error": format!("Web search is unavailable right now. {error}")}),
+    }
+}
+
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+enum Source {
+    Main,
+    Fallback,
+}
+
+/// Run `main`; use `fallback` if it fails or finds nothing. If `main` hasn't
+/// finished after `hedge_after`, start `fallback` alongside it and take
+/// whichever gives results first, preferring `main` when both do. Saves the
+/// whole of a slow main search's wait without asking the fallback on every
+/// search.
+async fn hedged<M, B, T>(main: M, fallback: B, hedge_after: Duration) -> (Source, Result<Vec<T>, String>)
+where
+    M: std::future::Future<Output = Result<Vec<T>, String>>,
+    B: std::future::Future<Output = Result<Vec<T>, String>>,
+{
+    let mut main = std::pin::pin!(main);
+    match tokio::time::timeout(hedge_after, &mut main).await {
+        Ok(Ok(hits)) if !hits.is_empty() => return (Source::Main, Ok(hits)),
+        Ok(_) => return (Source::Fallback, fallback.await),
+        Err(_slow) => {}
+    }
+    let mut fallback = std::pin::pin!(fallback);
+    tokio::select! {
+        biased;
+        found = &mut main => match found {
+            Ok(hits) if !hits.is_empty() => (Source::Main, Ok(hits)),
+            _ => (Source::Fallback, fallback.await),
+        },
+        found = &mut fallback => match found {
+            Ok(hits) if !hits.is_empty() => (Source::Fallback, Ok(hits)),
+            other => match main.await {
+                Ok(hits) if !hits.is_empty() => (Source::Main, Ok(hits)),
+                _ => (Source::Fallback, other),
+            },
         },
     }
 }
@@ -518,7 +756,7 @@ async fn get_weather_uncached(place: Option<&str>, here: Option<(f64, f64)>) -> 
         },
     };
     let url = format!("https://api.met.no/weatherapi/locationforecast/2.0/complete?lat={latitude:.4}&lon={longitude:.4}");
-    match fetch(&url, "application/json").await {
+    match fetch(&url, "application/json", VOICE_BUDGET).await {
         Err(error) => json!({"error": format!("The weather service is unavailable right now. {error}")}),
         Ok(page) => match serde_json::from_slice::<Value>(&page.body) {
             Ok(forecast) => summarize_forecast(&name, &forecast),
@@ -530,7 +768,8 @@ async fn get_weather_uncached(place: Option<&str>, here: Option<(f64, f64)>) -> 
 /// Name the street or neighbourhood for a GPS point (OpenStreetMap Nominatim).
 async fn reverse_geocode_uncached(latitude: f64, longitude: f64) -> Option<String> {
     let url = format!("https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat={latitude:.5}&lon={longitude:.5}&zoom=17");
-    let page = fetch(&url, "application/json").await.ok()?;
+    wait_for_search_turn().await;
+    let page = fetch(&url, "application/json", VOICE_BUDGET).await.ok()?;
     let value: Value = serde_json::from_slice(&page.body).ok()?;
     parse_reverse(&value)
 }
@@ -540,19 +779,49 @@ fn parse_reverse(value: &Value) -> Option<String> {
     (!name.is_empty()).then(|| truncate_chars(name, 160).0)
 }
 
-/// Find coordinates for a place name. City names go to Open-Meteo's geocoder;
-/// landmarks and street addresses fall back to OpenStreetMap's search.
+/// Places don't move: a found place is kept for a day.
+const GEOCODE_TTL: Duration = Duration::from_secs(24 * 60 * 60);
+/// A name both geocoders answered "nothing" for is remembered briefly, so a
+/// repeated ask doesn't spend two lookups (one of them rate-limited) again.
+const GEOCODE_MISS_TTL: Duration = Duration::from_secs(10 * 60);
+
+/// Find coordinates for a place name, cached. City names go to Open-Meteo's
+/// geocoder; landmarks and street addresses fall back to OpenStreetMap's
+/// search. The two are asked one after the other on purpose: asking both at
+/// once would send OpenStreetMap a request for every city name, against its
+/// one-request-a-second policy, to save time only on the rarer landmark asks.
 async fn geocode(place: &str) -> Result<(String, f64, f64), String> {
-    if let Ok(found) = geocode_city(place).await {
+    let key = format!("geocode:{}", place.trim().to_lowercase());
+    let not_found = || format!("I couldn't find a place called {place}.");
+    if let Some(hit) = cache_get(&key) {
+        return match (hit["name"].as_str(), hit["latitude"].as_f64(), hit["longitude"].as_f64()) {
+            (Some(name), Some(latitude), Some(longitude)) => Ok((name.to_owned(), latitude, longitude)),
+            _ => Err(not_found()),
+        };
+    }
+    let city = geocode_city(place).await;
+    if let Ok(Some(found)) = city {
+        cache_put(key, GEOCODE_TTL, &json!({"name": found.0, "latitude": found.1, "longitude": found.2}));
         return Ok(found);
     }
     let url = format!("https://nominatim.openstreetmap.org/search?q={}&format=jsonv2&limit=1", urlencoding::encode(place));
-    if let Ok(page) = fetch(&url, "application/json").await {
-        if let Some(found) = serde_json::from_slice::<Value>(&page.body).ok().as_ref().and_then(parse_nominatim_search) {
-            return Ok(found);
+    wait_for_search_turn().await;
+    let landmark = match fetch(&url, "application/json", VOICE_BUDGET).await {
+        Ok(page) => serde_json::from_slice::<Value>(&page.body).map(|value| parse_nominatim_search(&value)).map_err(|_| ()),
+        Err(_) => Err(()),
+    };
+    match (city, landmark) {
+        (_, Ok(Some(found))) => {
+            cache_put(key, GEOCODE_TTL, &json!({"name": found.0, "latitude": found.1, "longitude": found.2}));
+            Ok(found)
         }
+        (Ok(None), Ok(None)) => {
+            // Both services answered and neither knows it.
+            cache_put(key, GEOCODE_MISS_TTL, &json!({"not_found": true}));
+            Err(not_found())
+        }
+        _ => Err(not_found()),
     }
-    Err(format!("I couldn't find a place called {place}."))
 }
 
 /// One address or place found by a search, for the Ride page.
@@ -595,7 +864,7 @@ pub async fn search_places(query: &str, near: Option<(f64, f64)>) -> Result<Vec<
         url.push_str(&format!("&viewbox={:.2},{:.2},{:.2},{:.2}&bounded=0", lon - 1.5, lat + 1.5, lon + 1.5, lat - 1.5));
     }
     wait_for_search_turn().await;
-    let page = fetch(&url, "application/json").await.map_err(|_| "The address search isn't answering right now.".to_owned())?;
+    let page = fetch(&url, "application/json", PAGE_BUDGET).await.map_err(|_| "The address search isn't answering right now.".to_owned())?;
     let value = serde_json::from_slice::<Value>(&page.body).map_err(|_| "The address search gave an answer I couldn't read.".to_owned())?;
     Ok(parse_places(&value))
 }
@@ -632,7 +901,7 @@ pub async fn road_route(from: (f64, f64), to: (f64, f64)) -> Option<RoadRoute> {
         "https://routing.openstreetmap.de/routed-car/route/v1/driving/{:.5},{:.5};{:.5},{:.5}?overview=full&geometries=geojson",
         from.1, from.0, to.1, to.0
     );
-    let page = fetch(&url, "application/json").await.ok()?;
+    let page = fetch(&url, "application/json", PAGE_BUDGET).await.ok()?;
     parse_road_route(&serde_json::from_slice::<Value>(&page.body).ok()?)
 }
 
@@ -676,22 +945,28 @@ fn parse_nominatim_search(value: &Value) -> Option<(String, f64, f64)> {
     Some((truncate_chars(name, 100).0, latitude, longitude))
 }
 
-async fn geocode_city(place: &str) -> Result<(String, f64, f64), String> {
+/// Open-Meteo's city geocoder. `Ok(None)` means it answered and has no such place.
+async fn geocode_city(place: &str) -> Result<Option<(String, f64, f64)>, String> {
     let page = fetch(
         &format!("https://geocoding-api.open-meteo.com/v1/search?name={}&count=1&language=en&format=json", urlencoding::encode(place)),
         "application/json",
+        VOICE_BUDGET,
     )
     .await?;
     let value: Value = serde_json::from_slice(&page.body).map_err(|_| "The place lookup sent something unreadable.".to_owned())?;
-    let first = value["results"].get(0).ok_or_else(|| format!("I couldn't find a place called {place}."))?;
-    let latitude = first["latitude"].as_f64().ok_or("The place lookup had no coordinates.")?;
-    let longitude = first["longitude"].as_f64().ok_or("The place lookup had no coordinates.")?;
+    Ok(parse_open_meteo_place(&value))
+}
+
+fn parse_open_meteo_place(value: &Value) -> Option<(String, f64, f64)> {
+    let first = value["results"].get(0)?;
+    let latitude = first["latitude"].as_f64()?;
+    let longitude = first["longitude"].as_f64()?;
     let label = [first["name"].as_str(), first["admin1"].as_str(), first["country"].as_str()]
         .into_iter()
         .flatten()
         .collect::<Vec<_>>()
         .join(", ");
-    Ok((label, latitude, longitude))
+    Some((label, latitude, longitude))
 }
 
 fn condition(symbol: &str) -> String {
@@ -897,5 +1172,290 @@ mod tests {
     #[test]
     fn an_empty_forecast_is_reported_not_guessed() {
         assert!(summarize_forecast("x", &json!({})).get("error").is_some());
+    }
+
+    // --- Pinned, pooled connections -------------------------------------
+    //
+    // These run against small servers on loopback. Loopback is exactly what
+    // `vet_url` refuses, so the tests pass a vetter that maps made-up `.test`
+    // names to loopback (the "vetted" address) and sends every other address
+    // to the real `vet_url`. A `.test` name never resolves through DNS, so a
+    // request that reaches the server at all went to the pinned address.
+
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    /// Serve `response` to every request, keeping connections open; returns
+    /// the number of connections accepted so far.
+    fn serve(listener: tokio::net::TcpListener, response: String) -> Arc<AtomicUsize> {
+        let accepted = Arc::new(AtomicUsize::new(0));
+        let counter = accepted.clone();
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                counter.fetch_add(1, Ordering::SeqCst);
+                let response = response.clone();
+                tokio::spawn(async move {
+                    let mut seen = Vec::new();
+                    let mut buffer = [0u8; 4096];
+                    while let Ok(read) = socket.read(&mut buffer).await {
+                        if read == 0 {
+                            break;
+                        }
+                        seen.extend_from_slice(&buffer[..read]);
+                        while let Some(end) = seen.windows(4).position(|w| w == b"\r\n\r\n") {
+                            seen.drain(..end + 4);
+                            if socket.write_all(response.as_bytes()).await.is_err() {
+                                return;
+                            }
+                        }
+                    }
+                });
+            }
+        });
+        accepted
+    }
+
+    fn ok_response(body: &str) -> String {
+        format!("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\n\r\n{body}", body.len())
+    }
+
+    /// A vetter that pins `.test` names to `*pin` and vets everything else for real.
+    fn test_vetter(
+        pin: Arc<Mutex<IpAddr>>,
+    ) -> impl Fn(String) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Vetted, String>> + Send>> {
+        move |raw: String| {
+            let pin = *pin.lock().unwrap();
+            Box::pin(async move {
+                let url = Url::parse(&raw).map_err(|_| "bad".to_owned())?;
+                if url.host_str().is_some_and(|host| host.ends_with(".test")) {
+                    return Ok(Vetted { url, addrs: vec![SocketAddr::new(pin, 0)] });
+                }
+                vet_url(&raw).await
+            })
+        }
+    }
+
+    const BUDGET: Duration = Duration::from_secs(5);
+
+    #[tokio::test]
+    async fn a_pinned_client_is_reused_and_still_goes_only_to_the_vetted_address() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let accepted = serve(listener, ok_response("ok"));
+        let vet = test_vetter(Arc::new(Mutex::new(IpAddr::V4(Ipv4Addr::LOCALHOST))));
+        let url = format!("http://reuse.test:{port}/");
+        for _ in 0..3 {
+            let page = fetch_with(&url, "text/plain", BUDGET, &vet).await.expect("pinned fetch");
+            assert_eq!(page.body, b"ok");
+        }
+        assert_eq!(accepted.load(Ordering::SeqCst), 1, "three requests share one kept-alive connection");
+    }
+
+    #[tokio::test]
+    async fn when_the_vetted_address_changes_a_new_client_is_pinned_to_it() {
+        let v4 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = v4.local_addr().unwrap().port();
+        let Ok(v6) = tokio::net::TcpListener::bind(("::1", port)).await else {
+            eprintln!("no IPv6 loopback on this machine; skipping");
+            return;
+        };
+        let old_server = serve(v4, ok_response("old"));
+        let new_server = serve(v6, ok_response("new"));
+        let pin = Arc::new(Mutex::new(IpAddr::V4(Ipv4Addr::LOCALHOST)));
+        let vet = test_vetter(pin.clone());
+        let url = format!("http://moved.test:{port}/");
+        assert_eq!(fetch_with(&url, "text/plain", BUDGET, &vet).await.unwrap().body, b"old");
+        // DNS now gives a different (vetted) address: the warm connection to
+        // the old one must not be used.
+        *pin.lock().unwrap() = "::1".parse().unwrap();
+        assert_eq!(fetch_with(&url, "text/plain", BUDGET, &vet).await.unwrap().body, b"new");
+        assert_eq!(fetch_with(&url, "text/plain", BUDGET, &vet).await.unwrap().body, b"new");
+        assert_eq!(old_server.load(Ordering::SeqCst), 1);
+        assert_eq!(new_server.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn every_redirect_hop_is_vetted_before_it_is_requested() {
+        let target = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let target_port = target.local_addr().unwrap().port();
+        let target_hits = serve(target, ok_response("internal"));
+        for location in [
+            format!("http://127.0.0.1:{target_port}/"),
+            format!("http://localhost:{target_port}/"),
+            "http://169.254.169.254/latest/meta-data/".to_owned(),
+            "http://[::1]/".to_owned(),
+            "file:///etc/passwd".to_owned(),
+        ] {
+            let redirector = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = redirector.local_addr().unwrap().port();
+            serve(redirector, format!("HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\n\r\n"));
+            let vet = test_vetter(Arc::new(Mutex::new(IpAddr::V4(Ipv4Addr::LOCALHOST))));
+            let result = fetch_with(&format!("http://redirect.test:{port}/"), "text/plain", BUDGET, &vet).await;
+            assert!(result.is_err(), "a redirect to {location} must be refused");
+        }
+        assert_eq!(target_hits.load(Ordering::SeqCst), 0, "no redirect reached the internal server");
+
+        // The same redirect to an address the vetter accepts is followed, so
+        // the refusals above come from vetting each hop.
+        let redirector = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = redirector.local_addr().unwrap().port();
+        serve(redirector, format!("HTTP/1.1 302 Found\r\nLocation: http://allowed.test:{target_port}/\r\nContent-Length: 0\r\n\r\n"));
+        let vet = test_vetter(Arc::new(Mutex::new(IpAddr::V4(Ipv4Addr::LOCALHOST))));
+        let page = fetch_with(&format!("http://redirect.test:{port}/"), "text/plain", BUDGET, &vet).await.expect("vetted hop is followed");
+        assert_eq!((page.body.as_slice(), page.url.host_str()), (&b"internal"[..], Some("allowed.test")));
+    }
+
+    #[tokio::test]
+    async fn private_addresses_are_refused_by_the_real_fetch_without_connecting() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let hits = serve(listener, ok_response("internal"));
+        for url in [format!("http://127.0.0.1:{port}/"), format!("http://localhost:{port}/"), "http://localhost/".to_owned()] {
+            assert!(fetch(&url, "text/plain", BUDGET).await.is_err(), "{url} must be refused");
+        }
+        assert_eq!(hits.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn pooled_clients_are_only_ever_pinned_to_vetted_addresses() {
+        let url = Url::parse("https://pool-key.test/").unwrap();
+        let first: SocketAddr = "93.184.216.34:443".parse().unwrap();
+        let second: SocketAddr = "93.184.216.35:443".parse().unwrap();
+        let (_, pinned) = pinned_client(&Vetted { url: url.clone(), addrs: vec![first] }).unwrap();
+        assert_eq!(pinned, first.ip());
+        // DNS rotated: the warm client for an address in the answer is reused.
+        let (_, pinned) = pinned_client(&Vetted { url: url.clone(), addrs: vec![second, first] }).unwrap();
+        assert_eq!(pinned, first.ip());
+        // The old address is gone from the answer: never use its client.
+        let (_, pinned) = pinned_client(&Vetted { url: url.clone(), addrs: vec![second] }).unwrap();
+        assert_eq!(pinned, second.ip());
+        // Same address, other host: separate clients.
+        let other = Url::parse("https://other-host.test/").unwrap();
+        pinned_client(&Vetted { url: other, addrs: vec![first] }).unwrap();
+        assert!(PINNED.lock().unwrap().contains_key(&("other-host.test".to_owned(), first.ip())));
+        assert!(PINNED.lock().unwrap().len() <= MAX_PINNED_CLIENTS);
+    }
+
+    #[tokio::test]
+    async fn a_silent_server_gives_up_within_the_budget() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let mut held = Vec::new();
+            while let Ok((socket, _)) = listener.accept().await {
+                held.push(socket); // accept, never answer
+            }
+        });
+        let vet = test_vetter(Arc::new(Mutex::new(IpAddr::V4(Ipv4Addr::LOCALHOST))));
+        let started = std::time::Instant::now();
+        let result = fetch_with(&format!("http://silent.test:{port}/"), "text/plain", Duration::from_millis(300), &vet).await;
+        assert!(result.is_err());
+        assert!(started.elapsed() < Duration::from_secs(2), "took {:?}", started.elapsed());
+    }
+
+    #[tokio::test]
+    async fn gzip_bodies_are_decoded_and_capped() {
+        use std::io::Write;
+        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        encoder.write_all("hello rider ".repeat(10_000).as_bytes()).unwrap();
+        let compressed = encoder.finish().unwrap();
+        assert_eq!(gunzip_capped(&compressed, usize::MAX).len(), 120_000);
+        assert_eq!(gunzip_capped(&compressed, 1_000).len(), 1_000, "output is capped");
+        let partial = gunzip_capped(&compressed[..compressed.len() / 2], usize::MAX);
+        assert!(partial.starts_with(b"hello rider"), "a cut-off stream keeps what decoded");
+        assert!(gunzip_capped(b"not gzip", usize::MAX).is_empty());
+
+        // And end to end through fetch.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let head = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Encoding: gzip\r\nContent-Length: {}\r\n\r\n", compressed.len());
+        let mut response = head.into_bytes();
+        response.extend_from_slice(&compressed);
+        tokio::spawn(async move {
+            if let Ok((mut socket, _)) = listener.accept().await {
+                let mut buffer = [0u8; 4096];
+                let _ = socket.read(&mut buffer).await;
+                let _ = socket.write_all(&response).await;
+            }
+        });
+        let vet = test_vetter(Arc::new(Mutex::new(IpAddr::V4(Ipv4Addr::LOCALHOST))));
+        let page = fetch_with(&format!("http://gzip.test:{port}/"), "application/json", BUDGET, &vet).await.unwrap();
+        assert_eq!(page.body.len(), 120_000);
+    }
+
+    // --- Search hedging, in-flight sharing and geocode caching ------------
+
+    #[tokio::test]
+    async fn search_hedging_prefers_the_main_search_and_falls_back_when_it_is_slow_or_empty() {
+        let hedge = Duration::from_millis(30);
+        let fallback_ran = Arc::new(AtomicUsize::new(0));
+        let ran = fallback_ran.clone();
+        let fast = hedged(async { Ok(vec![1]) }, async move { ran.fetch_add(1, Ordering::SeqCst); Ok(vec![2]) }, hedge).await;
+        assert_eq!(fast, (Source::Main, Ok(vec![1])));
+        assert_eq!(fallback_ran.load(Ordering::SeqCst), 0, "a quick main search doesn't touch the fallback");
+
+        let slow_main = async {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            Ok(vec![1])
+        };
+        let started = std::time::Instant::now();
+        assert_eq!(hedged(slow_main, async { Ok(vec![2]) }, hedge).await, (Source::Fallback, Ok(vec![2])));
+        assert!(started.elapsed() < Duration::from_millis(400), "the fallback answered without waiting for the slow main search");
+
+        assert_eq!(hedged(async { Ok(Vec::<i32>::new()) }, async { Ok(vec![2]) }, hedge).await, (Source::Fallback, Ok(vec![2])));
+        assert_eq!(hedged(async { Err::<Vec<i32>, _>("down".to_owned()) }, async { Ok(vec![2]) }, hedge).await, (Source::Fallback, Ok(vec![2])));
+
+        // Slow main still wins if the fallback finds nothing.
+        let slow_main = async {
+            tokio::time::sleep(Duration::from_millis(80)).await;
+            Ok(vec![1])
+        };
+        assert_eq!(hedged(slow_main, async { Ok(Vec::new()) }, hedge).await, (Source::Main, Ok(vec![1])));
+    }
+
+    #[tokio::test]
+    async fn the_same_lookup_asked_twice_at_once_runs_once() {
+        static RUNS: AtomicUsize = AtomicUsize::new(0);
+        let lookup = || async {
+            RUNS.fetch_add(1, Ordering::SeqCst);
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            json!({"status": "ok"})
+        };
+        let key = "test:shared".to_owned();
+        let (a, b) = tokio::join!(
+            cached_lookup(key.clone(), Duration::from_secs(60), always, lookup()),
+            cached_lookup(key.clone(), Duration::from_secs(60), always, lookup())
+        );
+        assert_eq!((a, b), (json!({"status": "ok"}), json!({"status": "ok"})));
+        assert_eq!(RUNS.load(Ordering::SeqCst), 1);
+        assert_eq!(cached_lookup(key, Duration::from_secs(60), always, lookup()).await, json!({"status": "ok"}));
+        assert_eq!(RUNS.load(Ordering::SeqCst), 1, "then served from the cache");
+        assert!(!IN_FLIGHT.lock().unwrap().contains_key("test:shared"));
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_lookup_still_finishes_and_fills_the_cache() {
+        let key = "test:cancelled".to_owned();
+        let first = cached_lookup(key.clone(), Duration::from_secs(60), always, async {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            json!({"status": "done"})
+        });
+        // The caller gives up (as when Vapi cancels a request)...
+        assert!(tokio::time::timeout(Duration::from_millis(5), first).await.is_err());
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        // ...and the re-sent request is answered from the cache.
+        assert_eq!(cache_get(&key), Some(json!({"status": "done"})));
+    }
+
+    #[tokio::test]
+    async fn geocoding_answers_are_cached_including_known_misses() {
+        cache_put("geocode:test town".into(), GEOCODE_TTL, &json!({"name": "Test Town", "latitude": 37.5, "longitude": -122.3}));
+        assert_eq!(geocode("Test Town").await, Ok(("Test Town".to_owned(), 37.5, -122.3)));
+        cache_put("geocode:nowhere at all".into(), GEOCODE_MISS_TTL, &json!({"not_found": true}));
+        assert!(geocode(" Nowhere At All ").await.is_err());
+        let reply = json!({"results": [{"name": "Half Moon Bay", "admin1": "California", "country": "United States", "latitude": 37.46, "longitude": -122.43}]});
+        assert_eq!(parse_open_meteo_place(&reply), Some(("Half Moon Bay, California, United States".to_owned(), 37.46, -122.43)));
+        assert_eq!(parse_open_meteo_place(&json!({"generationtime_ms": 0.1})), None);
     }
 }
