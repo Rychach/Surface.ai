@@ -28,6 +28,7 @@ mod safety;
 mod secure_store;
 mod surface;
 mod telemetry;
+mod timing;
 mod ui;
 mod vapi;
 mod voice_tools;
