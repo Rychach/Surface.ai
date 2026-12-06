@@ -214,6 +214,21 @@ mod tests {
     }
 
     #[test]
+    fn the_ride_page_builds_its_markup_safely_and_loads_the_engine_on_demand() {
+        let html = std::str::from_utf8(asset("GET /marie/ride HTTP/1.1").unwrap().body).unwrap();
+        // DOM is built with textContent, never innerHTML (see CLAUDE.md), and a missing or broken
+        // navigation module must not stop the page: it is imported dynamically, not statically.
+        assert!(!html.contains("innerHTML"));
+        assert!(html.contains("import(\"/marie/nav.js\")") && !html.contains("from \"/marie/nav.js\""));
+        for endpoint in ["/api/places/suggest", "/api/places/search", "/api/places/nearby", "/api/nav/route", "/api/nav/updates", "/api/traffic/status", "/api/traffic/flow/"] {
+            assert!(html.contains(endpoint), "{endpoint}");
+        }
+        // Recent destinations and a navigation in progress are wiped with the rest of a rider's data on sign-out.
+        let app = std::str::from_utf8(asset("GET /marie/app.js HTTP/1.1").unwrap().body).unwrap();
+        assert!(app.contains("\"marie.ride.recents\"") && app.contains("\"marie.nav.session\""));
+    }
+
+    #[test]
     fn android_is_told_which_app_may_show_the_site_full_screen() {
         let served = asset("GET /.well-known/assetlinks.json HTTP/1.1").expect("asset links");
         assert_eq!(served.content_type, "application/json");
