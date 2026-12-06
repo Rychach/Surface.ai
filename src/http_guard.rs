@@ -252,6 +252,9 @@ pub enum Class {
     Register,
     /// Routes that make the server fetch from other services.
     Upstream,
+    /// Place-search type-ahead: a rider typing makes several calls a second in
+    /// bursts. The answers are cached and shared, so this is cheap upstream.
+    Suggest,
     /// Hazard-sensor reports, which arrive a few times a second while riding.
     Sensor,
     /// Everything else.
@@ -267,6 +270,7 @@ impl Class {
             Class::Auth => (10.0, 6.0),       // 10 a minute
             Class::Register => (5.0, 720.0),  // 5 an hour
             Class::Upstream => (30.0, 2.0),   // 30 a minute
+            Class::Suggest => (30.0, 0.5),    // a burst of 30, then 2 a second
             Class::Sensor => (60.0, 0.2),     // 5 a second
             Class::General => (120.0, 0.5),   // 120 a minute
             Class::Exempt => (f64::INFINITY, 0.0),
@@ -283,6 +287,11 @@ pub fn classify(request_line: &str) -> Class {
     } else if path.starts_with("/api/auth/") || path.starts_with("/api/account/") {
         Class::Auth
     } else if path.starts_with("/api/bikes/") || path.starts_with("/api/road/") || path.starts_with("/api/csp-report") || path.starts_with("/api/music/") {
+        Class::Upstream
+    } else if path.starts_with("/api/places/suggest") {
+        Class::Suggest
+    } else if path.starts_with("/api/places/search") || path.starts_with("/api/places/nearby") {
+        // Button presses and submits, each of which can reach a public map service.
         Class::Upstream
     } else if path.starts_with("/api/sensors/") {
         Class::Sensor
@@ -484,9 +493,25 @@ mod tests {
         assert_eq!(classify("POST /api/account/export HTTP/1.1"), Class::Auth);
         assert_eq!(classify("GET /api/bikes/makes?year=2025 HTTP/1.1"), Class::Upstream);
         assert_eq!(classify("POST /api/road/conditions HTTP/1.1"), Class::Upstream);
+        assert_eq!(classify("POST /api/places/suggest HTTP/1.1"), Class::Suggest);
+        assert_eq!(classify("POST /api/places/nearby HTTP/1.1"), Class::Upstream);
+        assert_eq!(classify("POST /api/places/search HTTP/1.1"), Class::Upstream);
+        assert_eq!(classify("POST /api/places/route HTTP/1.1"), Class::General);
         assert_eq!(classify("GET /marie/ HTTP/1.1"), Class::General);
         assert_eq!(classify("GET /health HTTP/1.1"), Class::Exempt);
         assert_eq!(classify("POST /vapi/llm/chat/completions HTTP/1.1"), Class::Exempt);
+    }
+
+    #[test]
+    fn type_ahead_allows_a_burst_of_typing_but_not_a_flood() {
+        let limiter = RateLimiter::new();
+        let (rider, other): (IpAddr, IpAddr) = ("203.0.113.9".parse().unwrap(), "203.0.113.10".parse().unwrap());
+        let start = Instant::now();
+        assert_eq!((0..100).filter(|_| limiter.allow_at(rider, Class::Suggest, start)).count(), 30, "a burst of 30, then refused");
+        assert!(limiter.allow_at(other, Class::Suggest, start), "another address is unaffected");
+        let later = start + Duration::from_secs(2);
+        assert_eq!((0..10).filter(|_| limiter.allow_at(rider, Class::Suggest, later)).count(), 4, "two a second are earned back");
+        assert!(limiter.allow_at(rider, Class::General, start), "other routes are counted separately");
     }
 
     #[test]

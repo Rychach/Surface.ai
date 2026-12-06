@@ -243,8 +243,11 @@ where
         if remaining.is_zero() {
             return Err(TOO_SLOW.to_owned());
         }
-        let mut response = client
-            .get(url.clone())
+        let mut request = client.get(url.clone());
+        if let Ok(agent) = USER_AGENT_OVERRIDE.try_with(|agent| *agent) {
+            request = request.header("User-Agent", agent);
+        }
+        let mut response = request
             .header("Accept", accept)
             .header("Accept-Encoding", "gzip")
             // Covers the body as well as the headers.
@@ -303,6 +306,21 @@ where
         return Ok(Fetched { url, content_type, body });
     }
     Err("The website redirected too many times.".to_owned())
+}
+
+tokio::task_local! {
+    /// A User-Agent to send instead of the browser-like default for the
+    /// fetches made inside this scope. Map services want the app named, and
+    /// some (Overpass) refuse a browser-like one.
+    static USER_AGENT_OVERRIDE: &'static str;
+}
+
+/// Download and parse a JSON answer from a public service, within `budget`.
+/// Used by `places.rs` (which names its app in `agent`), so every outside
+/// lookup goes through the same vetted, pinned, size-capped client.
+pub(crate) async fn fetch_json(raw_url: &str, budget: Duration, agent: &'static str) -> Result<Value, String> {
+    let page = USER_AGENT_OVERRIDE.scope(agent, fetch(raw_url, "application/json", budget)).await?;
+    serde_json::from_slice(&page.body).map_err(|_| "The service gave an answer that couldn't be read.".to_owned())
 }
 
 /// Decompress a gzip body, keeping at most `limit` bytes of output (so a small
@@ -422,7 +440,7 @@ fn page_title(html: &str) -> Option<String> {
     (!title.is_empty()).then_some(title)
 }
 
-fn truncate_chars(text: &str, limit: usize) -> (String, bool) {
+pub(crate) fn truncate_chars(text: &str, limit: usize) -> (String, bool) {
     if text.chars().count() <= limit {
         return (text.to_owned(), false);
     }
@@ -493,7 +511,7 @@ static IN_FLIGHT: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap
 
 /// The cached value for `key`, or the result of `lookup` (shared with anyone
 /// else asking for `key` meanwhile), cached for `ttl` when `keep` says so.
-async fn cached_lookup<F>(key: String, ttl: Duration, keep: fn(&Value) -> bool, lookup: F) -> Value
+pub(crate) async fn cached_lookup<F>(key: String, ttl: Duration, keep: fn(&Value) -> bool, lookup: F) -> Value
 where
     F: std::future::Future<Output = Value> + Send + 'static,
 {
@@ -525,7 +543,7 @@ where
     shared.await
 }
 
-fn always(_: &Value) -> bool {
+pub(crate) fn always(_: &Value) -> bool {
     true
 }
 
@@ -824,15 +842,6 @@ async fn geocode(place: &str) -> Result<(String, f64, f64), String> {
     }
 }
 
-/// One address or place found by a search, for the Ride page.
-#[derive(Debug, Clone, PartialEq, serde::Serialize)]
-pub struct Place {
-    pub name: String,
-    pub detail: String,
-    pub latitude: f64,
-    pub longitude: f64,
-}
-
 /// A route along roads between two points.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct RoadRoute {
@@ -843,7 +852,7 @@ pub struct RoadRoute {
 }
 
 /// OpenStreetMap's search asks for at most one request a second from an app.
-async fn wait_for_search_turn() {
+pub(crate) async fn wait_for_search_turn() {
     static LAST: std::sync::OnceLock<tokio::sync::Mutex<Option<std::time::Instant>>> = std::sync::OnceLock::new();
     let mut last = LAST.get_or_init(|| tokio::sync::Mutex::new(None)).lock().await;
     if let Some(at) = *last {
@@ -853,45 +862,6 @@ async fn wait_for_search_turn() {
         }
     }
     *last = Some(std::time::Instant::now());
-}
-
-/// Addresses and places matching what the rider typed, nearest first when
-/// their position is known.
-pub async fn search_places(query: &str, near: Option<(f64, f64)>) -> Result<Vec<Place>, String> {
-    let mut url = format!("https://nominatim.openstreetmap.org/search?q={}&format=jsonv2&limit=6", urlencoding::encode(query));
-    if let Some((lat, lon)) = near {
-        // Prefer matches in the rider's region, without excluding the rest.
-        url.push_str(&format!("&viewbox={:.2},{:.2},{:.2},{:.2}&bounded=0", lon - 1.5, lat + 1.5, lon + 1.5, lat - 1.5));
-    }
-    wait_for_search_turn().await;
-    let page = fetch(&url, "application/json", PAGE_BUDGET).await.map_err(|_| "The address search isn't answering right now.".to_owned())?;
-    let value = serde_json::from_slice::<Value>(&page.body).map_err(|_| "The address search gave an answer I couldn't read.".to_owned())?;
-    Ok(parse_places(&value))
-}
-
-fn parse_places(value: &Value) -> Vec<Place> {
-    let mut places: Vec<Place> = Vec::new();
-    for found in value.as_array().map(Vec::as_slice).unwrap_or_default() {
-        let number = |key: &str| found.get(key).and_then(Value::as_str).and_then(|text| text.parse::<f64>().ok()).filter(|n| n.is_finite());
-        let (Some(latitude), Some(longitude)) = (number("lat"), number("lon")) else { continue };
-        if latitude.abs() > 90.0 || longitude.abs() > 180.0 {
-            continue;
-        }
-        let full = found.get("display_name").and_then(Value::as_str).unwrap_or("").trim();
-        let mut parts = full.split(", ").map(str::trim).filter(|part| !part.is_empty());
-        let Some(first) = parts.next() else { continue };
-        let mut rest: Vec<&str> = parts.collect();
-        // "1600, Some Avenue, …": a house number belongs with its street.
-        let name = if first.chars().all(|c| c.is_ascii_digit() || c == '-') && !rest.is_empty() { format!("{first} {}", rest.remove(0)) } else { first.to_owned() };
-        let place = Place { name: truncate_chars(&name, 80).0, detail: truncate_chars(&rest.join(", "), 140).0, latitude, longitude };
-        if !places.iter().any(|seen| seen.name == place.name && seen.detail == place.detail) {
-            places.push(place);
-        }
-        if places.len() == MAX_RESULTS {
-            break;
-        }
-    }
-    places
 }
 
 /// The road route between two points, from OpenStreetMap's routing service.
@@ -1121,22 +1091,6 @@ mod tests {
         assert_eq!(summary["next_24_hours"]["strongest_gust_kmh"], 50.4);
         assert_eq!(summary["next_24_hours"]["total_rain_mm"], 1.0);
         assert_eq!(summary["next_24_hours"]["rain_expected"], true);
-    }
-
-    #[test]
-    fn place_search_results_are_cleaned_and_capped() {
-        let reply = json!([
-            {"lat": "37.80", "lon": "-122.40", "display_name": "1, Example Street, San Francisco, California, United States"},
-            {"lat": "37.80", "lon": "-122.40", "display_name": "1, Example Street, San Francisco, California, United States"},
-            {"lat": "north", "lon": "-122.40", "display_name": "Broken"},
-            {"lat": "37.90", "lon": "-122.50", "display_name": "Alice's Restaurant, Skyline Boulevard, Woodside, California"},
-        ]);
-        let places = parse_places(&reply);
-        assert_eq!(places.len(), 2, "duplicates and unreadable rows are dropped");
-        assert_eq!(places[0].name, "1 Example Street");
-        assert_eq!(places[0].detail, "San Francisco, California, United States");
-        assert_eq!(places[1].name, "Alice's Restaurant");
-        assert!(parse_places(&json!({"error": "x"})).is_empty());
     }
 
     #[test]
