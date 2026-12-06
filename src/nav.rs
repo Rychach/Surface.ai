@@ -490,6 +490,9 @@ fn write_step(raw: &Raw, point_index: usize, distance: f64, duration: f64) -> St
     Step { maneuver, modifier, instruction, road, reference, exit, point_index, distance_m: distance.max(0.0).round() as u64, duration_s: duration.max(0.0).round() as u64 }
 }
 
+/// A ramp no longer than this swallows the merge that ends it.
+const RAMP_FOLD_M: f64 = 1_200.0;
+
 /// Fold the trivial steps into the one before, write the rest.
 fn build_steps(raws: &[Raw], last_index: usize) -> Vec<Step> {
     let mut kept: Vec<(Raw, f64, f64)> = Vec::new();
@@ -499,6 +502,18 @@ fn build_steps(raws: &[Raw], last_index: usize) -> Vec<Step> {
                 previous.1 += raw.distance;
                 previous.2 += raw.duration;
                 continue;
+            }
+        }
+        // "Take the ramp onto I-880 S" already says where the ramp goes: the
+        // merge at its foot isn't a choice, so it isn't announced separately.
+        if raw.kind == Kind::Merge {
+            if let Some(previous) = kept.last_mut() {
+                let same_road = !raw.reference.is_empty() && ref_base(&previous.0.reference) == ref_base(&raw.reference);
+                if previous.0.kind == Kind::OnRamp && same_road && previous.1 <= RAMP_FOLD_M {
+                    previous.1 += raw.distance;
+                    previous.2 += raw.duration;
+                    continue;
+                }
             }
         }
         kept.push((raw.clone(), raw.distance, raw.duration));
@@ -1207,6 +1222,24 @@ pub async fn updates_along(points: &[LatLon], riders: Vec<Condition>) -> Updates
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_merge_at_the_foot_of_a_ramp_is_not_announced_separately() {
+        let step = |kind, reference: &str, at, distance| {
+            let mut raw = Raw::new(kind);
+            (raw.reference, raw.at, raw.distance, raw.duration) = (reference.to_owned(), at, distance, distance / 20.0);
+            raw
+        };
+        let raws = [step(Kind::Depart, "", 0, 900.0), step(Kind::OnRamp, "I-880 S", 10, 480.0), step(Kind::Merge, "I-880", 20, 21_000.0), step(Kind::Arrive, "", 90, 0.0)];
+        let steps = build_steps(&raws, 90);
+        assert_eq!(steps.iter().map(|step| step.maneuver).collect::<Vec<_>>(), ["depart", "on_ramp", "arrive"]);
+        assert_eq!((steps[1].distance_m, steps[1].point_index), (21_480, 10), "the ramp step now runs to the next real maneuver");
+        // A merge onto a different road, or after a long connector, is still its own step.
+        let other = [step(Kind::Depart, "", 0, 900.0), step(Kind::OnRamp, "CA-84 W", 10, 480.0), step(Kind::Merge, "I-880", 20, 5_000.0), step(Kind::Arrive, "", 90, 0.0)];
+        assert_eq!(build_steps(&other, 90).len(), 4);
+        let long = [step(Kind::Depart, "", 0, 900.0), step(Kind::OnRamp, "I-880 S", 10, 2_500.0), step(Kind::Merge, "I-880", 20, 5_000.0), step(Kind::Arrive, "", 90, 0.0)];
+        assert_eq!(build_steps(&long, 90).len(), 4);
+    }
     use serde_json::json;
 
     fn condition(id: &str, kind: &'static str, at: Option<LatLon>, title: &str, detail: &str) -> Condition {
@@ -1405,7 +1438,6 @@ mod tests {
             [
                 "Head northeast on View Street",
                 "Take the ramp onto US-101 N toward San Francisco",
-                "Merge onto US-101 N",
                 "Take exit 404 toward Willow Road",
                 "Keep right at the fork onto CA-13 N",
                 "You have arrived. Your destination is on the right",
