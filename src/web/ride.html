@@ -328,9 +328,17 @@ const loc = { watchId: null, haveFix: false, lastFixAt: 0, opener: null };
 const locDismissed = () => { try { return sessionStorage.getItem("marie.ride.locDismissed") === "1"; } catch { return false; } };
 function onFix(fix) {
   const coords = fix.coords, previous = state.position;
-  state.position = { lat: coords.latitude, lon: coords.longitude, accuracy: coords.accuracy, at: fix.timestamp,
-    speed: Number.isFinite(coords.speed) && coords.speed >= 0 ? coords.speed : null,
-    heading: Number.isFinite(coords.heading) && (coords.speed || 0) > 2 ? coords.heading : (previous?.heading ?? null) };
+  let speed = Number.isFinite(coords.speed) && coords.speed >= 0 ? coords.speed : null;
+  let heading = Number.isFinite(coords.heading) && (speed || 0) > 2 ? coords.heading : (previous?.heading ?? null);
+  // Some devices and browsers give a position with no speed or heading: work them out from the last fix.
+  if (speed == null && previous) {
+    const here = { lat: coords.latitude, lon: coords.longitude }, seconds = (fix.timestamp - previous.at) / 1000, metres = kmBetween(previous, here) * 1000;
+    if (seconds >= 0.5 && seconds <= 10 && metres / seconds < 90) {
+      speed = metres / seconds;
+      if (metres > Math.max(5, coords.accuracy / 2)) heading = bearingBetween(previous, here);
+    }
+  }
+  state.position = { lat: coords.latitude, lon: coords.longitude, accuracy: coords.accuracy, at: fix.timestamp, speed, heading };
   state.perm = "granted"; loc.lastFixAt = Date.now();
   rememberPosition(coords.latitude, coords.longitude);
   $("where").textContent = coords.accuracy > 100 ? `Location is rough (within ${distanceText(coords.accuracy / 1000)})` : "Live location";
@@ -563,6 +571,8 @@ $("speak").onchange = () => {
 // ---- Finding places: search as you type -------------------------------------
 // A combobox: the box keeps focus, the list is a listbox, arrow keys move through it.
 const KIND_ICON = { business: "business", address: "address", street: "street", place: "pin", city: "city" };
+// The server's business categories, drawn with the quick buttons' icons where one fits.
+const CATEGORY_ICON = { fuel: "fuel", restaurant: "food", fast_food: "food", cafe: "coffee", motorcycle_shop: "motorcycle", lodging: "lodging", parking: "parking" };
 const CATEGORIES = [
   { id: "fuel", name: "Gas", title: "Gas stations" }, { id: "food", name: "Food", title: "Food" }, { id: "coffee", name: "Coffee", title: "Coffee" },
   { id: "motorcycle", name: "Motorcycle shops", title: "Motorcycle shops" }, { id: "lodging", name: "Lodging", title: "Lodging" }, { id: "parking", name: "Parking", title: "Parking" },
@@ -599,7 +609,7 @@ function renderList(items, { heading = "", note = "", leadIcon = "" } = {}) {
     row.setAttribute("role", "option"); row.setAttribute("aria-selected", "false");
     if (place.action) { row.append(icon("close"), el("div", "rd-main", "Clear recent places")); }
     else {
-      row.append(icon(leadIcon || CATEGORIES.some((each) => each.id === place.category) && place.category || KIND_ICON[place.kind] || "pin"));
+      row.append(icon(leadIcon || CATEGORY_ICON[place.category] || KIND_ICON[place.kind] || "pin"));
       const main = el("div", "rd-main"); main.append(el("div", "rd-name", place.name)); if (place.detail) main.append(el("div", "rd-detail", place.detail));
       row.append(main); const far = distanceOf(place); if (far) row.append(el("span", "rd-far", far));
     }
@@ -840,7 +850,9 @@ function updateItem(update, aheadM) {
   const item = el("li", `item s${update.severity}`);
   item.append(el("div", "tag", KIND_NAME[update.kind] || update.kind), el("div", "title", update.title));
   const meta = [];
-  if (aheadM != null) meta.push(`${fmt.dist(Math.max(0, aheadM)).text} along the route`);
+  // An alert with no point of its own (weather over an area) covers the route rather than sitting on it.
+  if (update.latitude == null) meta.push("Area alert");
+  else if (aheadM != null) meta.push(`${fmt.dist(Math.max(0, aheadM)).text} along the route`);
   if (update.road) meta.push(update.road); if (update.place) meta.push(update.place);
   if (meta.length) item.append(el("div", "meta", meta.join(" · ")));
   if (update.detail) item.append(el("div", "note", update.detail));
@@ -921,10 +933,10 @@ async function startNavigation(route, place, { avoid = false, record = false, up
   buildNavLayers();
   nav.timers.push(setInterval(refreshNavUpdates, 120000), setInterval(watchSignal, 4000));
   nav.updates = updates.map((update) => ({ ...update, base: 0 })); drawUpdateMarkers(nav.updates);
+  speak(resumed ? "Navigation resumed." : "Starting navigation.");   // replaced at once by the first direction when the position is known
   if (state.position) { navFix(); navCamera(true); }
   else { renderNavEmpty(route); setNote("gps", "Waiting for your location…"); if (map) map.fitBounds(L.latLngBounds(route.points), { padding: [40, 120], animate: false }); }
   refreshNavUpdates();
-  speak(resumed ? "Navigation resumed." : "Starting navigation.");
 }
 function renderNavEmpty(route) {
   const first = route.steps?.[0] || route.steps?.[1];
@@ -1018,7 +1030,9 @@ function renderNav(s) {
   $("navDistVal").textContent = off ? "" : label ? label.value : "–"; $("navDistUnit").textContent = off ? "" : label ? label.unit : "";
   $("navInstr").textContent = off ? "Off the route. Finding a new way." : step?.instruction || "Continue";
   $("navGlyph").replaceChildren(pathNode(fmt.glyph(off ? null : step)));
-  const then = !off && s.then?.instruction;
+  // The engine names the following turn as soon as it knows two are close together;
+  // it is only worth reading once the first one is near.
+  const then = !off && s.next && s.next.distance_m < 800 && s.then?.instruction;
   $("navThen").textContent = then ? `Then ${then.charAt(0).toLowerCase()}${then.slice(1)}` : ""; $("navThen").classList.toggle("hidden", !then);
   $("navEta").textContent = fmt.clock(s.eta_ms); $("navLeft").textContent = fmt.dur(s.remaining_s); $("navDist").textContent = fmt.dist(s.remaining_m).text;
   $("navProg").style.width = `${Math.round(Math.max(0, Math.min(1, s.progress || 0)) * 100)}%`;
@@ -1043,7 +1057,7 @@ function watchSignal() {
 // --- rerouting: keep the old route until a new one arrives, back off if the server fails
 async function navReroute() {
   if (nav.rerouting || Date.now() < nav.backoff || !state.position || !token()) return;
-  nav.rerouting = true; setNote("reroute", "Rerouting…"); speak("Rerouting.");
+  nav.rerouting = true; setNote("reroute", "Rerouting…");
   const p = state.position;
   const body = { latitude: p.lat, longitude: p.lon, to_latitude: nav.place.latitude, to_longitude: nav.place.longitude, avoid_highways: nav.avoid };
   if (p.heading != null && (p.speed || 0) > 2) body.heading_deg = Math.round(p.heading);

@@ -91,6 +91,16 @@ No hazard sensor ships yet; this is the contract they will report to. A rider's 
 - `position` is optional. With it, a surface detection of confidence 0.75 or more is added to the shared hazard map, anonymously. The Ride page's simulated demo sends no position, so nothing made up is shared.
 - Urgent warnings are spoken by the page from the report's reply, without the model in the loop. A real collision warning should be decided on the device; this server path is for Marie's awareness and for sharing.
 
+### Ride navigation (`src/places.rs`, `src/nav.rs`, `src/traffic.rs`, `src/web/nav.js`)
+
+The Ride page navigates inside the app. Every lookup goes out from the server, never from the rider's device, and logs counts and timings only (never what was typed, a position or a destination).
+
+- **Search:** `POST /api/places/suggest` is the type-ahead (Photon; never Nominatim, whose policy forbids autocomplete), `/api/places/nearby` the Gas/Food/… buttons (Overpass), `/api/places/search` the full search on submit. All three return the same `Suggestion` shape.
+- **Routes:** `POST /api/nav/route` returns up to three routes with steps written by `nav.rs` (one step writer for every provider, so the wording doesn't change). Key-free it uses the public OSRM server, which refuses `exclude=`: "avoid highways" can only prefer an alternative without a freeway. With `TOMTOM_API_KEY` set, the whole route (shape, steps, live travel time, congestion) comes from TomTom, with OSRM as the fallback. `POST /api/nav/updates` gives the road conditions, rider hazards and (with a key) traffic incidents that sit on a route.
+- **Traffic colours on the map:** `GET /api/traffic/flow/{z}/{x}/{y}.png` proxies TomTom's flow tiles so the key never reaches a browser. It needs `TOMTOM_TILES=on` as well as the key, and is off by default because TomTom's terms on shared tile caches haven't been read. The TomTom paths have never run against the real service.
+- **Following the route:** `src/web/nav.js` is pure logic (no page, no map): fixes in, snapped position, next maneuver, time left, spoken prompts and "ask for a new route now" out. Its tests are `node --test tests/web/nav.test.mjs`. `ride.html` draws what it returns.
+- **Location permission:** the page explains before it asks, and only "Allow location" triggers the system prompt. The Android app (`mobile/android-play`) holds the location permission itself and passes it to the site.
+
 ## Security model
 
 Read this before touching request handling, data files, or Marie's tools.
