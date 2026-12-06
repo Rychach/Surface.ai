@@ -19,39 +19,108 @@
 
 <div class="layout">
   <div class="map-col">
-    <div class="map" id="map" role="application" aria-label="Map of road conditions around you"></div>
+    <div class="map-wrap" id="mapWrap">
+      <div class="map" id="map" role="application" aria-label="Map of road conditions around you"></div>
+
+      <div class="rd-search" id="searchBox">
+        <form id="placeForm" role="search" autocomplete="off">
+          <div class="rd-field">
+            <span data-icon="search" aria-hidden="true"></span>
+            <input id="placeQuery" type="text" role="combobox" aria-expanded="false" aria-controls="suggestList" aria-autocomplete="list" aria-haspopup="listbox"
+              aria-label="Search for a place, address or business" placeholder="Search places or addresses" inputmode="search" enterkeyhint="search"
+              autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="120">
+            <button type="button" class="hidden" id="placeClear" aria-label="Clear search"><span data-icon="close" aria-hidden="true"></span></button>
+            <button type="submit" id="placeGo" aria-label="Search"><span data-icon="search" aria-hidden="true"></span></button>
+          </div>
+        </form>
+        <ul class="rd-list hidden" id="suggestList" role="listbox" aria-label="Suggestions"></ul>
+        <div class="rd-chips" id="catChips" role="group" aria-label="Find nearby"></div>
+        <p class="rd-note hidden" id="placeNote" role="status" aria-live="polite"></p>
+      </div>
+
+      <div class="nv-stack">
+        <div class="nv-top hidden" id="navTop">
+          <div class="nv-turn">
+            <svg class="nv-glyph" id="navGlyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V6M6 12l6-6 6 6"/></svg>
+            <div class="nv-dist"><span id="navDistVal">–</span><span id="navDistUnit"></span></div>
+          </div>
+          <div class="nv-text">
+            <div class="nv-instr" id="navInstr"></div>
+            <div class="nv-then hidden" id="navThen"></div>
+          </div>
+        </div>
+        <div id="navAlertSlot"></div>
+        <div class="nv-pill update hidden" id="navUpdate"></div>
+        <p class="nv-pill hidden" id="navStatus" role="status"></p>
+      </div>
+      <div class="sr-only" id="navSr" role="status" aria-live="polite"></div>
+
+      <div class="rd-fabs">
+        <button class="rd-fab hidden" id="trafficBtn" type="button" aria-pressed="false" aria-label="Live traffic on the map"><span data-icon="traffic" aria-hidden="true"></span></button>
+        <button class="rd-fab hidden" id="voiceBtn" type="button" aria-pressed="true" aria-label="Voice guidance"><span data-icon="volume" aria-hidden="true"></span></button>
+        <button class="rd-fab" id="locBtn" type="button" data-state="none" aria-label="Centre on my location"><span data-icon="crosshair" aria-hidden="true"></span></button>
+      </div>
+
+      <div class="nv-bar hidden" id="navBar">
+        <div class="nv-progress"><i id="navProg"></i></div>
+        <div class="nv-stats">
+          <div><b id="navEta">–</b><small>Arrive</small></div>
+          <div><b id="navLeft">–</b><small>Time left</small></div>
+          <div><b id="navDist">–</b><small>Distance</small></div>
+        </div>
+        <button class="nv-end" id="navEnd" type="button">End</button>
+      </div>
+
+      <div class="nv-modal hidden" id="navConfirm" role="alertdialog" aria-modal="true" aria-labelledby="navConfirmTitle">
+        <div class="card">
+          <h2 id="navConfirmTitle">End navigation?</h2>
+          <p class="sub" id="navConfirmNote">Turn-by-turn guidance stops.</p>
+          <div class="actions"><button class="primary" id="navEndYes" type="button">End</button><button class="ghost" id="navEndNo" type="button">Keep going</button></div>
+        </div>
+      </div>
+      <div class="nv-modal hidden" id="navArrived" role="dialog" aria-modal="true" aria-labelledby="navArrivedTitle">
+        <div class="card">
+          <h2 id="navArrivedTitle">You've arrived</h2>
+          <p class="sub" id="navArrivedPlace"></p>
+          <div class="nv-summary">
+            <div><b id="sumTime">–</b><small>Trip time</small></div>
+            <div><b id="sumDist">–</b><small>Distance</small></div>
+            <div><b id="sumAt">–</b><small>Arrived</small></div>
+          </div>
+          <p class="note-line" id="sumRecord"></p>
+          <div class="actions"><button class="primary" id="navDone" type="button">Done</button></div>
+        </div>
+      </div>
+    </div>
     <p class="note-line">Conditions from Caltrans, CHP and the National Weather Service, plus reports from riders. No report doesn't mean a clear road.</p>
   </div>
 
-  <div class="panel">
+  <div class="panel" id="panel">
     <div class="banner hidden" id="banner" role="status" aria-live="polite"></div>
 
     <div class="card hidden" id="signin">
-      <h2>Sign in to see road conditions</h2>
-      <p class="sub">The map and your speed work without an account; conditions and ride history need one.</p>
+      <h2>Sign in to search and see road conditions</h2>
+      <p class="sub">The map and your speed work without an account; search, directions, conditions and ride history need one.</p>
       <a class="primary" href="/marie/" style="display:block;text-align:center;text-decoration:none;color:inherit">Sign in</a>
     </div>
 
-    <div class="card">
-      <h2>Where to?</h2>
-      <form class="actions" id="placeForm" style="margin-top:0">
-        <input id="placeQuery" type="text" inputmode="search" enterkeyhint="search" autocomplete="off" maxlength="120" placeholder="Address or place" aria-label="Address or place" style="flex:1;min-width:0">
-        <button class="ghost" id="placeGo" type="submit">Search</button>
-      </form>
-      <p class="note-line hidden" id="placeNote" role="status" aria-live="polite"></p>
-      <ul class="items" id="placeResults" style="margin-top:10px"></ul>
-      <div class="hidden" id="routeBox">
-        <div class="item">
-          <div class="title" id="routeName"></div>
-          <div class="meta" id="routeMeta"></div>
-        </div>
-        <div class="actions">
-          <a class="primary" id="navGoogle" target="_blank" rel="noopener" style="text-align:center;text-decoration:none;color:inherit">Start in Google Maps</a>
-          <a class="ghost" id="navWaze" target="_blank" rel="noopener" style="text-decoration:none;color:inherit">Waze</a>
-          <button class="ghost" id="routeClear" type="button">Clear</button>
-        </div>
-        <p class="note-line">Turn-by-turn directions open in your maps app. Press Start ride here as well to log the ride.</p>
+    <div class="card hidden" id="previewCard" aria-labelledby="previewTitle">
+      <div class="rt-head">
+        <div><h2 id="previewTitle"></h2><p class="sub" id="previewDetail" style="margin:0"></p></div>
+        <button class="rt-x" id="previewClose" type="button" aria-label="Close directions"><span data-icon="close" aria-hidden="true"></span></button>
       </div>
+      <p class="note-line hidden" id="previewNote" role="status" aria-live="polite"></p>
+      <div class="rt-routes" id="routeRows" role="group" aria-label="Route options"></div>
+      <div class="rt-options hidden" id="routeOptions">
+        <label class="check"><input type="checkbox" id="avoidHighways"> Avoid highways</label>
+        <label class="check"><input type="checkbox" id="recordWithNav"> Record this ride (ends with navigation)</label>
+      </div>
+      <button class="primary rt-start hidden" id="routeStart" type="button">Start</button>
+      <div class="rt-updates hidden" id="previewUpdatesBox">
+        <h3>Road updates along this route</h3>
+        <ul class="items" id="previewUpdates"></ul>
+      </div>
+      <div class="rt-links hidden" id="routeLinks"><a id="navGoogle" target="_blank" rel="noopener">Open in Google Maps</a><a id="navWaze" target="_blank" rel="noopener">Waze</a></div>
     </div>
 
     <div class="card">
@@ -99,6 +168,15 @@
   </div>
 </div>
 
+<!-- Location: asked for in the app first, then by the browser. -->
+<div class="card rd-sheet rd-loc hidden" id="locSheet" role="dialog" aria-labelledby="locTitle" aria-describedby="locBody"></div>
+<!-- A navigation that was running when the page closed. -->
+<div class="card rd-sheet hidden" id="resumeSheet" role="dialog" aria-labelledby="resumeTitle">
+  <h2 id="resumeTitle">Resume navigation?</h2>
+  <p class="sub" id="resumeBody"></p>
+  <div class="actions"><button class="primary" id="resumeYes" type="button">Resume</button><button class="ghost" id="resumeNo" type="button">Not now</button></div>
+</div>
+
 <script type="module">
 import { $, store, el, token, api, newId, unit, activeBikeName, distanceText, speedText, speedUnit, compass, kmBetween, bearingBetween,
   rememberPosition, lastPosition, HAZARDS, reportHazard, loadMap, addTiles } from "/marie/app.js";
@@ -108,7 +186,7 @@ const state = {
   position: null,          // { lat, lon, accuracy, speed, heading, at }
   conditions: [], sources: [], fetchedAt: 0, fetchedFrom: null, loading: false,
   filter: "all", radiusKm: store.get("marie.ride.radius", 25), speak: store.get("marie.ride.speak", false),
-  announced: new Set(), ride: null, rides: [], follow: true, wakeLock: null,
+  announced: new Set(), ride: null, rides: [], follow: true, wakeLock: null, wakeHolders: new Set(), perm: "unknown", urgentUntil: 0,
 };
 const KINDS = [
   { id: "all", name: "All", match: () => true },
@@ -121,27 +199,105 @@ const KINDS = [
 const SOURCE_NAME = { caltrans: "Caltrans", chp: "CHP", nws: "Weather Service", riders: "Rider report" };
 const COLOUR = { 3: "#e8453c", 2: "#f0a63a", 1: "#5aa2ff" };
 
+// ---- Icons and small helpers ------------------------------------------------
+const ICONS = {
+  search: "M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z",
+  close: "M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z",
+  pin: "M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z",
+  crosshair: "M12 8c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4-1.79-4-4-4zm8.94 3A8.994 8.994 0 0 0 13 3.06V1h-2v2.06A8.994 8.994 0 0 0 3.06 11H1v2h2.06A8.994 8.994 0 0 0 11 20.94V23h2v-2.06A8.994 8.994 0 0 0 20.94 13H23v-2h-2.06zM12 19c-3.87 0-7-3.13-7-7s3.13-7 7-7 7 3.13 7 7-3.13 7-7 7z",
+  volume: "M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z",
+  mute: "M16.5 12A4.5 4.5 0 0 0 14 7.97v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51A8.796 8.796 0 0 0 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3 3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06a8.99 8.99 0 0 0 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4 9.91 6.09 12 8.18V4z",
+  traffic: "M20 10h-3V8.86c1.72-.45 3-2 3-3.86h-3V4c0-.55-.45-1-1-1H8c-.55 0-1 .45-1 1v1H4c0 1.86 1.28 3.41 3 3.86V10H4c0 1.86 1.28 3.41 3 3.86V15H4c0 1.86 1.28 3.41 3 3.86V20c0 .55.45 1 1 1h8c.55 0 1-.45 1-1v-1.14c1.72-.45 3-2 3-3.86h-3v-1.14c1.72-.45 3-2 3-3.86zm-8 9c-1.11 0-2-.9-2-2s.89-2 2-2c1.1 0 2 .9 2 2s-.89 2-2 2zm0-5c-1.11 0-2-.9-2-2s.89-2 2-2c1.1 0 2 .9 2 2s-.89 2-2 2zm0-5c-1.11 0-2-.9-2-2 0-1.11.89-2 2-2 1.1 0 2 .89 2 2 0 1.1-.89 2-2 2z",
+  recent: "M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42A8.954 8.954 0 0 0 13 21a9 9 0 0 0 0-18zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z",
+  business: "M20 4H4v2h16V4zm1 10v-2l-1-5H4l-1 5v2h1v6h10v-6h4v6h2v-6h1zm-9 4H6v-4h6v4z",
+  address: "M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z",
+  street: "M11 2h2v5h-2V2zm0 7h2v6h-2V9zm0 8h2v5h-2v-5zM4 22 8 2h2L6 22H4zm10-20h2l4 20h-2L14 2z",
+  city: "M15 11V5l-3-3-3 3v2H3v14h18V11h-6zm-8 8H5v-2h2v2zm0-4H5v-2h2v2zm0-4H5V9h2v2zm6 8h-2v-2h2v2zm0-4h-2v-2h2v2zm0-4h-2V9h2v2zm0-4h-2V5h2v2zm6 12h-2v-2h2v2zm0-4h-2v-2h2v2z",
+  fuel: "M19.77 7.23l.01-.01-3.72-3.72L15 4.56l2.11 2.11c-.94.36-1.61 1.26-1.61 2.33 0 1.38 1.12 2.5 2.5 2.5.36 0 .69-.08 1-.21v7.21c0 .55-.45 1-1 1s-1-.45-1-1V14c0-1.1-.9-2-2-2h-1V5c0-1.1-.9-2-2-2H6c-1.1 0-2 .9-2 2v16h10v-7.5h1.5v5c0 1.38 1.12 2.5 2.5 2.5s2.5-1.12 2.5-2.5V9c0-.69-.28-1.32-.73-1.77zM12 10H6V5h6v5zm6 0c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1z",
+  food: "M11 9H9V2H7v7H5V2H3v7c0 2.12 1.66 3.84 3.75 3.97V22h2.5v-9.03C11.34 12.84 13 11.12 13 9V2h-2v7zm5-3v8h2.5v8H21V2c-2.76 0-5 2.24-5 4z",
+  coffee: "M20 3H4v10c0 2.21 1.79 4 4 4h6c2.21 0 4-1.79 4-4v-3h2c1.11 0 2-.9 2-2V5c0-1.11-.89-2-2-2zm0 5h-2V5h2v3zM4 19h16v2H4z",
+  motorcycle: "M19 7c0-1.1-.9-2-2-2h-3v2h3v2.65L13.52 14H10V9H6c-2.21 0-4 1.79-4 4v3h2c0 1.66 1.34 3 3 3s3-1.34 3-3h4.48L19 10.35V7zM7 17c-.55 0-1-.45-1-1h2c0 .55-.45 1-1 1zM5 6h5v2H5zm14 7c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3zm0 4c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1z",
+  lodging: "M7 13c1.66 0 3-1.34 3-3S8.66 7 7 7s-3 1.34-3 3 1.34 3 3 3zm12-6h-8v7H3V5H1v15h2v-3h18v3h2v-9c0-2.21-1.79-4-4-4z",
+  parking: "M13 3H6v18h4v-6h3c3.31 0 6-2.69 6-6s-2.69-6-6-6zm.2 8H10V7h3.2c1.1 0 2 .9 2 2s-.9 2-2 2z",
+  warning: "M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z",
+};
+function icon(name, className = "rd-ico") {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("aria-hidden", "true"); svg.setAttribute("class", className);
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path"); path.setAttribute("d", ICONS[name] || ICONS.pin); svg.append(path);
+  return svg;
+}
+for (const holder of document.querySelectorAll("[data-icon]")) holder.replaceWith(icon(holder.dataset.icon));
+const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const thin = (points, max = 300) => {
+  if (points.length <= max) return points;
+  const step = (points.length - 1) / (max - 1), out = [];
+  for (let index = 0; index < max; index++) out.push(points[Math.round(index * step)]);
+  return out;
+};
+
+// ---- Navigation engine: loaded on demand, so the page still works without it --
+// The labels fall back to plain versions when the module (or one function) is missing.
+let navMod = null;
+import("/marie/nav.js").then((module) => { navMod = module; }).catch(() => {});
+const fmt = {
+  dist(metres) {
+    try { if (navMod?.distanceLabel) return navMod.distanceLabel(metres, unit()); } catch {}
+    if (unit() === "mi") {
+      const miles = metres / 1609.344;
+      if (miles < 0.15) { const feet = Math.max(50, Math.round(metres * 3.28084 / 50) * 50); return { value: String(feet), unit: "ft", text: `${feet} ft`, spoken: `${feet} feet` }; }
+      const value = miles < 10 ? miles.toFixed(1) : String(Math.round(miles));
+      return { value, unit: "mi", text: `${value} mi`, spoken: `${value} ${value === "1.0" ? "mile" : "miles"}` };
+    }
+    if (metres < 1000) { const value = String(Math.max(50, Math.round(metres / 50) * 50)); return { value, unit: "m", text: `${value} m`, spoken: `${value} metres` }; }
+    const km = metres / 1000, value = km < 10 ? km.toFixed(1) : String(Math.round(km));
+    return { value, unit: "km", text: `${value} km`, spoken: `${value} kilometres` };
+  },
+  dur(seconds) {
+    try { if (navMod?.durationLabel) return navMod.durationLabel(seconds); } catch {}
+    const minutes = Math.max(1, Math.round(seconds / 60));
+    return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+  },
+  clock(ms) {
+    try { if (navMod?.clockLabel) return navMod.clockLabel(ms); } catch {}
+    return new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  },
+  glyph(step) {
+    try { if (navMod?.maneuverGlyph && step) return navMod.maneuverGlyph(step); } catch {}
+    return step?.maneuver === "arrive" ? "M12 21s-6-5.6-6-10a6 6 0 0 1 12 0c0 4.4-6 10-6 10zm0-8a2 2 0 1 0 0-4 2 2 0 0 0 0 4z" : "M12 20V6M6 12l6-6 6 6";
+  },
+};
+
 // ---- Map -------------------------------------------------------------------
-let L = null, map = null, meMarker = null, accuracyRing = null, conditionLayer = null, trackLine = null, shownTrack = null;
+let L = null, map = null, meMarker = null, accuracyRing = null, conditionLayer = null, trackLine = null, shownTrack = null, pinLayer = null, routeLayer = null, updateLayer = null;
 async function startMap() {
   try { L = await loadMap(); } catch (error) { $("map").textContent = error.message; return; }
   const start = lastPosition() || { lat: 37.6, lon: -121.9 };
-  map = L.map("map", { zoomControl: true, attributionControl: true }).setView([start.lat, start.lon], lastPosition() ? 12 : 8);
+  map = L.map("map", { zoomControl: false, attributionControl: true }).setView([start.lat, start.lon], lastPosition() ? 12 : 8);
+  L.control.zoom({ position: "bottomleft" }).addTo(map);
   addTiles(L, map);
+  map.createPane("routePane").style.zIndex = 380;   // under the markers, over the tiles
+  map.createPane("flowPane").style.zIndex = 250;    // live traffic: over the tiles, under the routes
+  map.getPane("flowPane").style.pointerEvents = "none";
+  routeLayer = L.layerGroup().addTo(map);
   conditionLayer = L.layerGroup().addTo(map);
-  map.on("dragstart", () => { state.follow = false; });
-  drawPosition(); drawConditions();
+  updateLayer = L.layerGroup().addTo(map);
+  pinLayer = L.layerGroup().addTo(map);
+  map.on("dragstart", () => { state.follow = false; showLocState(); });
+  map.on("contextmenu", (event) => dropPin(event.latlng));   // a long press on a phone
+  drawPosition(); drawConditions(); initTraffic();
 }
 function drawPosition() {
-  if (!map || !state.position) return;
+  if (!map || !state.position || nav.active) return;
   const at = [state.position.lat, state.position.lon];
   if (!meMarker) {
-    meMarker = L.marker(at, { icon: L.divIcon({ className: "", html: '<div class="me-dot"></div>', iconSize: [18, 18], iconAnchor: [9, 9] }), keyboard: false, zIndexOffset: 1000 }).addTo(map);
-    accuracyRing = L.circle(at, { radius: 1, color: "#5aa2ff", weight: 1, fillOpacity: 0.08, interactive: false }).addTo(map);
+    meMarker = L.marker(at, { icon: L.divIcon({ className: "", html: '<div class="me-dot"></div>', iconSize: [18, 18], iconAnchor: [9, 9] }), keyboard: false, zIndexOffset: 1000 });
+    accuracyRing = L.circle(at, { radius: 1, color: "#5aa2ff", weight: 1, fillOpacity: 0.08, interactive: false });
     map.setView(at, 13);
   }
+  if (!map.hasLayer(meMarker)) { meMarker.addTo(map); accuracyRing.addTo(map); }
   meMarker.setLatLng(at); accuracyRing.setLatLng(at); accuracyRing.setRadius(Math.min(state.position.accuracy || 0, 500));
-  if (state.follow) map.panTo(at, { animate: true });
+  if (state.follow) map.panTo(at, { animate: !REDUCED });
   if (state.ride && trackLine) trackLine.setLatLngs(state.ride.track);
 }
 function popupFor(condition) {
@@ -163,30 +319,146 @@ function drawConditions() {
       fillColor: COLOUR[condition.severity] || COLOUR[1], fillOpacity: 0.95 }).bindPopup(popupFor(condition)).addTo(conditionLayer);
   }
 }
-$("recenter").onclick = () => { state.follow = true; if (map && state.position) map.setView([state.position.lat, state.position.lon], Math.max(map.getZoom(), 13)); };
+$("recenter").onclick = () => recentre();
 
 // ---- Location --------------------------------------------------------------
+// The browser's own prompt is never the first thing the rider sees: a card in the
+// page says what location is for, and only its "Allow location" button asks.
+const loc = { watchId: null, haveFix: false, lastFixAt: 0, opener: null };
+const locDismissed = () => { try { return sessionStorage.getItem("marie.ride.locDismissed") === "1"; } catch { return false; } };
 function onFix(fix) {
   const coords = fix.coords, previous = state.position;
   state.position = { lat: coords.latitude, lon: coords.longitude, accuracy: coords.accuracy, at: fix.timestamp,
     speed: Number.isFinite(coords.speed) && coords.speed >= 0 ? coords.speed : null,
     heading: Number.isFinite(coords.heading) && (coords.speed || 0) > 2 ? coords.heading : (previous?.heading ?? null) };
+  state.perm = "granted"; loc.lastFixAt = Date.now();
   rememberPosition(coords.latitude, coords.longitude);
   $("where").textContent = coords.accuracy > 100 ? `Location is rough (within ${distanceText(coords.accuracy / 1000)})` : "Live location";
   $("speed").textContent = speedText(state.position.speed);
   trackFix(); drawPosition(); refreshDistances(); checkAlerts();
+  if (!loc.haveFix) { loc.haveFix = true; closeLocSheet(); maybeOfferResume(); }
+  showLocState(); navFix(); previewOnLocation();
   const moved = state.fetchedFrom ? kmBetween(state.fetchedFrom, state.position) : Infinity;
   if (moved > 2 || Date.now() - state.fetchedAt > 120000) loadConditions();
 }
 function onFixError(error) {
-  $("where").textContent = error.code === 1 ? "Location is turned off for Surface" : "Can't get your location";
-  if (!state.position) $("conditionsEmpty").textContent = error.code === 1
-    ? "Allow location for Surface in your browser or system settings to see what's around you." : "Still trying to find you. Conditions appear once your location is known.";
+  if (error.code === 1) {
+    state.perm = "denied"; stopLocation();
+    $("where").textContent = "Location is turned off for Surface";
+    $("conditionsEmpty").textContent = "Allow location for Surface to see what's around you.";
+    showLocState();
+    if (!locDismissed() || loc.asked) openLocSheet("denied");
+  } else if (!state.position) {
+    $("where").textContent = "Can't get your location";
+    $("conditionsEmpty").textContent = "Still trying to find you. Conditions appear once your location is known.";
+  }
+  loc.asked = false;
 }
 function startLocation() {
-  if (!navigator.geolocation) return void ($("where").textContent = "This device has no location service");
-  navigator.geolocation.watchPosition(onFix, onFixError, { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
+  if (!navigator.geolocation) { $("where").textContent = "This device has no location service"; state.perm = "unsupported"; showLocState(); return; }
+  if (loc.watchId != null) return;
+  loc.watchId = navigator.geolocation.watchPosition(onFix, onFixError, { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
 }
+function stopLocation() { if (loc.watchId != null) { navigator.geolocation.clearWatch(loc.watchId); loc.watchId = null; } }
+async function initLocation() {
+  if (!navigator.geolocation) { state.perm = "unsupported"; $("where").textContent = "This device has no location service"; return showLocState(); }
+  let known = false;
+  try {
+    const status = await navigator.permissions.query({ name: "geolocation" });
+    known = true; state.perm = status.state;
+    status.onchange = () => { state.perm = status.state; applyPermission(false); };
+  } catch {}
+  // No Permissions API (some older browsers): remember that the rider already said yes once.
+  if (!known) state.perm = store.get("marie.ride.locAsked", false) ? "granted" : "prompt";
+  applyPermission(true);
+}
+function applyPermission(initial) {
+  showLocState();
+  if (state.perm === "granted") { closeLocSheet(); startLocation(); }
+  else if (state.perm === "denied") {
+    stopLocation(); $("where").textContent = "Location is turned off for Surface";
+    $("conditionsEmpty").textContent = "Allow location for Surface to see what's around you.";
+    if (initial && !locDismissed()) openLocSheet("denied");
+  } else if (state.perm === "prompt") {
+    $("where").textContent = "Location is off";
+    $("conditionsEmpty").textContent = "Allow location to see what's around you.";
+    if (initial && !locDismissed()) openLocSheet("ask");
+  }
+}
+function allowLocation() {
+  store.set("marie.ride.locAsked", true); loc.asked = true;
+  closeLocSheet(); $("where").textContent = "Waiting for your answer…";
+  startLocation();   // this call is what makes the browser or system ask
+  // Some browsers answer "denied" without an error for an already-blocked site; the error handler covers the rest.
+}
+function dismissLocSheet() { try { sessionStorage.setItem("marie.ride.locDismissed", "1"); } catch {} closeLocSheet(); }
+function stepsFor() {
+  const ua = navigator.userAgent || "";
+  const platform = /Android/i.test(ua) ? "android" : /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? "ios" : "desktop";
+  const all = [
+    { id: "android", label: "Android app or Chrome", text: "Open Settings, then Apps, then Surface (or Chrome), then Permissions, then Location, and choose Allow while using the app. In Chrome you can also tap the lock icon beside the address, then Permissions, then Location, then Allow." },
+    { id: "ios", label: "iPhone or iPad", text: "Open Settings, then Privacy & Security, then Location Services. Make sure it is on, then choose Safari Websites (or Surface) and set While Using the App." },
+    { id: "desktop", label: "Mac or Windows", text: "In a browser, click the lock or settings icon left of the address, open Site settings, set Location to Allow, then reload. In the Surface Mac app: System Settings, then Privacy & Security, then Location Services, then turn on Surface." },
+  ];
+  return all.sort((a, b) => (b.id === platform) - (a.id === platform)).map((each) => ({ ...each, here: each.id === platform }));
+}
+function openLocSheet(mode) {
+  const sheet = $("locSheet"); sheet.replaceChildren();
+  loc.opener = document.activeElement;
+  if (mode === "ask") {
+    sheet.append(el("h2", "", "Use your location?"));
+    sheet.querySelector("h2").id = "locTitle";
+    const body = el("div"); body.id = "locBody";
+    body.append(el("p", "sub", "Surface uses your location for three things:"));
+    const uses = el("ul"); for (const text of ["Showing where you are on the map.", "Road conditions and hazards near you.", "Directions from where you are, with arrival times."]) uses.append(el("li", "", text));
+    body.append(uses, el("p", "sub", "What it doesn't do: it doesn't follow you when the app is closed, your recorded ride route stays on this device, and your recent destinations never leave it. A search or a route request uses your position for that request only."));
+    const link = el("a", "", "Read the privacy page"); link.href = "/marie/privacy"; link.style.color = "inherit";
+    const privacy = el("p", "note-line"); privacy.append(link); body.append(privacy);
+    sheet.append(body);
+    const actions = el("div", "actions"), allow = el("button", "primary", "Allow location"), later = el("button", "ghost", "Not now");
+    allow.type = later.type = "button"; allow.onclick = allowLocation; later.onclick = dismissLocSheet; actions.append(allow, later); sheet.append(actions);
+    sheet.append(el("p", "note-line", "Your browser or phone will ask you to confirm. Without location, the map and search still work; directions need a starting point, so they wait until you allow it."));
+    allow.focus({ preventScroll: true });
+  } else {
+    const title = el("h2", "", "Location is turned off for Surface"); title.id = "locTitle"; sheet.append(title);
+    const body = el("div"); body.id = "locBody";
+    body.append(el("p", "sub", "The map and search still work, but Surface can't show where you are or give directions from you. To turn location back on:"));
+    const steps = el("ul", "steps");
+    for (const step of stepsFor()) { const item = el("li", step.here ? "here" : ""); item.append(el("strong", "", `${step.label}${step.here ? " (this device)" : ""}: `), document.createTextNode(step.text)); steps.append(item); }
+    body.append(steps); sheet.append(body);
+    const actions = el("div", "actions"), again = el("button", "primary", "I've turned it on, try again"), close = el("button", "ghost", "Close");
+    again.type = close.type = "button";
+    again.onclick = async () => { state.perm = "unknown"; stopLocation(); await initLocation(); if (state.perm === "denied") sheet.append(el("p", "error", "Still blocked. Reloading the page after changing the setting can help.")); };
+    close.onclick = dismissLocSheet; actions.append(again, close); sheet.append(actions);
+    again.focus({ preventScroll: true });
+  }
+  sheet.classList.remove("hidden");
+}
+function closeLocSheet() {
+  const sheet = $("locSheet"); if (sheet.classList.contains("hidden")) return;
+  sheet.classList.add("hidden");
+  if (loc.opener?.isConnected) loc.opener.focus({ preventScroll: true }); loc.opener = null;
+}
+document.addEventListener("keydown", (event) => { if (event.key === "Escape" && !$("locSheet").classList.contains("hidden")) dismissLocSheet(); });
+// The round button on the map: recentre and follow, or ask for permission first.
+function recentre() {
+  if (state.perm === "denied") return openLocSheet("denied");
+  if (!state.position) { if (state.perm !== "granted") return openLocSheet("ask"); $("where").textContent = "Still finding your location…"; return; }
+  state.follow = true; showLocState();
+  if (nav.active) return navCamera(true);
+  if (map) map.setView([state.position.lat, state.position.lon], Math.max(map.getZoom(), 14), { animate: !REDUCED });
+}
+function showLocState() {
+  const button = $("locBtn"); let mode, label;
+  if (state.perm === "denied") { mode = "denied"; label = "Location is turned off. Show how to turn it on"; }
+  else if (!state.position) { mode = "none"; label = state.perm === "granted" ? "Finding your location" : "Turn on location"; }
+  else if (state.follow) { mode = "following"; label = "Following your location. Tap to recentre"; }
+  else { mode = "free"; label = "Centre on my location and follow"; }
+  button.dataset.state = mode; button.setAttribute("aria-label", label);
+  if (mode === "following" || mode === "free") button.setAttribute("aria-pressed", String(mode === "following")); else button.removeAttribute("aria-pressed");
+  $("recenter").textContent = state.perm === "denied" || (!state.position && state.perm !== "granted") ? "Turn on location" : "Centre on me";
+}
+$("locBtn").onclick = recentre;
 
 // ---- Conditions ------------------------------------------------------------
 async function loadConditions() {
@@ -288,73 +560,660 @@ $("speak").onchange = () => {
   if (state.speak && "speechSynthesis" in window) speechSynthesis.speak(new SpeechSynthesisUtterance("Spoken alerts are on."));
 };
 
-// ---- Finding an address and routing to it ----------------------------------
-let routeLayer = null;
+// ---- Finding places: search as you type -------------------------------------
+// A combobox: the box keeps focus, the list is a listbox, arrow keys move through it.
+const KIND_ICON = { business: "business", address: "address", street: "street", place: "pin", city: "city" };
+const CATEGORIES = [
+  { id: "fuel", name: "Gas", title: "Gas stations" }, { id: "food", name: "Food", title: "Food" }, { id: "coffee", name: "Coffee", title: "Coffee" },
+  { id: "motorcycle", name: "Motorcycle shops", title: "Motorcycle shops" }, { id: "lodging", name: "Lodging", title: "Lodging" }, { id: "parking", name: "Parking", title: "Parking" },
+];
+const combo = { items: [], active: -1, seq: 0, abort: null, timer: null, open: false, category: null };
+const input = $("placeQuery"), list = $("suggestList");
 function placeNote(text) { $("placeNote").textContent = text || ""; $("placeNote").classList.toggle("hidden", !text); }
-function clearRoute() {
-  if (routeLayer) { routeLayer.remove(); routeLayer = null; }
-  state.destination = null;
-  $("routeBox").classList.add("hidden");
+function searchBias() {
+  const near = state.position || lastPosition() || (map ? { lat: map.getCenter().lat, lon: map.getCenter().lng } : null);
+  return near ? { latitude: near.lat, longitude: near.lon } : {};
 }
-function durationText(minutes) {
-  if (minutes < 60) return `${Math.max(1, Math.round(minutes))} min`;
-  return `${Math.floor(minutes / 60)} h ${Math.round(minutes % 60)} min`;
+function setOpen(open) {
+  combo.open = open; list.classList.toggle("hidden", !open); input.setAttribute("aria-expanded", String(open));
+  $("searchBox").classList.toggle("open", open);
+  if (!open) setActive(-1);
 }
-async function searchPlaces(event) {
-  event.preventDefault();
-  const query = $("placeQuery").value.trim();
-  if (query.length < 3) return placeNote("Type at least three letters of an address or place.");
-  if (!token()) return placeNote("Sign in to search for addresses.");
-  $("placeGo").disabled = true; placeNote("Searching…"); $("placeResults").replaceChildren();
-  try {
-    const body = { query };
-    const near = state.position || lastPosition();
-    if (near) { body.latitude = near.lat; body.longitude = near.lon; }
-    const { places } = await api("/api/places/search", body);
-    placeNote(places.length ? "" : "Nothing found. Try adding the city, or check the spelling.");
-    for (const place of places) {
-      const item = el("li", "item");
-      const pick = el("button", "ghost"); pick.type = "button"; pick.style.cssText = "width:100%;text-align:left;border:0;padding:0";
-      pick.append(el("div", "title", place.name));
-      const from = state.position ? ` · ${distanceText(kmBetween(state.position, { lat: place.latitude, lon: place.longitude }))} away` : "";
-      pick.append(el("div", "meta", `${place.detail}${from}`));
-      pick.onclick = () => choosePlace(place);
-      item.append(pick); $("placeResults").append(item);
+function setActive(index) {
+  combo.active = index;
+  list.querySelectorAll('[role="option"]').forEach((node) => node.setAttribute("aria-selected", String(Number(node.dataset.index) === index)));
+  if (index >= 0) { input.setAttribute("aria-activedescendant", `sg-${index}`); document.getElementById(`sg-${index}`)?.scrollIntoView({ block: "nearest" }); }
+  else input.removeAttribute("aria-activedescendant");
+}
+function distanceOf(place) {
+  if (place.distance_km != null) return distanceText(place.distance_km);
+  if (state.position && place.latitude != null) return distanceText(kmBetween(state.position, { lat: place.latitude, lon: place.longitude }));
+  return "";
+}
+// items: places, or { action: "clear-recents" }
+function renderList(items, { heading = "", note = "", leadIcon = "" } = {}) {
+  list.replaceChildren(); combo.items = items;
+  if (heading) { const head = el("li", "rd-head", heading); head.setAttribute("role", "presentation"); list.append(head); }
+  items.forEach((place, index) => {
+    const row = el("li", `rd-opt${place.action ? " rd-action" : ""}`); row.id = `sg-${index}`; row.dataset.index = String(index);
+    row.setAttribute("role", "option"); row.setAttribute("aria-selected", "false");
+    if (place.action) { row.append(icon("close"), el("div", "rd-main", "Clear recent places")); }
+    else {
+      row.append(icon(leadIcon || CATEGORIES.some((each) => each.id === place.category) && place.category || KIND_ICON[place.kind] || "pin"));
+      const main = el("div", "rd-main"); main.append(el("div", "rd-name", place.name)); if (place.detail) main.append(el("div", "rd-detail", place.detail));
+      row.append(main); const far = distanceOf(place); if (far) row.append(el("span", "rd-far", far));
     }
-  } catch (error) { placeNote(error.status === 401 ? "Your sign-in has expired. Sign in again to search." : error.message); }
-  finally { $("placeGo").disabled = false; }
+    row.onclick = () => pickItem(index);
+    list.append(row);
+  });
+  if (note) { const foot = el("li", "rd-foot", note); foot.setAttribute("role", "presentation"); list.append(foot); }
+  setOpen(items.length > 0 || Boolean(note));
+  if (items.length) list.scrollTop = 0;
 }
-async function choosePlace(place) {
-  clearRoute();
-  $("placeResults").replaceChildren(); placeNote("");
-  state.destination = place; state.follow = false;
-  const to = [place.latitude, place.longitude], at = `${place.latitude.toFixed(6)},${place.longitude.toFixed(6)}`;
-  $("routeName").textContent = place.name;
-  $("routeMeta").textContent = place.detail;
+list.addEventListener("pointerdown", (event) => event.preventDefault());   // keep focus in the box
+function pickItem(index) {
+  const place = combo.items[index]; if (!place) return;
+  if (place.action === "clear-recents") { store.set("marie.ride.recents", []); setOpen(false); placeNote("Recent places cleared."); setTimeout(() => placeNote(""), 2500); return; }
+  pickPlace(place);
+}
+function pickPlace(place) {
+  addRecent(place);
+  input.value = place.name; $("placeClear").classList.remove("hidden");
+  setOpen(false); input.blur(); placeNote("");
+  pinLayer?.clearLayers(); setCategory(null);
+  choosePlace(place);
+}
+// Recent destinations live on this device only.
+const recents = () => store.get("marie.ride.recents", []);
+function addRecent(place) {
+  const keep = { name: place.name, detail: place.detail || "", kind: place.kind || "place", category: place.category || null, latitude: place.latitude, longitude: place.longitude };
+  const next = [keep, ...recents().filter((each) => !(each.name === keep.name && Math.abs(each.latitude - keep.latitude) < 1e-4 && Math.abs(each.longitude - keep.longitude) < 1e-4))].slice(0, 8);
+  store.set("marie.ride.recents", next);
+}
+function showRecents() {
+  const saved = recents();
+  if (!saved.length) return setOpen(false);
+  renderList([...saved.map((each) => ({ ...each, distance_km: null })), { action: "clear-recents" }], { heading: "Recent" });
+  list.querySelectorAll(".rd-opt:not(.rd-action) .rd-ico").forEach((node) => node.replaceWith(icon("recent")));
+}
+function onType() {
+  const query = input.value.trim();
+  $("placeClear").classList.toggle("hidden", !input.value);
+  clearTimeout(combo.timer); combo.abort?.abort(); combo.seq++;
+  setCategory(null); placeNote("");
+  if (!query) return showRecents();
+  if (query.length < 2) return setOpen(false);
+  if (!token()) return renderList([], { note: "Sign in to search for places and addresses." });
+  combo.timer = setTimeout(() => suggest(query), 250);
+}
+async function suggest(query) {
+  const seq = ++combo.seq; combo.abort?.abort();
+  const controller = combo.abort = new AbortController();
+  try {
+    const reply = await api("/api/places/suggest", { query, ...searchBias() }, { signal: controller.signal });
+    if (seq !== combo.seq) return;   // an older answer arriving late
+    renderList(reply.suggestions || [], { note: reply.note || ((reply.suggestions || []).length ? "" : "No matches yet. Press Search to look wider.") });
+  } catch (error) {
+    if (error.name === "AbortError" || seq !== combo.seq) return;
+    renderList([], { note: error.status === 401 ? "Your sign-in has expired. Sign in again to search." : error.message });
+  }
+}
+async function submitSearch(event) {
+  event.preventDefault();
+  const query = input.value.trim();
+  clearTimeout(combo.timer); combo.abort?.abort(); const seq = ++combo.seq;
+  if (query.length < 3) return placeNote("Type at least three letters of an address or place.");
+  if (!token()) return placeNote("Sign in to search for places and addresses.");
+  placeNote("Searching…"); $("placeGo").disabled = true;
+  const controller = combo.abort = new AbortController();
+  try {
+    const { places } = await api("/api/places/search", { query, ...searchBias() }, { signal: controller.signal });
+    if (seq !== combo.seq) return;
+    placeNote(places.length ? "" : "Nothing found. Try adding the city, or check the spelling.");
+    showPins(places);
+    if (places.length) renderList(places, { heading: "Results" });
+  } catch (error) { if (error.name !== "AbortError" && seq === combo.seq) placeNote(error.status === 401 ? "Your sign-in has expired. Sign in again to search." : error.message); }
+  finally { if (seq === combo.seq) $("placeGo").disabled = false; }
+}
+async function searchNearby(category) {
+  combo.abort?.abort(); clearTimeout(combo.timer); const seq = ++combo.seq;
+  if (!token()) return placeNote("Sign in to find places nearby.");
+  const bias = searchBias();
+  if (bias.latitude == null) return placeNote("Allow location, or move the map to the area you want, then try again.");
+  placeNote(`Looking for ${category.title.toLowerCase()}…`);
+  const controller = combo.abort = new AbortController();
+  try {
+    const { places } = await api("/api/places/nearby", { category: category.id, latitude: bias.latitude, longitude: bias.longitude }, { signal: controller.signal });
+    if (seq !== combo.seq) return;
+    placeNote(places.length ? "" : `No ${category.title.toLowerCase()} found close by.`);
+    showPins(places);
+    if (places.length) renderList(places, { heading: `${category.title} ${state.position ? "near you" : "near the map"}`, leadIcon: category.id });
+  } catch (error) { if (error.name !== "AbortError" && seq === combo.seq) { setCategory(null); placeNote(error.message); } }
+}
+function setCategory(category) {
+  combo.category = category;
+  for (const chip of $("catChips").children) chip.setAttribute("aria-pressed", String(chip.dataset.id === category?.id));
+}
+for (const category of CATEGORIES) {
+  const chip = el("button", "rd-chip"); chip.type = "button"; chip.dataset.id = category.id; chip.setAttribute("aria-pressed", "false");
+  chip.append(icon(category.id), document.createTextNode(category.name));
+  chip.onclick = () => { if (combo.category?.id === category.id) { setCategory(null); pinLayer?.clearLayers(); placeNote(""); setOpen(false); return; } input.value = ""; $("placeClear").classList.add("hidden"); setCategory(category); searchNearby(category); };
+  $("catChips").append(chip);
+}
+// Results are pinned on the map; tapping a pin offers directions.
+function showPins(places) {
+  if (!map) return; pinLayer.clearLayers();
+  const bounds = [];
+  for (const place of places) {
+    const at = [place.latitude, place.longitude]; bounds.push(at);
+    const box = el("div"); box.append(el("b", "", place.name)); if (place.detail) box.append(el("div", "", place.detail));
+    const go = el("button", "primary", "Directions"); go.type = "button"; go.style.cssText = "margin-top:8px;min-height:44px;width:100%";
+    go.onclick = () => { map.closePopup(); pickPlace(place); }; box.append(go);
+    L.circleMarker(at, { radius: 9, color: "#fff", weight: 2, fillColor: "#e8453c", fillOpacity: 1 }).bindPopup(box).addTo(pinLayer);
+  }
+  if (state.position) bounds.push([state.position.lat, state.position.lon]);
+  if (bounds.length) { state.follow = false; showLocState(); map.fitBounds(bounds, { paddingTopLeft: [30, 130], paddingBottomRight: [30, 30], maxZoom: 16, animate: !REDUCED }); }
+}
+// A long press on the map drops a destination.
+function dropPin(latlng) {
+  const place = { name: "Dropped pin", detail: "Chosen on the map", kind: "place", category: null, latitude: latlng.lat, longitude: latlng.lng, distance_km: null };
+  pinLayer?.clearLayers(); setOpen(false); input.value = ""; $("placeClear").classList.add("hidden");
+  choosePlace(place);
+}
+input.addEventListener("input", onType);
+input.addEventListener("focus", () => { if (!input.value.trim()) showRecents(); else if (combo.items.length) setOpen(true); });
+input.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== input) setOpen(false); }, 120));
+input.addEventListener("keydown", (event) => {
+  const count = combo.items.length;
+  if (event.key === "ArrowDown") { event.preventDefault(); if (!combo.open) { if (input.value.trim()) { if (count) setOpen(true); } else showRecents(); } if (count) setActive((combo.active + 1) % count); }
+  else if (event.key === "ArrowUp") { event.preventDefault(); if (count) setActive(combo.active <= 0 ? count - 1 : combo.active - 1); }
+  else if (event.key === "Enter" && combo.open && combo.active >= 0) { event.preventDefault(); pickItem(combo.active); }
+  else if (event.key === "Escape") { if (combo.open) { event.preventDefault(); setOpen(false); } else if (input.value) { input.value = ""; onType(); } }
+  else if (event.key === "Tab") setOpen(false);
+});
+$("placeForm").onsubmit = submitSearch;
+$("placeClear").onclick = () => { input.value = ""; onType(); input.focus(); };
+
+// ---- Route preview: pick a place, compare routes, press Start ---------------
+const LEVEL_COLOUR = { slow: "#f0a63a", heavy: "#e8453c", stopped: "#8e1b16" };
+const preview = { place: null, routes: [], selected: 0, traffic: "none", loading: false, error: "", waiting: false, seq: 0, abort: null, updates: [], updatesSeq: 0, autostart: false };
+const KIND_NAME = { closure: "Closure", chain_control: "Chain control", incident: "Incident", weather: "Weather", hazard: "Rider report", sign: "Sign", traffic: "Traffic" };
+function previewNote(text) { $("previewNote").textContent = text || ""; $("previewNote").classList.toggle("hidden", !text); }
+async function choosePlace(place, { autostart = false } = {}) {
+  clearPreview(false);
+  preview.place = place; preview.autostart = autostart;
+  state.follow = false; showLocState();
+  const at = `${place.latitude.toFixed(6)},${place.longitude.toFixed(6)}`;
+  $("previewTitle").textContent = place.name; $("previewDetail").textContent = place.detail || "";
   $("navGoogle").href = `https://www.google.com/maps/dir/?api=1&destination=${at}&travelmode=driving`;
   $("navWaze").href = `https://waze.com/ul?ll=${at}&navigate=yes`;
-  $("routeBox").classList.remove("hidden");
+  $("previewCard").classList.remove("hidden"); $("routeLinks").classList.remove("hidden");
+  $("avoidHighways").checked = Boolean(store.get("marie.ride.avoid", false)); $("recordWithNav").checked = Boolean(store.get("marie.ride.recordWithNav", false));
   if (map) {
-    routeLayer = L.layerGroup().addTo(map);
-    L.circleMarker(to, { radius: 9, color: "#0b0b0f", weight: 2, fillColor: "#e8453c", fillOpacity: 1 }).bindPopup(el("b", "", place.name)).addTo(routeLayer);
-    map.setView(to, 14);
+    L.circleMarker([place.latitude, place.longitude], { radius: 10, color: "#fff", weight: 3, fillColor: "#e8453c", fillOpacity: 1, pane: "routePane", interactive: false }).addTo(routeLayer);
+    map.setView([place.latitude, place.longitude], 14, { animate: false });   // the route fits the view once it arrives
   }
-  const from = state.position;
-  if (!from) { $("routeMeta").textContent = `${place.detail} · Waiting for your location to work out the route.`; return; }
-  $("routeMeta").textContent = `${place.detail} · Working out the route…`;
-  let route = null;
-  try { route = (await api("/api/places/route", { latitude: from.lat, longitude: from.lon, to_latitude: place.latitude, to_longitude: place.longitude })).route; } catch {}
-  if (state.destination !== place) return;   // the rider picked something else meanwhile
-  const points = route ? route.points : [[from.lat, from.lon], to];
-  if (route) $("routeMeta").textContent = `${place.detail} · ${distanceText(route.distance_km)} by road, about ${durationText(route.minutes)}`;
-  else $("routeMeta").textContent = `${place.detail} · ${distanceText(kmBetween(from, { lat: place.latitude, lon: place.longitude }))} in a straight line (couldn't work out the road route)`;
-  if (map && routeLayer) {
-    const line = L.polyline(points, { color: "#5aa2ff", weight: 5, opacity: 0.85, dashArray: route ? null : "6 8", interactive: false }).addTo(routeLayer);
-    map.fitBounds(line.getBounds(), { padding: [30, 30] });
+  $("previewCard").scrollIntoView({ block: "nearest", behavior: REDUCED ? "auto" : "smooth" });
+  requestRoutes();
+}
+function previewOnLocation() { if (preview.place && preview.waiting && state.position) requestRoutes(); }
+async function requestRoutes() {
+  const place = preview.place; if (!place) return;
+  preview.abort?.abort(); const seq = ++preview.seq; preview.error = ""; preview.routes = []; preview.waiting = false;
+  if (!token()) { preview.error = "Sign in to get directions."; return renderPreview(); }
+  if (!state.position) {
+    preview.waiting = true; renderPreview();
+    previewNote(state.perm === "denied" ? "Directions need a starting point, and location is turned off. Turn it on from the target button, or open the place in Google Maps or Waze." : "Directions need a starting point. Allow location and they'll appear here.");
+    return;
+  }
+  preview.loading = true; renderPreview();
+  const from = state.position, controller = preview.abort = new AbortController();
+  const body = { latitude: from.lat, longitude: from.lon, to_latitude: place.latitude, to_longitude: place.longitude, avoid_highways: $("avoidHighways").checked };
+  if (from.heading != null && (from.speed || 0) > 2) body.heading_deg = Math.round(from.heading);
+  try {
+    const reply = await api("/api/nav/route", body, { signal: controller.signal });
+    if (seq !== preview.seq) return;
+    preview.routes = reply.routes || []; preview.traffic = reply.traffic || "none"; preview.selected = 0; preview.loading = false;
+    if (!preview.routes.length) preview.error = "No road route found. Try another spot nearby, or open it in Google Maps or Waze.";
+  } catch (error) {
+    if (error.name === "AbortError" || seq !== preview.seq) return;
+    preview.loading = false; preview.error = error.status === 401 ? "Your sign-in has expired. Sign in again for directions." : `Couldn't work out a route: ${error.message}`;
+  }
+  renderPreview(); drawPreviewRoutes(true);
+  if (preview.routes.length) { loadPreviewUpdates(); if (preview.autostart) { preview.autostart = false; startFromPreview(); } }
+}
+function etaOf(route) { return fmt.clock(Date.now() + route.duration_s * 1000); }
+function delayText(route) {
+  const delay = route.traffic_delay_s;
+  return delay != null && delay >= 60 ? `+${fmt.dur(delay)} traffic` : "";
+}
+function renderPreview() {
+  const rows = $("routeRows"); rows.replaceChildren();
+  $("routeStart").classList.toggle("hidden", !preview.routes.length);
+  $("routeOptions").classList.toggle("hidden", !preview.routes.length && !preview.loading);
+  previewNote(preview.loading ? "Working out the routes…" : preview.error);
+  if (preview.waiting) return;
+  preview.routes.forEach((route, index) => {
+    const row = el("button", "rt-row"); row.type = "button"; row.setAttribute("aria-pressed", String(index === preview.selected));
+    const eta = el("div", "rt-eta", etaOf(route)); eta.append(el("small", "", "arrive"));
+    const side = el("div", "rt-side", `${fmt.dur(route.duration_s)}`);
+    const meta = el("div", "rt-meta"), delay = delayText(route);
+    meta.append(document.createTextNode(`${fmt.dist(route.distance_m).text}${route.summary ? ` · via ${route.summary}` : ""}`));
+    if (delay) { meta.append(document.createTextNode(" · ")); meta.append(el("span", "rt-delay", delay)); }
+    row.append(eta, side, meta);
+    row.setAttribute("aria-label", `Route ${index + 1}${route.summary ? ` via ${route.summary}` : ""}: ${fmt.dur(route.duration_s)}, ${fmt.dist(route.distance_m).text}, arrive ${etaOf(route)}${delay ? `, ${delay}` : ""}`);
+    row.onclick = () => selectRoute(index);
+    rows.append(row);
+  });
+  if (preview.routes.length) {
+    const traffic = preview.traffic === "live" ? "Times include live traffic." : "No live traffic data for this trip, so times are typical, not live.";
+    rows.append(el("p", "note-line", `${traffic} Tap a row or a line on the map to choose a route.`));
+    const best = preview.routes[preview.selected]; $("routeStart").textContent = `Start · ${fmt.dur(best.duration_s)}`;
   }
 }
-$("placeForm").onsubmit = searchPlaces;
-$("routeClear").onclick = () => { clearRoute(); $("placeQuery").value = ""; };
+function selectRoute(index) {
+  if (index === preview.selected || !preview.routes[index]) return;
+  preview.selected = index; renderPreview(); drawPreviewRoutes(false); loadPreviewUpdates();
+}
+function drawPreviewRoutes(fit) {
+  if (!map) return;
+  routeLayer.eachLayer((layer) => { if (layer._route) routeLayer.removeLayer(layer); });
+  const order = preview.routes.map((_, index) => index).sort((a, b) => (a === preview.selected) - (b === preview.selected));
+  for (const index of order) {
+    const route = preview.routes[index], selected = index === preview.selected;
+    const casing = L.polyline(route.points, { color: "#0b0b0f", weight: selected ? 11 : 8, opacity: selected ? 0.9 : 0.5, pane: "routePane", interactive: false });
+    const line = L.polyline(route.points, { color: selected ? "#5aa2ff" : "#8a93a8", weight: selected ? 7 : 5, opacity: selected ? 1 : 0.8, pane: "routePane", bubblingMouseEvents: false });
+    line.on("click", () => selectRoute(index));
+    for (const layer of [casing, line]) { layer._route = true; layer.addTo(routeLayer); }
+    if (selected) for (const segment of route.congestion || []) {
+      const piece = L.polyline(route.points.slice(segment.from_index, segment.to_index + 1), { color: LEVEL_COLOUR[segment.level] || "#e8453c", weight: 7, opacity: 1, pane: "routePane", interactive: false });
+      piece._route = true; piece.addTo(routeLayer);
+    }
+  }
+  if (fit && preview.routes.length) {
+    const all = preview.routes.flatMap((route) => route.points);
+    map.fitBounds(L.latLngBounds(all), { paddingTopLeft: [30, 130], paddingBottomRight: [30, 40], animate: !REDUCED });
+  }
+}
+// What's happening along the chosen route (closures, incidents, weather, rider reports).
+function updateItem(update, aheadM) {
+  const item = el("li", `item s${update.severity}`);
+  item.append(el("div", "tag", KIND_NAME[update.kind] || update.kind), el("div", "title", update.title));
+  const meta = [];
+  if (aheadM != null) meta.push(`${fmt.dist(Math.max(0, aheadM)).text} along the route`);
+  if (update.road) meta.push(update.road); if (update.place) meta.push(update.place);
+  if (meta.length) item.append(el("div", "meta", meta.join(" · ")));
+  if (update.detail) item.append(el("div", "note", update.detail));
+  return item;
+}
+function updatePopup(update) {
+  const box = el("div"); box.append(el("b", "", update.title));
+  const where = [update.road, update.place].filter(Boolean).join(" · "); if (where) box.append(el("div", "", where));
+  if (update.detail) box.append(el("div", "", update.detail));
+  if (update.source) box.append(el("div", "", SOURCE_NAME[update.source] || update.source));
+  return box;
+}
+function drawUpdateMarkers(updates) {
+  if (!map) return; updateLayer.clearLayers();
+  for (const update of updates) {
+    if (update.latitude == null) continue;
+    L.circleMarker([update.latitude, update.longitude], { radius: update.severity === 3 ? 10 : 8, color: "#fff", weight: 2, fillColor: COLOUR[update.severity] || COLOUR[1], fillOpacity: 1 }).bindPopup(updatePopup(update)).addTo(updateLayer);
+  }
+}
+async function loadPreviewUpdates() {
+  const route = preview.routes[preview.selected]; if (!route || !token()) return;
+  const seq = ++preview.updatesSeq; preview.updates = [];
+  $("previewUpdates").replaceChildren(); $("previewUpdatesBox").classList.add("hidden"); updateLayer?.clearLayers();
+  try {
+    const reply = await api("/api/nav/updates", { points: thin(route.points), ...(state.position ? { latitude: state.position.lat, longitude: state.position.lon } : {}) });
+    if (seq !== preview.updatesSeq) return;
+    preview.updates = (reply.updates || []).filter((update) => update.off_route_m == null || update.off_route_m <= 3000).sort((a, b) => a.along_m - b.along_m);
+  } catch { if (seq !== preview.updatesSeq) return; preview.updates = null; }
+  $("previewUpdatesBox").classList.remove("hidden");
+  const box = $("previewUpdates"); box.replaceChildren();
+  if (preview.updates === null) box.append(el("li", "empty", "Couldn't check for road updates just now."));
+  else if (!preview.updates.length) box.append(el("li", "empty", "Nothing reported along this route right now. That doesn't mean the road is clear."));
+  else for (const update of preview.updates) box.append(updateItem(update, update.along_m));
+  drawUpdateMarkers(preview.updates || []);
+}
+function clearPreview(fully = true) {
+  preview.abort?.abort(); preview.seq++; preview.updatesSeq++;
+  Object.assign(preview, { place: null, routes: [], selected: 0, loading: false, error: "", waiting: false, updates: [], autostart: false });
+  $("previewCard").classList.add("hidden"); $("routeLinks").classList.add("hidden"); $("routeRows").replaceChildren(); $("previewUpdates").replaceChildren(); $("previewUpdatesBox").classList.add("hidden");
+  previewNote("");
+  routeLayer?.clearLayers(); updateLayer?.clearLayers();
+  if (fully) pinLayer?.clearLayers();
+}
+$("previewClose").onclick = () => { clearPreview(); input.value = ""; $("placeClear").classList.add("hidden"); };
+$("avoidHighways").onchange = () => { store.set("marie.ride.avoid", $("avoidHighways").checked); requestRoutes(); };
+$("recordWithNav").onchange = () => store.set("marie.ride.recordWithNav", $("recordWithNav").checked);
+$("routeStart").onclick = () => startFromPreview();
+function startFromPreview() {
+  const route = preview.routes[preview.selected]; if (!route || !preview.place) return;
+  startNavigation(route, preview.place, { avoid: $("avoidHighways").checked, record: $("recordWithNav").checked, updates: preview.updates || [] });
+}
+
+// ---- Navigating inside the app -----------------------------------------------
+const nav = { active: false, engine: null, route: null, place: null, avoid: false, snap: null, started: 0, travelled: 0, lastFix: null, recording: false,
+  voice: store.get("marie.nav.voice", true), want: false, rerouting: false, backoff: 0, fails: 0, netDown: false, gpsLost: false, notes: {},
+  updates: [], updatesAt: 0, announced: new Set(), pending: 0, gen: 0, deferred: null, layers: null, marker: null, arrow: null, drawnIndex: -2,
+  zoom: null, zoomAt: 0, progUntil: 0, stepKey: "", arrived: false, timers: [] };
+const SESSION_KEY = "marie.nav.session";
+function setIcon(button, name) { button.replaceChildren(icon(name)); }
+
+async function startNavigation(route, place, { avoid = false, record = false, updates = [], resumed = false } = {}) {
+  if (!navMod?.createNavigator) { previewNote("Turn-by-turn isn't available in this version of the page yet. You can still open the place in Google Maps or Waze below."); return; }
+  let engine;
+  try { engine = navMod.createNavigator(route, { unit: unit() }); } catch (error) { previewNote(`Couldn't start navigation: ${error.message}`); return; }
+  Object.assign(nav, { active: true, engine, route, place, avoid, snap: null, started: Date.now(), travelled: 0, lastFix: null, want: false, rerouting: false, backoff: 0, fails: 0,
+    updates: [], announced: new Set(), notes: {}, drawnIndex: -2, stepKey: "", arrived: false, zoom: null, zoomAt: 0, deferred: null, netDown: !navigator.onLine });
+  store.set(SESSION_KEY, { place: { name: place.name, detail: place.detail || "", latitude: place.latitude, longitude: place.longitude }, avoid, record, at: Date.now() });
+  clearPreview(false); pinLayer?.clearLayers();
+  document.body.classList.add("navmode");
+  if (meMarker && map?.hasLayer(meMarker)) { meMarker.remove(); accuracyRing.remove(); }
+  $("navTop").classList.remove("hidden"); $("navBar").classList.remove("hidden"); $("navArrived").classList.add("hidden"); $("navConfirm").classList.add("hidden");
+  $("voiceBtn").classList.remove("hidden"); showVoice();
+  $("navAlertSlot").append($("banner"));
+  holdAwake("nav");
+  if (record && !state.ride) { nav.recording = true; startRide(); } else nav.recording = false;
+  sizeNavBar(); for (const wait of [30, 250, 700]) setTimeout(() => { map?.invalidateSize(); sizeNavBar(); }, wait);
+  state.follow = true; showLocState();
+  buildNavLayers();
+  nav.timers.push(setInterval(refreshNavUpdates, 120000), setInterval(watchSignal, 4000));
+  nav.updates = updates.map((update) => ({ ...update, base: 0 })); drawUpdateMarkers(nav.updates);
+  if (state.position) { navFix(); navCamera(true); }
+  else { renderNavEmpty(route); setNote("gps", "Waiting for your location…"); if (map) map.fitBounds(L.latLngBounds(route.points), { padding: [40, 120], animate: false }); }
+  refreshNavUpdates();
+  speak(resumed ? "Navigation resumed." : "Starting navigation.");
+}
+function renderNavEmpty(route) {
+  const first = route.steps?.[0] || route.steps?.[1];
+  $("navInstr").textContent = first?.instruction || `Head to ${nav.place.name}`; $("navDistVal").textContent = "–"; $("navDistUnit").textContent = "";
+  $("navThen").classList.add("hidden");
+  $("navEta").textContent = fmt.clock(Date.now() + route.duration_s * 1000); $("navLeft").textContent = fmt.dur(route.duration_s); $("navDist").textContent = fmt.dist(route.distance_m).text;
+  $("navGlyph").replaceChildren(pathNode(fmt.glyph(first)));
+}
+function pathNode(d) { const path = document.createElementNS("http://www.w3.org/2000/svg", "path"); path.setAttribute("d", d); return path; }
+function sizeNavBar() {
+  const landscapeShort = matchMedia("(orientation: landscape) and (max-height: 520px)").matches;
+  $("mapWrap").style.setProperty("--navbar-h", nav.active && !landscapeShort ? `${$("navBar").offsetHeight}px` : "0px");
+}
+window.addEventListener("resize", () => { if (nav.active) { sizeNavBar(); map?.invalidateSize(); } });
+
+// --- drawing the route and the rider
+function buildNavLayers() {
+  removeNavLayers();
+  const pts = nav.route.points;
+  nav.layers = {
+    casing: L.polyline(pts, { color: "#0b0b0f", weight: 14, opacity: 0.85, pane: "routePane", interactive: false }),
+    done: L.polyline([], { color: "#7b8497", weight: 8, opacity: 0.8, pane: "routePane", interactive: false }),
+    ahead: L.polyline(pts, { color: "#5aa2ff", weight: 9, opacity: 1, pane: "routePane", interactive: false }),
+    congestion: L.layerGroup(),
+    end: L.circleMarker(pts[pts.length - 1], { radius: 10, color: "#fff", weight: 3, fillColor: "#e8453c", fillOpacity: 1, pane: "routePane", interactive: false }),
+  };
+  for (const layer of Object.values(nav.layers)) layer.addTo(map);
+  const holder = el("div", "nv-me");
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"); svg.setAttribute("viewBox", "0 0 44 44"); svg.setAttribute("aria-hidden", "true");
+  const arrow = document.createElementNS("http://www.w3.org/2000/svg", "path"); arrow.setAttribute("d", "M22 4 36 38 22 31 8 38Z"); arrow.setAttribute("fill", "#5aa2ff"); arrow.setAttribute("stroke", "#fff"); arrow.setAttribute("stroke-width", "3"); arrow.setAttribute("stroke-linejoin", "round");
+  svg.append(arrow); holder.append(svg); nav.arrow = svg;
+  nav.marker = L.marker(pts[0], { icon: L.divIcon({ className: "", html: holder, iconSize: [44, 44], iconAnchor: [22, 22] }), keyboard: false, interactive: false, zIndexOffset: 2000 }).addTo(map);
+  nav.drawnIndex = -2;
+}
+function removeNavLayers() {
+  if (nav.layers) for (const layer of Object.values(nav.layers)) layer.remove();
+  nav.layers = null; nav.marker?.remove(); nav.marker = null;
+}
+function drawNav(s) {
+  if (!nav.layers) return;
+  const pts = nav.route.points, here = [s.snapped.lat, s.snapped.lon], index = Math.max(0, Math.min(s.snapped.point_index, pts.length - 1));
+  nav.marker.setLatLng(s.status === "off_route" && state.position ? [state.position.lat, state.position.lon] : here);
+  const bearing = s.snapped.bearing_deg ?? state.position?.heading;
+  if (bearing != null) { nav.angle = (nav.angle ?? bearing) + ((bearing - (nav.angle ?? bearing) % 360 + 540) % 360 - 180); nav.arrow.style.transform = `rotate(${Math.round(nav.angle)}deg)`; }
+  if (index === nav.drawnIndex) return;
+  nav.drawnIndex = index;
+  nav.layers.done.setLatLngs([...pts.slice(0, index + 1), here]);
+  nav.layers.ahead.setLatLngs([here, ...pts.slice(index + 1)]);
+  nav.layers.congestion.clearLayers();
+  for (const segment of nav.route.congestion || []) {
+    if (segment.to_index <= index) continue;
+    const from = Math.max(segment.from_index, index + 1), piece = [...(segment.from_index <= index ? [here] : []), ...pts.slice(from, segment.to_index + 1)];
+    if (piece.length > 1) L.polyline(piece, { color: LEVEL_COLOUR[segment.level] || "#e8453c", weight: 9, opacity: 1, pane: "routePane", interactive: false }).addTo(nav.layers.congestion);
+  }
+}
+// The camera follows the rider (north-up), zoomed out a little at speed, with the rider below the middle.
+function navCamera(force) {
+  if (!map || !nav.active || (!state.follow && !force)) return;
+  const at = nav.snap && nav.snap.status !== "off_route" ? [nav.snap.snapped.lat, nav.snap.snapped.lon] : state.position ? [state.position.lat, state.position.lon] : null;
+  if (!at) return;
+  const speed = state.position?.speed ?? 0, wanted = speed < 7 ? 17 : speed < 16 ? 16 : speed < 26 ? 15 : 14, now = Date.now();
+  if (nav.zoom == null || force || (wanted !== nav.zoom && now - nav.zoomAt > 8000)) { nav.zoom = wanted; nav.zoomAt = now; }
+  const size = map.getSize(), landscape = size.x > size.y, offset = landscape ? 0 : size.y * 0.12;
+  const centre = map.unproject(map.project(at, nav.zoom).subtract([landscape ? size.x * 0.24 : 0, offset]), nav.zoom);
+  nav.progUntil = Date.now() + 1500;
+  map.setView(centre, nav.zoom, { animate: !REDUCED, duration: 0.8 });
+}
+
+// --- every fix: ask the engine, then show what it says
+function navFix() {
+  if (!nav.active || !nav.engine || !state.position || nav.arrived) return;
+  const p = state.position;
+  if (nav.lastFix) { const metres = kmBetween(nav.lastFix, p) * 1000; if (metres > 3 && metres < 500) nav.travelled += metres; }
+  nav.lastFix = { lat: p.lat, lon: p.lon };
+  if (nav.gpsLost) { nav.gpsLost = false; setNote("gps", ""); }
+  let s;
+  try { s = nav.engine.update({ lat: p.lat, lon: p.lon, accuracy: p.accuracy, speed: p.speed, heading: p.heading, at: p.at }); } catch { return; }
+  nav.snap = s; setNote("gps", "");
+  renderNav(s); drawNav(s); navCamera(false);
+  if (s.say?.length) speak(s.say.join(" "));
+  if (s.reroute) nav.want = true;
+  if (s.status === "on_route") { nav.want = false; if (nav.notes.reroute) setNote("reroute", ""); }
+  if (nav.want && s.status === "off_route") navReroute();
+  checkRoadUpdates(s);
+  if (s.status === "arrived") showArrived();
+}
+function renderNav(s) {
+  const step = s.next?.step || s.step, off = s.status === "off_route";
+  $("navTop").classList.toggle("off", off);
+  const label = s.next ? fmt.dist(s.next.distance_m) : null;
+  $("navDistVal").textContent = off ? "" : label ? label.value : "–"; $("navDistUnit").textContent = off ? "" : label ? label.unit : "";
+  $("navInstr").textContent = off ? "Off the route. Finding a new way." : step?.instruction || "Continue";
+  $("navGlyph").replaceChildren(pathNode(fmt.glyph(off ? null : step)));
+  const then = !off && s.then?.instruction;
+  $("navThen").textContent = then ? `Then ${then.charAt(0).toLowerCase()}${then.slice(1)}` : ""; $("navThen").classList.toggle("hidden", !then);
+  $("navEta").textContent = fmt.clock(s.eta_ms); $("navLeft").textContent = fmt.dur(s.remaining_s); $("navDist").textContent = fmt.dist(s.remaining_m).text;
+  $("navProg").style.width = `${Math.round(Math.max(0, Math.min(1, s.progress || 0)) * 100)}%`;
+  const key = `${s.step_index}:${off}`;
+  if (key !== nav.stepKey) { nav.stepKey = key; $("navSr").textContent = off ? "Off the route. Finding a new way." : `${step?.instruction || "Continue"}${label ? `, in ${label.text}` : ""}`; }
+}
+function setNote(key, text) {
+  if (text) nav.notes[key] = text; else delete nav.notes[key];
+  const lines = ["reroute", "net", "gps"].map((name) => nav.notes[name]).filter(Boolean);
+  $("navStatus").textContent = lines.join(" "); $("navStatus").classList.toggle("hidden", !lines.length);
+}
+window.addEventListener("offline", () => { if (nav.active) { nav.netDown = true; setNote("net", "No connection. Still guiding on the saved route."); } });
+window.addEventListener("online", () => { if (nav.active) { nav.netDown = false; setNote("net", ""); refreshNavUpdates(); } });
+function netOk(ok) { if (!nav.active) return; nav.netDown = !ok; setNote("net", ok ? "" : "No connection. Still guiding on the saved route."); }
+function watchSignal() {
+  if (!nav.active || nav.arrived || !loc.lastFixAt) return;
+  const lost = Date.now() - loc.lastFixAt > 15000;
+  if (lost !== nav.gpsLost) { nav.gpsLost = lost; setNote("gps", lost ? "GPS signal lost. The map shows your last known position." : ""); }
+  if (lost && nav.marker) nav.arrow.style.opacity = "0.5"; else if (nav.arrow) nav.arrow.style.opacity = "";
+}
+
+// --- rerouting: keep the old route until a new one arrives, back off if the server fails
+async function navReroute() {
+  if (nav.rerouting || Date.now() < nav.backoff || !state.position || !token()) return;
+  nav.rerouting = true; setNote("reroute", "Rerouting…"); speak("Rerouting.");
+  const p = state.position;
+  const body = { latitude: p.lat, longitude: p.lon, to_latitude: nav.place.latitude, to_longitude: nav.place.longitude, avoid_highways: nav.avoid };
+  if (p.heading != null && (p.speed || 0) > 2) body.heading_deg = Math.round(p.heading);
+  try {
+    const reply = await api("/api/nav/route", body), route = reply.routes?.[0];
+    if (!route) throw new Error("No route found");
+    if (!nav.active) return;
+    nav.route = route; nav.engine.replace(route); nav.want = false; nav.fails = 0; nav.updates = []; nav.arrived = false; netOk(true);
+    buildNavLayers(); setNote("reroute", ""); nav.stepKey = "";
+    navFix(); navCamera(true); refreshNavUpdates();
+  } catch (error) {
+    nav.fails++; nav.backoff = Date.now() + Math.min(60000, 4000 * 2 ** nav.fails);
+    if (error.status === 0) netOk(false);
+    setNote("reroute", error.status === 0 ? "Can't reroute without a connection. The old route stays on screen." : "Couldn't find a new route yet. The old route stays on screen; trying again shortly.");
+  } finally { nav.rerouting = false; }
+}
+
+// --- road updates along what's left of the route
+function remainingPoints() {
+  const pts = nav.route.points, s = nav.snap;
+  return s ? [[s.snapped.lat, s.snapped.lon], ...pts.slice(Math.min(s.snapped.point_index + 1, pts.length - 1))] : pts;
+}
+async function refreshNavUpdates() {
+  if (!nav.active || !token() || nav.arrived) return;
+  const route = nav.route, base = nav.snap?.snapped.along_m ?? 0, points = thin(remainingPoints());
+  if (points.length < 2) return;
+  try {
+    const reply = await api("/api/nav/updates", { points, ...(state.position ? { latitude: state.position.lat, longitude: state.position.lon } : {}) });
+    if (!nav.active || route !== nav.route) return;
+    // along_m counts from the first point sent, which was where the rider was then.
+    nav.updates = (reply.updates || []).filter((update) => update.off_route_m == null || update.off_route_m <= 3000).map((update) => ({ ...update, base }));
+    nav.updatesAt = Date.now(); netOk(true); drawUpdateMarkers(nav.updates);
+    if (state.position) checkRoadUpdates(nav.snap);
+  } catch (error) { if (error.status === 0) netOk(false); }
+}
+const aheadOf = (update, s) => update.along_m - ((s?.snapped.along_m ?? 0) - update.base);
+function checkRoadUpdates(s) {
+  if (!s || !nav.active) return;
+  const strip = $("navUpdate"), speed = state.position?.speed ?? 0;
+  let nearest = null;
+  for (const update of nav.updates) {
+    const ahead = aheadOf(update, s);
+    if (ahead < -50 || ahead > 15000) continue;
+    if (update.severity >= 2 && !nearest) nearest = { update, ahead }; else if (update.severity >= 2 && ahead < nearest.ahead) nearest = { update, ahead };
+    if (update.severity >= 2 && update.kind !== "sign" && ahead > 0 && ahead <= Math.max(3200, speed * 150) && !nav.announced.has(update.id)) {
+      nav.announced.add(update.id);
+      const on = update.road && !update.title.includes(update.road) ? ` on ${update.road}` : "";
+      speak(`${update.title} in ${fmt.dist(ahead).spoken}${on}.`);
+    }
+  }
+  strip.classList.toggle("hidden", !nearest);
+  if (nearest) {
+    strip.className = `nv-pill update s${nearest.update.severity}`;
+    strip.replaceChildren(icon("warning"), el("span", "", `${nearest.update.title}${nearest.update.road ? ` · ${nearest.update.road}` : ""} · in ${fmt.dist(Math.max(0, nearest.ahead)).text}`));
+  }
+}
+
+// --- voice
+function showVoice() { const on = nav.voice; setIcon($("voiceBtn"), on ? "volume" : "mute"); $("voiceBtn").setAttribute("aria-pressed", String(on)); $("voiceBtn").setAttribute("aria-label", on ? "Voice guidance on. Tap to mute" : "Voice guidance muted. Tap to turn on"); }
+$("voiceBtn").onclick = () => {
+  nav.voice = !nav.voice; store.set("marie.nav.voice", nav.voice); showVoice();
+  if (!nav.voice) cancelNavSpeech(); else speak("Voice guidance on.");
+};
+function cancelNavSpeech() { if (nav.pending > 0 && "speechSynthesis" in window) speechSynthesis.cancel(); nav.pending = 0; nav.gen++; nav.deferred = null; }
+function speak(text) {
+  if (!nav.voice || !nav.active || !text || !("speechSynthesis" in window)) return;
+  const wait = state.urgentUntil - performance.now();
+  if (wait > 0) {   // a severity-3 warning is being said: it wins, and this goes after it if it's still current
+    nav.deferred = text; clearTimeout(speak.timer);
+    speak.timer = setTimeout(() => { const later = nav.deferred; nav.deferred = null; if (later) speak(later); }, wait + 200);
+    return;
+  }
+  if (nav.pending > 0) { speechSynthesis.cancel(); nav.gen++; nav.pending = 0; }   // a stale prompt is replaced, not queued
+  const utterance = new SpeechSynthesisUtterance(text), gen = nav.gen;
+  const done = () => { if (gen === nav.gen) nav.pending = Math.max(0, nav.pending - 1); };
+  utterance.onend = done; utterance.onerror = done;
+  nav.pending++; speechSynthesis.speak(utterance);
+}
+
+// --- ending
+$("navEnd").onclick = () => {
+  $("navConfirmNote").textContent = nav.recording ? "Guidance stops and your ride recording is saved." : "Turn-by-turn guidance stops.";
+  $("navConfirm").classList.remove("hidden"); $("navEndNo").focus();
+};
+$("navEndNo").onclick = () => { $("navConfirm").classList.add("hidden"); $("navEnd").focus(); };
+$("navEndYes").onclick = () => endNavigation();
+function showArrived() {
+  if (nav.arrived) return; nav.arrived = true; nav.want = false;
+  store.set(SESSION_KEY, null); try { localStorage.removeItem(SESSION_KEY); } catch {}
+  $("navArrivedPlace").textContent = nav.place.name;
+  const seconds = Math.round((Date.now() - nav.started) / 1000);
+  $("sumTime").textContent = fmt.dur(seconds); $("sumDist").textContent = fmt.dist(nav.travelled).text; $("sumAt").textContent = fmt.clock(Date.now());
+  $("sumRecord").textContent = nav.recording ? "Your ride is being recorded. Done saves it." : "";
+  $("navConfirm").classList.add("hidden"); $("navArrived").classList.remove("hidden"); $("navDone").focus();
+  $("navTop").classList.add("hidden"); $("navUpdate").classList.add("hidden");
+  $("navInstr").textContent = "You've arrived";
+}
+$("navDone").onclick = () => endNavigation();
+function endNavigation() {
+  if (!nav.active) return;
+  nav.active = false; for (const timer of nav.timers) clearInterval(timer); nav.timers = [];
+  cancelNavSpeech(); nav.engine = null;
+  try { localStorage.removeItem(SESSION_KEY); } catch {}
+  removeNavLayers(); updateLayer?.clearLayers(); routeLayer?.clearLayers();
+  document.body.classList.remove("navmode"); $("mapWrap").style.setProperty("--navbar-h", "0px");
+  for (const id of ["navTop", "navBar", "navConfirm", "navArrived", "navUpdate", "navStatus", "voiceBtn"]) $(id).classList.add("hidden");
+  nav.notes = {}; $("panel").prepend($("banner"));
+  releaseAwake("nav");
+  if (nav.recording && state.ride) endRide(); nav.recording = false;
+  input.value = ""; $("placeClear").classList.add("hidden");
+  state.follow = true; showLocState();
+  setTimeout(() => { map?.invalidateSize(); drawPosition(); if (state.position) map?.setView([state.position.lat, state.position.lon], 14, { animate: false }); }, 60);
+  window.scrollTo(0, 0);
+}
+
+// --- a navigation that was running when the page closed
+function maybeOfferResume() {
+  if (nav.active || !token()) return;
+  const saved = store.get(SESSION_KEY, null);
+  if (!saved?.place || Date.now() - saved.at > 8 * 3600 * 1000) { if (saved) try { localStorage.removeItem(SESSION_KEY); } catch {} return; }
+  if (!state.position) return;
+  $("resumeBody").textContent = `You were heading to ${saved.place.name}. Surface will find a route from where you are now.`;
+  $("resumeSheet").classList.remove("hidden"); $("resumeYes").focus({ preventScroll: true });
+}
+$("resumeYes").onclick = () => {
+  const saved = store.get(SESSION_KEY, null); $("resumeSheet").classList.add("hidden"); if (!saved) return;
+  $("avoidHighways").checked = Boolean(saved.avoid); store.set("marie.ride.avoid", Boolean(saved.avoid)); store.set("marie.ride.recordWithNav", Boolean(saved.record));
+  choosePlace(saved.place, { autostart: true });
+};
+$("resumeNo").onclick = () => { $("resumeSheet").classList.add("hidden"); try { localStorage.removeItem(SESSION_KEY); } catch {} };
+
+// ---- Live traffic flow ---------------------------------------------------------
+// Tiles need the sign-in header, so they are fetched here and shown from blob: URLs.
+// The control only exists when the server says it has a provider; nothing is drawn otherwise.
+const traffic = { layer: null, on: store.get("marie.ride.traffic", true), info: null, timer: null };
+async function initTraffic() {
+  if (!token() || !map) return;
+  try { traffic.info = await api("/api/traffic/status", {}); } catch { return; }
+  if (!traffic.info?.flow) return;
+  const Flow = L.GridLayer.extend({
+    createTile(coords, done) {
+      const tile = document.createElement("img"); tile.alt = ""; tile.setAttribute("role", "presentation");
+      const controller = new AbortController(); tile._abort = controller;
+      fetch(`/api/traffic/flow/${coords.z}/${coords.x}/${coords.y}.png`, { headers: { Authorization: `Bearer ${token()}` }, signal: controller.signal })
+        .then((response) => { if (!response.ok) throw new Error(String(response.status)); return response.blob(); })
+        .then((blob) => { const url = URL.createObjectURL(blob); tile.onload = () => { URL.revokeObjectURL(url); done(null, tile); }; tile.onerror = () => { URL.revokeObjectURL(url); done(new Error("tile"), tile); }; tile.src = url; })
+        .catch((error) => { if (error.name !== "AbortError") done(error, tile); });
+      return tile;
+    },
+  });
+  traffic.layer = new Flow({ pane: "flowPane", noWrap: true, opacity: 0.85, tileSize: 256, minZoom: traffic.info.min_zoom ?? 0, maxNativeZoom: traffic.info.max_zoom ?? 18, maxZoom: 19, updateWhenIdle: true, keepBuffer: 1 });
+  // Tiles that scroll away stop downloading.
+  traffic.layer.on("tileunload", (event) => event.tile._abort?.abort());
+  $("trafficBtn").classList.remove("hidden"); showTraffic();
+}
+function showTraffic() {
+  const button = $("trafficBtn"), label = traffic.info?.provider ? ` (${traffic.info.provider})` : "";
+  button.setAttribute("aria-pressed", String(traffic.on));
+  button.setAttribute("aria-label", traffic.on ? `Live traffic is shown${label}. Tap to hide` : `Live traffic is hidden${label}. Tap to show`);
+  if (!traffic.layer) return;
+  const attribution = traffic.info.attribution || "";
+  if (traffic.on) {
+    if (!map.hasLayer(traffic.layer)) traffic.layer.addTo(map);
+    if (attribution) map.attributionControl.addAttribution(attribution);
+    clearInterval(traffic.timer); traffic.timer = setInterval(() => { if (document.visibilityState === "visible" && traffic.on) traffic.layer.redraw(); }, 120000);
+  } else {
+    traffic.layer.remove(); if (attribution) map.attributionControl.removeAttribution(attribution); clearInterval(traffic.timer);
+  }
+}
+$("trafficBtn").onclick = () => { traffic.on = !traffic.on; store.set("marie.ride.traffic", traffic.on); showTraffic(); };
 
 // ---- Reporting a hazard ----------------------------------------------------
 $("reportOpen").onclick = () => $("reportBox").classList.toggle("hidden");
@@ -397,13 +1256,13 @@ async function startRide() {
   if (map) { if (shownTrack) { shownTrack.remove(); shownTrack = null; } trackLine = L.polyline([], { color: "#e8453c", weight: 4 }).addTo(map); }
   state.follow = true; trackFix();
   $("record").textContent = "End ride"; $("recordNote").textContent = "Recording. Keep this page open; the screen stays on.";
-  try { state.wakeLock = await navigator.wakeLock?.request("screen"); } catch {}
+  holdAwake("ride");
   tick();
 }
 async function endRide() {
   const ride = state.ride; state.ride = null;
   $("record").textContent = "Start ride"; tick();
-  try { await state.wakeLock?.release(); } catch {} state.wakeLock = null;
+  releaseAwake("ride");
   const duration = Math.round((Date.now() - ride.started) / 1000);
   if (duration < 30 || ride.distance < 100) { trackLine?.remove(); trackLine = null; return void ($("recordNote").textContent = "That was too short to save (under 30 seconds or 100 metres)."); }
   const summary = { id: ride.id, started_unix: Math.floor(ride.started / 1000), duration_s: duration, distance_m: Math.round(ride.distance), max_speed_mps: Math.round(ride.maxSpeed * 10) / 10, bike: activeBikeName() };
@@ -420,10 +1279,18 @@ async function endRide() {
   catch (error) { $("recordNote").textContent = `Ride saved on this device; the server didn't take it (${error.message}).`; }
 }
 $("record").onclick = () => (state.ride ? endRide() : startRide());
-document.addEventListener("visibilitychange", async () => {
-  if (document.visibilityState === "visible" && state.ride && !state.wakeLock) { try { state.wakeLock = await navigator.wakeLock?.request("screen"); } catch {} }
-});
-window.addEventListener("beforeunload", (event) => { if (state.ride) { event.preventDefault(); event.returnValue = ""; } });
+// The screen stays awake while a ride is recorded or a navigation runs; both share one lock.
+async function requestWake() {
+  if (state.wakeLock || !state.wakeHolders.size || document.visibilityState !== "visible") return;
+  try { state.wakeLock = await navigator.wakeLock?.request("screen"); state.wakeLock?.addEventListener?.("release", () => { state.wakeLock = null; }); } catch {}
+}
+function holdAwake(reason) { state.wakeHolders.add(reason); return requestWake(); }
+async function releaseAwake(reason) {
+  state.wakeHolders.delete(reason);
+  if (!state.wakeHolders.size) { const lock = state.wakeLock; state.wakeLock = null; try { await lock?.release(); } catch {} }
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") requestWake(); });
+window.addEventListener("beforeunload", (event) => { if (state.ride && !nav.active) { event.preventDefault(); event.returnValue = ""; } });
 
 // ---- History ---------------------------------------------------------------
 async function loadHistory() {
@@ -475,7 +1342,7 @@ function renderHistory() {
 
 // ---- Start -----------------------------------------------------------------
 $("speedUnit").textContent = speedUnit(); $("distanceUnit").textContent = unit();
-renderConditions(); loadHistory(); setInterval(tick, 1000);
+renderConditions(); loadHistory(); setInterval(tick, 1000); showLocState();
 if (!token()) $("signin").classList.remove("hidden");
 // ---- Hazard sensors ----------------------------------------------------------
 // What the rider's own sensors see right now: the road surface ahead and
@@ -506,8 +1373,10 @@ function warnFromSensors(alerts, always = false) {
     const banner = $("banner"); banner.className = `banner s${alert.severity}`; banner.replaceChildren(alert.message);
     clearTimeout(warnFromSensors.timer); warnFromSensors.timer = setTimeout(() => banner.classList.add("hidden"), 8000);
     navigator.vibrate?.(alert.severity === 3 ? [220, 80, 220] : 140);
-    if ((always || state.speak) && "speechSynthesis" in window) {
-      if (alert.severity === 3) speechSynthesis.cancel();   // an urgent warning doesn't queue behind anything
+    if ((always || state.speak || (nav.active && nav.voice)) && "speechSynthesis" in window) {
+      if (alert.severity === 3) {   // an urgent warning doesn't queue behind anything, and turn prompts wait until it is said
+        speechSynthesis.cancel(); nav.pending = 0; nav.gen++; state.urgentUntil = performance.now() + 7000;
+      }
       speechSynthesis.speak(new SpeechSynthesisUtterance(alert.message));
     }
   }
@@ -570,7 +1439,8 @@ $("sensorDemo").onclick = runSensorDemo;
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") watchSensors(); });
 watchSensors();
 
-startMap().then(startLocation);
+startMap().then(initLocation);
+if (navigator.onLine === false) $("where").textContent = "No connection";
 setInterval(() => { if (document.visibilityState === "visible" && Date.now() - state.fetchedAt > 120000) loadConditions(); }, 30000);
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/marie/sw.js", { scope: "/marie/" }).catch(() => {});
 </script>

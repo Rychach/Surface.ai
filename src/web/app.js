@@ -16,7 +16,9 @@ export const newId = () => (crypto.randomUUID ? crypto.randomUUID() : `i-${Date.
 
 // Everything this device holds about a rider, apart from display settings.
 const RIDER_KEYS = ["marie.token", "marie.name", "marie.preferredName", "marie.bike", "marie.garage", "marie.paddock", "marie.paddock.migrated",
-  "marie.ride.history", "marie.ride.tracks", "marie.lastPosition", "marie.owner"];
+  "marie.ride.history", "marie.ride.tracks", "marie.lastPosition", "marie.owner",
+  // Ride page: recent destinations and a navigation in progress (places the rider has been going to).
+  "marie.ride.recents", "marie.nav.session"];
 // Removes it all: on signing out, and when a different account signs in, so
 // the next person at this browser doesn't see the last rider's bikes, rides
 // or routes.
@@ -34,12 +36,13 @@ export async function ownerId(email) {
 }
 
 export class ApiError extends Error { constructor(status, message) { super(message); this.status = status; } }
-export async function api(path, body = {}) {
+// `options.signal` lets a caller cancel a request (the Ride page's search box does); a cancelled call rejects with its AbortError.
+export async function api(path, body = {}, options = {}) {
   const headers = { "Content-Type": "application/json" };
   if (token()) headers.Authorization = `Bearer ${token()}`;
   let response;
-  try { response = await fetch(path, { method: "POST", headers, body: JSON.stringify(body) }); }
-  catch { throw new ApiError(0, "Can't reach Surface. Check your connection."); }
+  try { response = await fetch(path, { method: "POST", headers, body: JSON.stringify(body), signal: options.signal }); }
+  catch (error) { if (error?.name === "AbortError") throw error; throw new ApiError(0, "Can't reach Surface. Check your connection."); }
   let reply = {};
   try { reply = await response.json(); } catch {}
   if (!response.ok) throw new ApiError(response.status, reply.error || `Server error ${response.status}`);
