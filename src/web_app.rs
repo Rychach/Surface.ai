@@ -19,6 +19,8 @@ const COMMUNITY_PAGE: &str = include_str!("web/community.html");
 // Shared by the pages: navigation bar, helpers, styles.
 const APP_JS: &str = include_str!("web/app.js");
 const APP_CSS: &str = include_str!("web/app.css");
+// Turn-by-turn navigation logic for the Ride page.
+const NAV_JS: &str = include_str!("web/nav.js");
 // Leaflet 1.9.4 (BSD-2-Clause), vendored: the map on the Ride and Community pages.
 const LEAFLET_JS: &str = include_str!("web/vendor/leaflet-1.9.4.js");
 const LEAFLET_CSS: &str = include_str!("web/vendor/leaflet-1.9.4.css");
@@ -145,6 +147,7 @@ pub fn asset(request_line: &str) -> Option<Asset> {
         "/.well-known/assetlinks.json" => ("application/json", "public, max-age=3600", ASSET_LINKS.as_bytes()),
         "/marie/community" | "/marie/community/" => ("text/html; charset=utf-8", "no-cache", COMMUNITY_PAGE.as_bytes()),
         "/marie/app.js" => ("text/javascript; charset=utf-8", "no-cache", APP_JS.as_bytes()),
+        "/marie/nav.js" => ("text/javascript; charset=utf-8", "no-cache", NAV_JS.as_bytes()),
         "/marie/app.css" => ("text/css; charset=utf-8", "no-cache", APP_CSS.as_bytes()),
         "/marie/leaflet.js" => ("text/javascript; charset=utf-8", "public, max-age=86400", LEAFLET_JS.as_bytes()),
         "/marie/leaflet.css" => ("text/css; charset=utf-8", "public, max-age=86400", LEAFLET_CSS.as_bytes()),
