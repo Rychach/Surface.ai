@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- The browser that shows the web app holds the microphone and location
-         permissions and asks the rider for them; this wrapper needs none. -->
+    <!-- Location is asked for by this app itself (see DelegationService), so
+         the Ride page's map and directions work like any maps app. The
+         microphone is still held by the browser that shows the web app. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
     <application
         android:allowBackup="false"
@@ -49,7 +52,7 @@
         <activity android:name="com.google.androidbrowserhelper.trusted.FocusActivity" />
 
         <service
-            android:name="com.google.androidbrowserhelper.trusted.DelegationService"
+            android:name=".DelegationService"
             android:enabled="true"
             android:exported="true">
             <intent-filter>

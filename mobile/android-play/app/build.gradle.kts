@@ -3,7 +3,8 @@
 // bar, once Android has verified that the site and this app belong together
 // (the site serves /.well-known/assetlinks.json naming this app's signing key).
 //
-// There is no app code here. Everything riders see comes from the server, so
+// There is almost no app code here (one class passes the location permission
+// to the site). Everything riders see comes from the server, so
 // the app updates whenever the server does; a new Play release is only needed
 // to change this wrapper (name, icon, start address).
 //
@@ -26,8 +27,8 @@ android {
         minSdk = 26
         targetSdk = 35
         // Raise versionCode by one for every upload to Play.
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
     }
 
     signingConfigs {
@@ -56,4 +57,6 @@ android {
 
 dependencies {
     implementation("com.google.androidbrowserhelper:androidbrowserhelper:2.5.0")
+    // The location permission, asked for by the app and passed to the site.
+    implementation("com.google.androidbrowserhelper:locationdelegation:1.1.2")
 }
