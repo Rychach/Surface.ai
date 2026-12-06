@@ -15,6 +15,7 @@ mod meetups;
 mod music;
 mod memory;
 mod navigation;
+mod places;
 mod owner_manual;
 mod routing;
 mod proximity;
@@ -871,18 +872,42 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                         (Some(account), "/api/sensors/status", _) => ok(serde_json::to_value(sensor_hub.read().await.snapshot(&account.email, now_unix())).unwrap_or_default()),
                         // Address search for the Ride page. The search goes out from
                         // the server, so the map service never sees the rider's device.
-                        (Some(_), "/api/places/search", near) => {
-                            let query = payload.get("query").and_then(|value| value.as_str()).unwrap_or("").trim();
-                            let length = query.chars().count();
-                            if !(3..=120).contains(&length) || query.chars().any(char::is_control) {
-                                bad("Type at least three letters of an address or place.")
-                            } else {
-                                match web_tools::search_places(query, near).await {
-                                    Ok(places) => {
-                                        tracing::info!(count = places.len(), "place_search");
-                                        ok(serde_json::json!({"places": places}))
+                        (Some(_), "/api/places/search", near) => match places::clean_query(payload.get("query").and_then(|value| value.as_str()).unwrap_or(""), 3) {
+                            Err(message) => bad(&message),
+                            Ok(query) => match places::search(&query, near).await {
+                                Ok(found) => {
+                                    tracing::info!(count = found.len(), "place_search");
+                                    ok(serde_json::json!({"places": found}))
+                                }
+                                Err(message) => ("502 Bad Gateway", "application/json", serde_json::json!({"error": message}).to_string()),
+                            },
+                        },
+                        // Type-ahead: called on every pause in typing, so it never answers
+                        // with an error; a failed source is an empty list and a note.
+                        (Some(_), "/api/places/suggest", near) => match places::clean_query(payload.get("query").and_then(|value| value.as_str()).unwrap_or(""), 2) {
+                            Err(message) => bad(&message),
+                            Ok(query) => {
+                                let started = std::time::Instant::now();
+                                let reply = places::suggest(&query, near).await;
+                                tracing::info!(count = reply["suggestions"].as_array().map_or(0, Vec::len), ms = started.elapsed().as_millis() as u64, "place_suggest");
+                                ok(reply)
+                            }
+                        },
+                        // "Gas", "Food"...: the nearest places of a kind around the rider.
+                        (Some(_), "/api/places/nearby", near) => {
+                            let category = payload.get("category").and_then(|value| value.as_str()).unwrap_or("");
+                            match (places::is_category(category), near) {
+                                (false, _) => bad("category must be one of fuel, food, coffee, motorcycle, lodging, parking"),
+                                (true, None) => bad("latitude and longitude are required"),
+                                (true, Some(position)) => {
+                                    let started = std::time::Instant::now();
+                                    match places::nearby(category, position).await {
+                                        Ok(found) => {
+                                            tracing::info!(count = found.len(), category, ms = started.elapsed().as_millis() as u64, "place_nearby");
+                                            ok(serde_json::json!({"places": found}))
+                                        }
+                                        Err(message) => ("502 Bad Gateway", "application/json", serde_json::json!({"error": message}).to_string()),
                                     }
-                                    Err(message) => ("502 Bad Gateway", "application/json", serde_json::json!({"error": message}).to_string()),
                                 }
                             }
                         }
