@@ -232,6 +232,33 @@ where
     V: Fn(String) -> F,
     F: std::future::Future<Output = Result<Vetted, String>>,
 {
+    fetch_with_kind(raw_url, accept, budget, vet, false).await
+}
+
+/// The JSON a public service answers with, for the navigation code. The same
+/// vetting, budget and size limits as every other lookup; the error is a
+/// plain sentence that never contains the address (it may carry a key).
+pub async fn fetch_json(raw_url: &str, budget: Duration) -> Result<Value, String> {
+    let page = fetch(raw_url, "application/json", budget).await?;
+    serde_json::from_slice(&page.body).map_err(|_| "The service sent something unreadable.".to_owned())
+}
+
+/// A PNG from a public service (map tiles). Anything that isn't an image is refused.
+pub async fn fetch_png(raw_url: &str, budget: Duration) -> Result<Vec<u8>, String> {
+    let page = fetch_with_kind(raw_url, "image/png", budget, |raw| async move { vet_url(&raw).await }, true).await?;
+    // Check the bytes, not just the label: a tile is a PNG or it isn't served.
+    if page.body.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Ok(page.body)
+    } else {
+        Err("The service sent something that isn't an image.".to_owned())
+    }
+}
+
+async fn fetch_with_kind<V, F>(raw_url: &str, accept: &str, budget: Duration, vet: V, images: bool) -> Result<Fetched, String>
+where
+    V: Fn(String) -> F,
+    F: std::future::Future<Output = Result<Vetted, String>>,
+{
     const TOO_SLOW: &str = "The website didn't respond in time.";
     let deadline = tokio::time::Instant::now() + budget;
     let mut current = raw_url.to_owned();
@@ -272,6 +299,7 @@ where
             .unwrap_or("")
             .to_lowercase();
         let readable = content_type.is_empty()
+            || (images && content_type.starts_with("image/"))
             || content_type.starts_with("text/")
             || ["json", "xml", "rss", "atom", "xhtml"].iter().any(|kind| content_type.contains(kind));
         if !readable {

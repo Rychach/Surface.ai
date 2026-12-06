@@ -14,6 +14,7 @@ mod marie_llm;
 mod meetups;
 mod music;
 mod memory;
+mod nav;
 mod navigation;
 mod owner_manual;
 mod routing;
@@ -30,6 +31,7 @@ mod sensors;
 mod surface;
 mod telemetry;
 mod timing;
+mod traffic;
 mod ui;
 mod vapi;
 mod voice_tools;
@@ -804,6 +806,8 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                     || request_line.starts_with("POST /api/rides")
                     || request_line.starts_with("POST /api/places/")
                     || request_line.starts_with("POST /api/sensors/")
+                    || request_line.starts_with("POST /api/nav/")
+                    || request_line.starts_with("POST /api/traffic/")
                     || request_line.starts_with("POST /api/community/meetups")
                     || request_line.starts_with("POST /api/community/clubs")
                     || request_line.starts_with("POST /api/community/profile")
@@ -869,6 +873,42 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                             _ => bad("Send {\"report\": {...}} in the documented sensor format."),
                         },
                         (Some(account), "/api/sensors/status", _) => ok(serde_json::to_value(sensor_hub.read().await.snapshot(&account.email, now_unix())).unwrap_or_default()),
+                        // In-app navigation. Routes, and what is happening along them.
+                        (Some(_), "/api/nav/route", Some(from)) => {
+                            let to = match (number("to_latitude"), number("to_longitude")) {
+                                (Some(lat), Some(lon)) if lat.abs() <= 90.0 && lon.abs() <= 180.0 => Some([lat, lon]),
+                                _ => None,
+                            };
+                            let heading = payload.get("heading_deg").and_then(|value| value.as_f64()).filter(|value| value.is_finite());
+                            match (to, payload.get("heading_deg").is_none_or(|value| value.is_null() || heading.is_some())) {
+                                (None, _) => bad("to_latitude and to_longitude are required"),
+                                (_, false) => bad("heading_deg must be a number of degrees"),
+                                (Some(to), true) if road_conditions::distance_km(from.0, from.1, to[0], to[1]) > nav::MAX_TRIP_KM => bad("That trip is too long to navigate here."),
+                                (Some(to), true) => {
+                                    let request = nav::PlanRequest { from: [from.0, from.1], to, heading_deg: heading, avoid_highways: payload.get("avoid_highways").and_then(|value| value.as_bool()).unwrap_or(false) };
+                                    match nav::plan(&request).await {
+                                        Ok(reply) => ok(serde_json::to_value(&reply).unwrap_or_default()),
+                                        Err(message) => ("502 Bad Gateway", "application/json", serde_json::json!({"error": message}).to_string()),
+                                    }
+                                }
+                            }
+                        }
+                        (Some(_), "/api/nav/route", None) => bad("latitude and longitude are required"),
+                        (Some(_), "/api/nav/updates", _) => {
+                            let points: Option<Vec<nav::LatLon>> = payload.get("points").and_then(|value| value.as_array()).and_then(|list| {
+                                list.iter().map(|pair| Some([pair.get(0)?.as_f64()?, pair.get(1)?.as_f64()?])).collect()
+                            });
+                            match points {
+                                Some(points) if (2..=nav::MAX_UPDATE_POINTS).contains(&points.len()) && points.iter().all(|p| p[0].is_finite() && p[1].is_finite() && p[0].abs() <= 90.0 && p[1].abs() <= 180.0) => {
+                                    // Rider-reported hazards cover the whole route: one search from its middle.
+                                    let (lat, lon, radius_km) = nav::route_centre(&points);
+                                    let riders = hazards.read().await.nearby_conditions(lat, lon, radius_km, now_unix());
+                                    ok(serde_json::to_value(nav::updates_along(&points, riders).await).unwrap_or_default())
+                                }
+                                _ => bad("Send {\"points\": [[lat, lon], ...]} with 2 to 300 points."),
+                            }
+                        }
+                        (Some(_), "/api/traffic/status", _) => ok(traffic::status()),
                         // Address search for the Ride page. The search goes out from
                         // the server, so the map service never sees the rider's device.
                         (Some(_), "/api/places/search", near) => {
@@ -1045,6 +1085,33 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                         }
                         _ => ("404 Not Found", "application/json", r#"{"error":"not found"}"#.to_owned()),
                     }
+                } else if request_line.starts_with("GET /api/traffic/flow/") {
+                    // Map traffic tiles for the Ride page. The page sends its sign-in token
+                    // in the header (no token in the address) and turns the bytes into an image.
+                    let reply = |status: &str, message: &str| (status.to_owned(), serde_json::json!({"error": message}).to_string());
+                    let failed = match (&rider, traffic::parse_tile_path(&request_line)) {
+                        (None, _) => Some(reply("401 Unauthorized", "Sign in first.")),
+                        (_, _) if !traffic::flow_enabled() => Some(reply("404 Not Found", "Live traffic isn't turned on.")),
+                        (_, None) => Some(reply("404 Not Found", "That tile doesn't exist.")),
+                        (Some(_), Some(tile)) => match traffic::tile(tile).await {
+                            Ok(png) => {
+                                let head = format!(
+                                    "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: {}\r\nCache-Control: private, max-age=60\r\nVary: Authorization\r\n{}Connection: close\r\n\r\n",
+                                    png.len(),
+                                    http_guard::SECURITY_HEADERS
+                                );
+                                socket.write_all(head.as_bytes()).await?;
+                                socket.write_all(&png).await?;
+                                return Ok(());
+                            }
+                            Err(_) => Some(reply("502 Bad Gateway", "Traffic isn't available right now.")),
+                        },
+                    };
+                    let (status, body) = failed.unwrap_or_else(|| reply("500 Internal Server Error", "unreachable"));
+                    let head = format!("HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nCache-Control: no-store\r\n{}Connection: close\r\n\r\n", body.len(), http_guard::SECURITY_HEADERS);
+                    socket.write_all(head.as_bytes()).await?;
+                    socket.write_all(body.as_bytes()).await?;
+                    return Ok(());
                 } else if request_line.starts_with("GET /api/bikes/") {
                     // Year -> make -> model dropdowns for adding a motorcycle.
                     let target = request_line.split_whitespace().nth(1).unwrap_or("");

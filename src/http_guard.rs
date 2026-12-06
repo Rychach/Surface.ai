@@ -254,6 +254,12 @@ pub enum Class {
     Upstream,
     /// Hazard-sensor reports, which arrive a few times a second while riding.
     Sensor,
+    /// Asking for a route: a few a minute, more when a rider is rerouted.
+    NavRoute,
+    /// Road updates along a route, every couple of minutes.
+    NavUpdates,
+    /// Map traffic tiles: a map view asks for 20-40 at once, then more as it pans.
+    Tiles,
     /// Everything else.
     General,
     /// Health checks and Vapi's own (secret-protected) calls.
@@ -268,6 +274,9 @@ impl Class {
             Class::Register => (5.0, 720.0),  // 5 an hour
             Class::Upstream => (30.0, 2.0),   // 30 a minute
             Class::Sensor => (60.0, 0.2),     // 5 a second
+            Class::NavRoute => (8.0, 12.0),   // 8 at once, then 5 a minute
+            Class::NavUpdates => (6.0, 20.0), // 6 at once, then 3 a minute
+            Class::Tiles => (80.0, 0.25),     // a full screen twice over, then 4 a second
             Class::General => (120.0, 0.5),   // 120 a minute
             Class::Exempt => (f64::INFINITY, 0.0),
         }
@@ -286,6 +295,14 @@ pub fn classify(request_line: &str) -> Class {
         Class::Upstream
     } else if path.starts_with("/api/sensors/") {
         Class::Sensor
+    } else if path.starts_with("/api/nav/route") {
+        Class::NavRoute
+    } else if path.starts_with("/api/nav/updates") {
+        Class::NavUpdates
+    } else if path.starts_with("/api/nav/") {
+        Class::Upstream
+    } else if path.starts_with("/api/traffic/flow/") {
+        Class::Tiles
     } else {
         Class::General
     }
@@ -484,9 +501,29 @@ mod tests {
         assert_eq!(classify("POST /api/account/export HTTP/1.1"), Class::Auth);
         assert_eq!(classify("GET /api/bikes/makes?year=2025 HTTP/1.1"), Class::Upstream);
         assert_eq!(classify("POST /api/road/conditions HTTP/1.1"), Class::Upstream);
+        assert_eq!(classify("POST /api/nav/route HTTP/1.1"), Class::NavRoute);
+        assert_eq!(classify("POST /api/nav/updates HTTP/1.1"), Class::NavUpdates);
+        assert_eq!(classify("POST /api/nav/other HTTP/1.1"), Class::Upstream);
+        assert_eq!(classify("GET /api/traffic/flow/12/655/1583.png HTTP/1.1"), Class::Tiles);
+        assert_eq!(classify("POST /api/traffic/status HTTP/1.1"), Class::General);
         assert_eq!(classify("GET /marie/ HTTP/1.1"), Class::General);
         assert_eq!(classify("GET /health HTTP/1.1"), Class::Exempt);
         assert_eq!(classify("POST /vapi/llm/chat/completions HTTP/1.1"), Class::Exempt);
+    }
+
+    #[test]
+    fn map_tiles_allow_a_screenful_at_once_but_routes_are_paced() {
+        let limiter = RateLimiter::new();
+        let (ip, start): (IpAddr, Instant) = ("203.0.113.20".parse().unwrap(), Instant::now());
+        // A map view pulls 20-40 tiles in one go; panning twice in a row still works.
+        assert_eq!((0..60).filter(|_| limiter.allow_at(ip, Class::Tiles, start)).count(), 60);
+        assert!((0..40).all(|_| limiter.allow_at(ip, Class::Tiles, start + Duration::from_secs(10))), "four a second are earned back");
+        // Routes: a burst for rerouting, then a few a minute. Updates are slower again.
+        assert_eq!((0..20).filter(|_| limiter.allow_at(ip, Class::NavRoute, start)).count(), 8);
+        assert!(limiter.allow_at(ip, Class::NavRoute, start + Duration::from_secs(13)));
+        assert!(!limiter.allow_at(ip, Class::NavRoute, start + Duration::from_secs(14)));
+        assert_eq!((0..20).filter(|_| limiter.allow_at(ip, Class::NavUpdates, start)).count(), 6);
+        assert!(limiter.allow_at(ip, Class::NavUpdates, start + Duration::from_secs(21)));
     }
 
     #[test]
