@@ -19,7 +19,7 @@
 //! their coordinates are logged.
 
 use crate::road_conditions::distance_km;
-use crate::web_tools::{cached_lookup, fetch_json, truncate_chars, wait_for_search_turn};
+use crate::web_tools::{cached_lookup, fetch_json_as, truncate_chars, wait_for_search_turn};
 use serde_json::{json, Value};
 use std::time::Duration;
 
@@ -152,7 +152,7 @@ async fn photon(query: &str, near: Option<(f64, f64)>, budget: Duration) -> Resu
     if let Some((lat, lon)) = near {
         url.push_str(&format!("&lat={lat:.4}&lon={lon:.4}"));
     }
-    let value = fetch_json(&url, budget, AGENT).await?;
+    let value = fetch_json_as(&url, budget, AGENT).await?;
     Ok(parse_photon(&value))
 }
 
@@ -371,7 +371,7 @@ async fn nominatim(query: &str, near: Option<(f64, f64)>) -> Result<Vec<Suggesti
         url.push_str(&format!("&viewbox={:.2},{:.2},{:.2},{:.2}&bounded=0", lon - 1.5, lat + 1.5, lon + 1.5, lat - 1.5));
     }
     wait_for_search_turn().await;
-    let value = fetch_json(&url, SEARCH_BUDGET + Duration::from_secs(3), AGENT).await?;
+    let value = fetch_json_as(&url, SEARCH_BUDGET + Duration::from_secs(3), AGENT).await?;
     Ok(parse_nominatim(&value))
 }
 
@@ -510,7 +510,7 @@ async fn overpass(query: &str, budget: Duration) -> Result<Value, String> {
         let url = format!("{mirror}?data={}", urlencoding::encode(query));
         async move {
             tokio::time::sleep(OVERPASS_STAGGER * index as u32).await;
-            let reply = fetch_json(&url, budget, AGENT).await.inspect_err(|message| tracing::warn!(mirror = index, %message, "overpass_attempt_failed"))?;
+            let reply = fetch_json_as(&url, budget, AGENT).await.inspect_err(|message| tracing::warn!(mirror = index, %message, "overpass_attempt_failed"))?;
             if reply.get("elements").is_none() || reply["remark"].as_str().is_some_and(|remark| remark.contains("error")) {
                 return Err("The place search had a problem.".to_owned());
             }
