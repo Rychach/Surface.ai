@@ -65,6 +65,19 @@ fn is_stop_request(text: String) -> bool {
     )
 }
 
+/// Whether the rider's whole turn says the conversation is over: "that's
+/// all", "goodbye", "hang up". Marie says a word and the call ends, which
+/// matters hands-free, where nobody is there to tap a button.
+fn is_dismissal(text: String) -> bool {
+    let words: Vec<String> = text.to_lowercase().split(|c: char| !c.is_alphanumeric() && c != '\'').filter(|word| !word.is_empty()).map(str::to_owned).collect();
+    let core: Vec<&str> = words.iter().map(String::as_str).filter(|word| !["marie", "hey", "okay", "ok", "please", "now", "thanks", "thank", "you", "for"].contains(word)).collect();
+    matches!(
+        core.as_slice(),
+        ["that's", "all"] | ["thats", "all"] | ["that", "is", "all"] | ["that'll", "be", "all"] | ["that", "will", "be", "all"] | ["goodbye"] | ["good", "bye"] | ["bye"] | ["bye", "bye"]
+            | ["i'm", "done"] | ["im", "done"] | ["we're", "done"] | ["hang", "up"] | ["end", "call"] | ["end", "the", "call"] | ["go", "to", "sleep"] | ["talk", "later"] | ["talk", "to", "later"]
+    )
+}
+
 /// Tools that work without a signed-in rider (no profile, memory or phone actions).
 /// Web access is not among them: a call started with only the public key
 /// must not get this server fetching pages for a stranger.
@@ -659,6 +672,40 @@ pub async fn respond<W: AsyncWrite + Unpin>(
         sse.say(READY).await?;
         return sse.finish().await;
     }
+    if let (Some(id), Some(message)) = (&session_id, history.last()) {
+        if message.get("role").and_then(Value::as_str) == Some("user") {
+            let said = message_text(message);
+            // "That's all": say a word and have the phone end the call.
+            if is_dismissal(said.clone()) {
+                tracing::info!("marie_turn_dismissed");
+                timer.log("dismissed");
+                sessions.end_call(id).await;
+                sse.say("Okay.").await?;
+                return sse.finish().await;
+            }
+            // "Pause", "next song": the phone does it, no thinking needed.
+            if let Some(action) = crate::music::media_command(&said) {
+                if let Some(result) = sessions.run_tool(state, id, "media_control", &json!({"action": action}), rider_turns).await {
+                    let status = result.get("status").and_then(Value::as_str).unwrap_or("").to_owned();
+                    tracing::info!(action, status, ms = started.elapsed().as_millis() as u64, "marie_media");
+                    timer.log("media");
+                    sse.say(&crate::music::media_reply(action, &result)).await?;
+                    return sse.finish().await;
+                }
+            }
+            // "What's my next turn?", "how long until I arrive?": the page
+            // that is navigating knows; pass its answer on.
+            if let Some(question) = crate::nav::route_question(&said) {
+                if let Some(result) = sessions.run_tool(state, id, "get_navigation_status", &json!({}), rider_turns).await {
+                    let status = result.get("status").and_then(Value::as_str).unwrap_or("").to_owned();
+                    tracing::info!(status, ms = started.elapsed().as_millis() as u64, "marie_route_question");
+                    timer.log("route");
+                    sse.say(&crate::nav::route_answer(question, &result)).await?;
+                    return sse.finish().await;
+                }
+            }
+        }
+    }
     // "What song is this?" needs no thinking either: look it up and say it.
     if let (Some(id), Some(message)) = (&session_id, history.last()) {
         if message.get("role").and_then(Value::as_str) == Some("user") && crate::music::is_song_question(&message_text(message)) {
@@ -1042,5 +1089,15 @@ mod tests {
         assert!(text.contains("having trouble"));
         assert!(text.contains("data: [DONE]"));
         assert!(text.ends_with("0\r\n\r\n"));
+    }
+
+    #[test]
+    fn a_goodbye_ends_the_conversation_but_a_sentence_that_contains_one_does_not() {
+        for said in ["That's all.", "Thanks Marie, that's all", "Goodbye", "bye Marie", "okay I'm done", "hang up", "go to sleep", "That will be all, thank you"] {
+            assert!(is_dismissal(said.to_owned()), "'{said}' should end the call");
+        }
+        for said in ["that's all I need to know about the brakes, what about the chain", "is that all", "say goodbye to my wife in a text", "done", "thanks", "stop", "end the route"] {
+            assert!(!is_dismissal(said.to_owned()), "'{said}' is not a goodbye");
+        }
     }
 }

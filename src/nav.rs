@@ -1219,6 +1219,90 @@ pub async fn updates_along(points: &[LatLon], riders: Vec<Condition>) -> Updates
     UpdatesReply { updates, sources, traffic: live }
 }
 
+/// What the rider asked about the route Surface is navigating, when their
+/// whole turn is that question. Anything longer goes to the model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RouteQuestion {
+    NextTurn,
+    Arrival,
+}
+
+/// "What's my next turn?" or "how long until I arrive?", said on its own.
+pub fn route_question(text: &str) -> Option<RouteQuestion> {
+    let words: Vec<String> = text.to_lowercase().split(|c: char| !c.is_alphanumeric() && c != '\'').filter(|word| !word.is_empty()).map(str::to_owned).collect();
+    let core: Vec<&str> = words.iter().map(String::as_str).filter(|word| !["marie", "hey", "okay", "ok", "please", "so", "um", "uh", "now", "again"].contains(word)).collect();
+    let joined = core.join(" ");
+    const NEXT_TURN: [&str; 18] = [
+        "what's my next turn", "whats my next turn", "what is my next turn", "what's the next turn", "whats the next turn", "what is the next turn", "next turn",
+        "what's my next direction", "what is my next direction", "what's the next direction", "next direction", "what's the next step", "what's my next step",
+        "where do i turn", "where do i turn next", "when do i turn", "where am i turning", "what do i do next",
+    ];
+    const ARRIVAL: [&str; 16] = [
+        "how long until i arrive", "how long till i arrive", "how long until i get there", "how long till i get there", "how much longer", "how much further", "how much farther",
+        "how far to go", "how far is it", "how far left", "when do i arrive", "when will i arrive", "when do i get there", "when will i get there", "what's my eta", "what is my eta",
+    ];
+    if NEXT_TURN.contains(&joined.as_str()) {
+        Some(RouteQuestion::NextTurn)
+    } else if ARRIVAL.contains(&joined.as_str()) {
+        Some(RouteQuestion::Arrival)
+    } else {
+        None
+    }
+}
+
+/// One or two spoken sentences from a `get_navigation_status` result.
+pub fn route_answer(question: RouteQuestion, status: &Value) -> String {
+    let text = |key: &str| status.get(key).and_then(Value::as_str).unwrap_or("").trim().to_owned();
+    match status.get("status").and_then(Value::as_str) {
+        Some("navigating" | "off_route") => {}
+        Some("arrived") => return "You've arrived.".to_owned(),
+        Some("no_route") => return "You're not navigating a route in Surface right now.".to_owned(),
+        _ => return status.get("message").or_else(|| status.get("error")).and_then(Value::as_str).unwrap_or("I couldn't check your route just now.").to_owned(),
+    }
+    let arrival = {
+        let (time, distance, clock) = (text("remaining_time"), text("remaining_distance"), text("arrival_time"));
+        match (time.is_empty(), distance.is_empty(), clock.is_empty()) {
+            (true, _, _) => String::new(),
+            (false, false, false) => format!("{time} to go, {distance}. You'll arrive around {clock}."),
+            (false, false, true) => format!("{time} to go, {distance}."),
+            (false, true, _) => format!("{time} to go."),
+        }
+    };
+    if question == RouteQuestion::Arrival {
+        return if arrival.is_empty() { "I can't tell how long is left right now.".to_owned() } else { capitalised(&arrival) };
+    }
+    let instruction = status.pointer("/next/instruction").and_then(Value::as_str).unwrap_or("").trim().trim_end_matches('.');
+    if instruction.is_empty() {
+        return if arrival.is_empty() { "There are no more turns on this route.".to_owned() } else { format!("No more turns. {}", capitalised(&arrival)) };
+    }
+    let distance = status.pointer("/next/distance").and_then(Value::as_str).unwrap_or("").trim();
+    let mut answer = if distance.is_empty() { format!("{instruction}.") } else { format!("{instruction}, in {distance}.") };
+    let then = text("then");
+    if !then.is_empty() {
+        answer.push_str(&format!(" Then {}.", lower_first(then.trim_end_matches('.'))));
+    }
+    if status.get("status").and_then(Value::as_str) == Some("off_route") {
+        answer = format!("You're off the route. Once you're back on it: {}", lower_first(&answer));
+    }
+    answer
+}
+
+fn capitalised(text: &str) -> String {
+    let mut letters = text.chars();
+    letters.next().map(|first| first.to_uppercase().collect::<String>() + letters.as_str()).unwrap_or_default()
+}
+
+/// "Turn left onto Main Street" in the middle of a sentence. A road number
+/// or a name at the start ("US-101 …") keeps its capitals.
+fn lower_first(text: &str) -> String {
+    let first_word = text.split_whitespace().next().unwrap_or("");
+    if first_word.chars().skip(1).any(|c| c.is_uppercase() || c.is_ascii_digit()) {
+        return text.to_owned();
+    }
+    let mut letters = text.chars();
+    letters.next().map(|first| first.to_lowercase().collect::<String>() + letters.as_str()).unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1633,5 +1717,36 @@ mod tests {
         let (lat, lon, radius) = route_centre(&east_line());
         assert!((lat - 37.5).abs() < 1e-9 && (lon - -121.95).abs() < 1e-9);
         assert!(radius > 4.4 && radius < 6.0, "{radius}");
+    }
+
+    #[test]
+    fn route_questions_are_recognised_only_when_they_are_the_whole_request() {
+        for said in ["What's my next turn?", "Hey Marie, what is the next turn", "next turn", "Where do I turn?", "what's the next direction"] {
+            assert_eq!(route_question(said), Some(RouteQuestion::NextTurn), "{said}");
+        }
+        for said in ["How long until I arrive?", "how much longer", "Marie, when do I get there", "what's my ETA"] {
+            assert_eq!(route_question(said), Some(RouteQuestion::Arrival), "{said}");
+        }
+        for said in ["how far is it to Lisbon", "what's my next turn signal for", "next song", "where do I turn off the traction control", "how long until sunset"] {
+            assert_eq!(route_question(said), None, "{said}");
+        }
+    }
+
+    #[test]
+    fn route_answers_are_one_or_two_short_spoken_sentences() {
+        let status = serde_json::json!({"status": "navigating", "next": {"instruction": "Turn right onto Mowry Avenue", "distance": "half a mile"},
+            "then": "Turn left onto Fremont Boulevard", "remaining_distance": "three miles", "remaining_time": "9 min", "arrival_time": "4:12 PM"});
+        assert_eq!(route_answer(RouteQuestion::NextTurn, &status), "Turn right onto Mowry Avenue, in half a mile. Then turn left onto Fremont Boulevard.");
+        assert_eq!(route_answer(RouteQuestion::Arrival, &status), "9 min to go, three miles. You'll arrive around 4:12 PM.");
+        // No turn left, no "then", a road number kept as written.
+        let last = serde_json::json!({"status": "navigating", "next": null, "then": "", "remaining_distance": "400 feet", "remaining_time": "1 min", "arrival_time": ""});
+        assert_eq!(route_answer(RouteQuestion::NextTurn, &last), "No more turns. 1 min to go, 400 feet.");
+        let numbered = serde_json::json!({"status": "navigating", "next": {"instruction": "Keep left", "distance": ""}, "then": "I-880 South continues for 4 miles."});
+        assert_eq!(route_answer(RouteQuestion::NextTurn, &numbered), "Keep left. Then I-880 South continues for 4 miles.");
+        let off = serde_json::json!({"status": "off_route", "next": {"instruction": "Turn left onto Main Street", "distance": "200 feet"}});
+        assert_eq!(route_answer(RouteQuestion::NextTurn, &off), "You're off the route. Once you're back on it: turn left onto Main Street, in 200 feet.");
+        assert_eq!(route_answer(RouteQuestion::NextTurn, &serde_json::json!({"status": "arrived"})), "You've arrived.");
+        assert!(route_answer(RouteQuestion::Arrival, &serde_json::json!({"status": "no_route"})).contains("not navigating"));
+        assert!(route_answer(RouteQuestion::NextTurn, &serde_json::json!({"status": "unavailable", "message": "It works in the Surface app for Android."})).contains("Android"));
     }
 }

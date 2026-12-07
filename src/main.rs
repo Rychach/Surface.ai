@@ -1258,6 +1258,17 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                                 Err(_) => not_found(),
                             }
                         }
+                        Some(account) if request_line.starts_with("POST /api/voice/vapi/reply") => {
+                            // The phone's answer to something Marie asked it (what's
+                            // playing, the next turn, its notifications). The tool
+                            // that asked rebuilds it field by field; nothing is kept.
+                            let request_id = payload.get("request_id").and_then(serde_json::Value::as_str).unwrap_or("");
+                            let result = payload.get("result").cloned().unwrap_or(serde_json::Value::Null);
+                            match vapi_sessions.deliver_reply(&session_id, &account, request_id, result).await {
+                                Ok(true) => ("200 OK", "application/json", r#"{"delivered":true}"#.to_owned()),
+                                _ => not_found(),
+                            }
+                        }
                         Some(account) if request_line.starts_with("POST /api/voice/vapi/end") => {
                             vapi_sessions.close(&session_id, &account).await;
                             ("200 OK", "application/json", r#"{"accepted":true}"#.to_owned())

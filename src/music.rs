@@ -322,6 +322,38 @@ pub fn is_song_question(text: &str) -> bool {
         || matches!(joined.as_str(), "who is this by" | "who's this by" | "who sings this song" | "what's the name of this song" | "what is the name of this song" | "identify this song" | "shazam this")
 }
 
+/// The music control the rider asked for, when their whole turn is one:
+/// "pause the music", "next song", "skip this". `None` for anything longer or
+/// vaguer ("next", "play", "play some jazz"), which goes to the model.
+pub fn media_command(text: &str) -> Option<&'static str> {
+    let words: Vec<String> = text.to_lowercase().split(|c: char| !c.is_alphanumeric() && c != '\'').filter(|word| !word.is_empty()).map(str::to_owned).collect();
+    let core: Vec<&str> = words.iter().map(String::as_str).filter(|word| !["marie", "hey", "okay", "ok", "please", "can", "could", "you", "just", "now", "um", "uh"].contains(word)).collect();
+    let joined = core.join(" ");
+    const COMMANDS: [(&str, &[&str]); 4] = [
+        ("pause", &["pause", "pause the music", "pause music", "pause the song", "pause this", "pause it", "pause the podcast", "pause my music", "stop the music", "stop music", "stop the song", "stop my music"]),
+        ("play", &["resume", "resume the music", "resume music", "resume my music", "play the music", "play music", "play my music", "unpause", "unpause the music", "continue the music", "resume the podcast", "keep playing"]),
+        ("next", &["next song", "next track", "skip", "skip this", "skip this song", "skip song", "skip the song", "skip this one", "skip this track", "skip track", "play the next song", "play next song", "next one", "change the song", "change song", "change this song", "go to the next song"]),
+        ("previous", &["previous song", "previous track", "last song", "go back a song", "play the previous song", "play the last song", "go back to the last song", "back a song", "go back one song"]),
+    ];
+    COMMANDS.iter().find(|(_, phrases)| phrases.contains(&joined.as_str())).map(|(action, _)| *action)
+}
+
+/// What Marie says once the phone has answered a music command.
+pub fn media_reply(action: &str, result: &Value) -> String {
+    match result.get("status").and_then(Value::as_str) {
+        Some("ok" | "sent_key" | "already_done") => match action {
+            "pause" => "Paused.",
+            "play" => "Playing.",
+            "next" => "Skipped.",
+            _ => "Going back.",
+        }
+        .to_owned(),
+        Some("no_player") => "Nothing is playing.".to_owned(),
+        // A refusal meant for the model is not something to read aloud.
+        _ => result.get("message").and_then(Value::as_str).unwrap_or("I couldn't reach your music just now.").to_owned(),
+    }
+}
+
 /// One spoken sentence for a song.
 #[cfg(test)]
 pub fn spoken(song: &Song) -> String {
@@ -389,5 +421,29 @@ mod tests {
         let listening = MusicService::for_tests(false, true);
         assert!(listening.recognise(Vec::new(), "audio/webm").await.is_err(), "an empty clip is refused before any request");
         assert!(listening.recognise(vec![0; MAX_CLIP_BYTES + 1], "audio/webm").await.is_err(), "so is an oversized one");
+    }
+
+    #[test]
+    fn music_commands_are_whole_requests_and_never_a_stray_word() {
+        for (said, action) in [
+            ("Pause the music", "pause"), ("Hey Marie, pause", "pause"), ("stop the music please", "pause"), ("Resume", "play"), ("play my music", "play"),
+            ("Next song", "next"), ("Marie, skip this song", "next"), ("skip", "next"), ("can you change the song", "next"), ("Previous song.", "previous"), ("go back a song", "previous"),
+        ] {
+            assert_eq!(media_command(said), Some(action), "{said}");
+        }
+        // Too vague, or a real request for the model.
+        for said in ["next", "play", "stop", "play some jazz", "skip the next gas station", "what's the next song on this album", "pause navigation", "back", "next turn"] {
+            assert_eq!(media_command(said), None, "{said}");
+        }
+    }
+
+    #[test]
+    fn a_music_command_is_confirmed_in_a_word_or_explained() {
+        assert_eq!(media_reply("pause", &json!({"status": "ok"})), "Paused.");
+        assert_eq!(media_reply("next", &json!({"status": "sent_key"})), "Skipped.");
+        assert_eq!(media_reply("previous", &json!({"status": "already_done"})), "Going back.");
+        assert_eq!(media_reply("play", &json!({"status": "no_player"})), "Nothing is playing.");
+        assert!(media_reply("next", &json!({"status": "unavailable", "message": "It works in the Surface app for Android."})).contains("Android"));
+        assert_eq!(media_reply("next", &json!({"error": "Blocked: text written by someone else was just read."})), "I couldn't reach your music just now.");
     }
 }

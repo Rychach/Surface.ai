@@ -162,6 +162,20 @@ impl VapiSessions {
         Ok(())
     }
 
+    /// The phone's answer to a question a tool asked it, for the rider's own
+    /// session. `Ok(false)` when nothing is waiting under that request id.
+    pub async fn deliver_reply(&self, id: &str, account: &AccountPublic, request_id: &str, result: Value) -> Result<bool, SessionError> {
+        let entry = self.get_owned(id, account).await?;
+        Ok(entry.session.replies.deliver(request_id, result))
+    }
+
+    /// Queues "end this conversation" for the phone of an open session.
+    pub async fn end_call(&self, id: &str) {
+        if let Some(entry) = self.get(id).await {
+            voice_tools::end_call(&entry.session);
+        }
+    }
+
     pub async fn close(&self, id: &str, account: &AccountPublic) {
         let mut entries = self.entries.write().await;
         if entries.get(id).is_some_and(|entry| entry.owner_email == account.email) {
@@ -624,8 +638,12 @@ pub fn assistant_definition(public_base_url: &str, credential_id: Option<&str>, 
             "acknowledgementPhrases": ACKNOWLEDGEMENT_PHRASES
         },
     });
+    // No audio recording of calls is kept by the voice service. Marie may be
+    // reading the rider's messages aloud; the transcript stays because the
+    // "what Marie learned" notes are written from it.
+    definition["artifactPlan"] = json!({"recordingEnabled": false});
     if let Some(id) = learnings_output_id {
-        definition["artifactPlan"] = json!({"structuredOutputIds": [id]});
+        definition["artifactPlan"]["structuredOutputIds"] = json!([id]);
     }
     definition
 }
@@ -1015,6 +1033,9 @@ mod tests {
         assert!(definition["startSpeakingPlan"]["smartEndpointingPlan"]["waitFunction"].as_str().unwrap().contains('x'));
         assert!(definition["model"]["tools"].as_array().unwrap().iter().all(|tool| tool["messages"][0]["content"] == ""));
         assert_eq!(definition["artifactPlan"]["structuredOutputIds"][0], "so_1");
+        // Calls are not recorded, with or without the learnings output.
+        assert_eq!(definition["artifactPlan"]["recordingEnabled"], false);
+        assert_eq!(assistant_definition("https://x.example", None, DEFAULT_MODEL, None)["artifactPlan"]["recordingEnabled"], false);
     }
 
     #[test]
