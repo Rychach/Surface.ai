@@ -232,3 +232,25 @@ function addNavigation() {
   document.body.append(nav);
 }
 if (document.body) addNavigation(); else document.addEventListener("DOMContentLoaded", addNavigation);
+
+// ---- A page left open across a deploy -------------------------------------------
+// It keeps its old code and its old security-policy header, and that has broken a call.
+// So each page remembers the server's build id and reloads itself when it changes,
+// unless a call or navigation is under way.
+let loadedBuild = null;
+const serverBuild = () => fetch("/marie/version", { cache: "no-store" }).then((r) => (r.ok ? r.text() : null)).catch(() => null);
+const busyNow = () => !!document.querySelector('.mic.live, .mic.busy, #marieBtn[data-state="live"], #marieBtn[data-state="busy"], body.navmode, body[data-call="live"]');
+export async function reloadIfStale() {
+  const now = await serverBuild();
+  if (!now) return false;
+  if (loadedBuild === null) { loadedBuild = now; return false; }
+  if (now === loadedBuild || busyNow()) return false;
+  location.reload();
+  return true;
+}
+if (typeof document !== "undefined" && typeof location !== "undefined" && location.protocol.startsWith("http")) {
+  reloadIfStale();
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) reloadIfStale(); });
+  addEventListener("focus", () => reloadIfStale());
+  setInterval(reloadIfStale, 10 * 60 * 1000);
+}

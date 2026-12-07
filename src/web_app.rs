@@ -145,6 +145,23 @@ static CALL_POLICY: LazyLock<String> = LazyLock::new(|| {
 });
 static COMMUNITY_POLICY: LazyLock<String> = LazyLock::new(|| page_policy(COMMUNITY_PAGE, false));
 
+/// Changes whenever a page, its script or its policy changes. An open page compares it with the
+/// one it started with and reloads itself after a deploy (`reloadIfStale` in `app.js`): a window
+/// left open keeps its old code AND its old policy header, which is how a call broke on 2026-12-07
+/// in a page loaded on 2026-12-02.
+static BUILD_ID: LazyLock<String> = LazyLock::new(|| {
+    use base64::Engine;
+    use sha2::{Digest, Sha256};
+    let mut hash = Sha256::new();
+    for part in [PAGE, GARAGE_PAGE, RIDE_PAGE, CALL_PAGE, COMMUNITY_PAGE, APP_JS, CALL_CORE_JS, NAV_JS, SERVICE_WORKER] {
+        hash.update(part.as_bytes());
+    }
+    for policy in [&MARIE_POLICY, &GARAGE_POLICY, &RIDE_POLICY, &CALL_POLICY, &COMMUNITY_POLICY] {
+        hash.update(policy.as_bytes());
+    }
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(&hash.finalize()[..12])
+});
+
 /// The asset for a request line such as `GET /marie/ HTTP/1.1`, if it is one.
 pub fn asset(request_line: &str) -> Option<Asset> {
     let mut parts = request_line.split_whitespace();
@@ -176,6 +193,7 @@ pub fn asset(request_line: &str) -> Option<Asset> {
         "/marie/leaflet.css" => ("text/css; charset=utf-8", "public, max-age=86400", LEAFLET_CSS.as_bytes()),
         "/marie/three.js" => ("text/javascript; charset=utf-8", "public, max-age=86400", THREE_JS.as_bytes()),
         "/marie/manifest.webmanifest" => ("application/manifest+json", "no-cache", MANIFEST.as_bytes()),
+        "/marie/version" => ("text/plain; charset=utf-8", "no-store", BUILD_ID.as_bytes()),
         "/marie/sw.js" => ("text/javascript; charset=utf-8", "no-cache", SERVICE_WORKER.as_bytes()),
         "/marie/vapi.js" => ("text/javascript; charset=utf-8", "public, max-age=86400", VAPI_SDK.as_bytes()),
         "/download/surface.apk" => ("application/vnd.android.package-archive", "no-cache", ANDROID_APP),
@@ -260,6 +278,14 @@ mod tests {
         let html = std::str::from_utf8(call.body).unwrap();
         assert!(call.content_security_policy.contains(&format!("'sha256-{}'", script_hash(html))));
         assert_eq!(html.matches("<script").count(), 1);
+        // Open pages ask for the build id to notice a deploy; it must never be cached.
+        let version = asset("GET /marie/version HTTP/1.1").unwrap();
+        assert_eq!(version.cache_control, "no-store");
+        assert!(version.body.len() >= 16 && version.content_security_policy.is_empty());
+        // The service worker keeps no copy of a page: a cached page would come back with its old policy header.
+        assert!(!SERVICE_WORKER.contains("\"/marie/\","));
+        assert!(SERVICE_WORKER.contains("event.request.mode === \"navigate\""));
+        assert!(APP_JS.contains("/marie/version"));
         // Every other asset, page or file, stays unframeable.
         for path in ["/marie/", "/marie/ride", "/marie/garage", "/marie/community", "/marie/privacy", "/marie/app.js", "/marie/call-core.js", "/marie/nav.js", "/marie/vapi.js", "/marie/app.css", "/marie/sw.js", "/marie/icon-192.png", "/.well-known/assetlinks.json"] {
             let other = asset(&format!("GET {path} HTTP/1.1")).expect(path);

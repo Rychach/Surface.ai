@@ -68,6 +68,7 @@ const call = createCall({
   on: {
     state: (state) => {
       line(`Marie call: ${state}.`); post({ t: "state", state });
+      document.body.dataset.call = state === "idle" ? "idle" : "live";   // app.js never reloads a stale page mid-call
       native?.request("call.state", { state }).catch(() => {});
       if (state === "live" && saidOnWaking) { const said = saidOnWaking; saidOnWaking = ""; setTimeout(() => call.say(said), 400); }
       if (state === "idle") saidOnWaking = "";
