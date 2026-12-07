@@ -1,5 +1,7 @@
 # CLAUDE.md
 
+**Design rules:** every change to a screen must pass `DESIGN.md` (AI rules, usability numbers, dark and light themes). Read it before touching any page or app UI.
+
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 ## What this is
