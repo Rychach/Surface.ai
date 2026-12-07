@@ -100,3 +100,11 @@ Read this before touching request handling, data files, or Marie's tools.
 - **The repository is public.** Don't put the owner's home town, ZIP code or other personal details in code, fixtures or docs; use neutral Bay Area places in examples.
 - **Measure before claiming a speed-up.** Compare `marie_turn` timings or Vapi call metrics before and after.
 - CodeRabbit reviews pull requests into `main` using `.coderabbit.yaml`, which carries per-path review notes worth reading before changing those files.
+
+## Setup, validation and the software factory
+
+A fresh checkout needs only a Rust toolchain: `cargo build`, then `cargo run -- hud-server 8787` for the server (pass another port when 8787 is taken). No env files are needed to run the tests. Validation is `factory/checks.sh`: `cargo clippy --all-targets -- -D clippy::correctness` and `cargo test`. (`cargo fmt --check` isn't part of it: the code isn't rustfmt-clean.)
+
+`/factory run` builds every open GitHub issue labeled `factory` through intake → spec → build → gate → review → approve, one PR per issue. State is in `factory/jobs/` (gitignored); `factory/bin/job` is its only writer. Checks: `factory/checks.sh`. Dashboard: `cd factory && python3 -m http.server`, then open http://localhost:8000/dashboard.html.
+
+Each job works in its own git worktree, a full checkout of the repo at `.worktrees/<job-id>` (gitignored). A tool run from the repo root that doesn't read `.gitignore` sees those copies too; exclude `.worktrees/` in its config.

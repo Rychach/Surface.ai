@@ -31,3 +31,7 @@ secrets/
 /.claude/worktrees/
 # The Android app served at /download/surface.apk is part of the build.
 !/src/web/download/surface.apk
+
+# Software factory runtime state and per-job worktrees
+/factory/jobs/
+/.worktrees/
