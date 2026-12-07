@@ -1133,6 +1133,7 @@ function marieSend(message) { marie.channel?.postMessage({ v: 1, ...message }); 
 function showMarie() {
   const live = marie.state === "live", busy = marie.state === "connecting";
   $("marieBtn").setAttribute("aria-pressed", String(live));
+  $("marieBtn").dataset.state = live ? "live" : busy ? "busy" : "idle";   // app.js reads this before reloading a stale page
   $("marieBtn").setAttribute("aria-label", live ? "End the conversation with Marie" : busy ? "Connecting to Marie. Tap to cancel" : "Talk to Marie");
   const status = marie.note || (busy ? "Connecting to Marie…" : live ? (marie.speaking ? "Marie is speaking" : "Listening") : "");
   $("marieLine").classList.toggle("hidden", !status);
