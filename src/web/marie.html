@@ -204,8 +204,9 @@
 <div class="toast hidden" id="toast" role="status"></div>
 
 <script type="module">
-import { clearRiderData, ownerId } from "/marie/app.js";
-import Vapi from "/marie/vapi.js";
+import { clearRiderData, ownerId, mapsLink } from "/marie/app.js";
+import { createCall } from "/marie/call-core.js";
+import { statusReport } from "/marie/nav.js";
 
 // ---- Small helpers -------------------------------------------------------
 const $ = (id) => document.getElementById(id);
@@ -213,11 +214,6 @@ const store = {
   get(key, fallback) { try { const v = localStorage.getItem(key); return v === null ? fallback : JSON.parse(v); } catch { return fallback; } },
   set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch {} },
   remove(key) { try { localStorage.removeItem(key); } catch {} },
-};
-// Remembered only while the app stays open (a tab, the installed app, the Mac window).
-const sessionFlag = {
-  get(key) { try { return sessionStorage.getItem(key) === "1"; } catch { return false; } },
-  set(key) { try { sessionStorage.setItem(key, "1"); } catch {} },
 };
 // A name safe to speak: letters, spaces, hyphens and apostrophes, up to 30 characters.
 const cleanName = (text) => (text || "").replace(/[^\p{L}\p{M} '\-]/gu, "").trim().slice(0, 30);
@@ -244,9 +240,7 @@ const state = {
   preferredName: store.get("marie.preferredName", ""),
   bike: store.get("marie.bike", { make: "", model: "", year: "" }),
   mode: "signin", pendingToken: null, needsCode: false,
-  vapi: null, session: null, live: false, connecting: false, pendingSay: null,
-  location: null, lastContextSent: 0, pollTimer: null, wakeLock: null, watchId: null,
-  lastRole: null, lastBubble: null,
+  pendingSay: null, speaking: false, lastRole: null, lastBubble: null,
 };
 
 // ---- Screens -------------------------------------------------------------
@@ -359,7 +353,7 @@ $("recoveryDone").onclick = () => { $("recovery").classList.add("hidden"); $("au
 // wiped of their data. When a sign-in merely expired, the data stays (ride
 // routes exist only on this device) and is removed only if someone else signs in.
 function signOut(chosen = false) {
-  endCall();
+  call.end();
   if (state.token) api("/api/auth/logout", {}).catch(() => {});
   state.token = null; store.remove("marie.token");
   if (chosen === true) { clearRiderData(); state.name = ""; state.preferredName = ""; state.bike = { make: "", model: "", year: "" }; }
@@ -378,7 +372,7 @@ $("editBike").onclick = () => {
 };
 $("saveBike").onclick = () => {
   state.bike = { make: $("bikeMake").value.trim(), model: $("bikeModel").value.trim(), year: $("bikeYear").value.trim() };
-  store.set("marie.bike", state.bike); renderBike(); $("bikeSheet").classList.add("hidden"); sendContext(true);
+  store.set("marie.bike", state.bike); renderBike(); $("bikeSheet").classList.add("hidden"); call.refreshContext();
 };
 $("bikeSheet").onclick = (event) => { if (event.target === $("bikeSheet")) $("bikeSheet").classList.add("hidden"); };
 
@@ -391,6 +385,8 @@ const TOOL_LABELS = {
   forget_about_rider: "Forgot that", recall_rider_memory: "Checked what I know about you",
   get_garage: "Checked your garage", get_profile: "Read your profile", report_road_hazard: "Reported a road hazard",
   save_place: "Saved a place", get_ride_status: "Checked ride status", get_road_conditions: "Checked road conditions", identify_song: "Checked the song",
+  media_control: "Controlling your music", get_now_playing: "Checking what's playing", read_notifications: "Reading your notifications",
+  get_navigation_status: "Checking your route",
 };
 function addToFeed(node) {
   $("feedEmpty")?.remove();
@@ -412,17 +408,6 @@ function addTool(name) {
   const line = document.createElement("div");
   line.className = "tool"; line.textContent = TOOL_LABELS[name] || name.replaceAll("_", " ");
   addToFeed(line); state.lastRole = null; state.lastBubble = null;
-}
-// Links Marie may open: maps apps only. Anything else is ignored, whatever
-// the command says, so a hijacked conversation can't send the rider elsewhere.
-function mapsLink(url) {
-  let safe;
-  try { safe = new URL(url); } catch { return null; }
-  const allowed = safe.protocol === "https:" && !safe.username && !safe.password && !safe.port && (
-    (safe.hostname === "www.google.com" && safe.pathname.startsWith("/maps")) ||
-    safe.hostname === "maps.apple.com" ||
-    ((safe.hostname === "waze.com" || safe.hostname === "www.waze.com") && safe.pathname.startsWith("/ul")));
-  return allowed ? safe : null;
 }
 function addMapAction(url, label) {
   const safe = mapsLink(url);
@@ -446,36 +431,18 @@ function renderChips() {
   }));
 }
 function say(text) {
-  if (state.live && state.vapi) {
-    addTranscript("user", text);
-    state.vapi.send({ type: "add-message", message: { role: "user", content: text } });
+  if (call.state === "live") {
+    call.say(text);   // the call reports it back as a transcript line, so the feed shows it
   } else {
     state.pendingSay = text; startCall();
   }
 }
 
 // ---- Context: bike + location -------------------------------------------
+// The position is added by the call itself.
 function contextSnapshot() {
-  const context = { garage: [{ name: [state.bike.make, state.bike.model].filter(Boolean).join(" "), make: state.bike.make, model: state.bike.model, year: state.bike.year }],
+  return { garage: [{ name: [state.bike.make, state.bike.model].filter(Boolean).join(" "), make: state.bike.make, model: state.bike.model, year: state.bike.year }],
     profile: { name: state.name, preferred_name: state.preferredName || undefined }, settings: { app: "marie-web" } };
-  if (state.location) context.location = state.location;
-  return context;
-}
-async function sendContext(force = false) {
-  if (!state.session) return;
-  const now = Date.now();
-  if (!force && now - state.lastContextSent < 15000) return;
-  state.lastContextSent = now;
-  try { await api("/api/voice/vapi/context", { surface_session: state.session, context: contextSnapshot() }); } catch {}
-}
-function startLocation() {
-  if (!("geolocation" in navigator) || state.watchId !== null) return;
-  state.watchId = navigator.geolocation.watchPosition((position) => {
-    const c = position.coords;
-    state.location = { latitude: c.latitude, longitude: c.longitude, accuracy_m: c.accuracy,
-      speed_kmh: c.speed ? c.speed * 3.6 : 0, timestamp_unix: Math.round(position.timestamp / 1000) };
-    sendContext();
-  }, () => {}, { enableHighAccuracy: true, maximumAge: 15000, timeout: 20000 });
 }
 
 // ---- The call ------------------------------------------------------------
@@ -484,66 +451,42 @@ function setMic(mode) {
   $("mic").classList.toggle("live", mode === "live"); $("mic").classList.toggle("busy", mode === "busy");
   $("mic").setAttribute("aria-label", mode === "live" ? "End the conversation" : "Talk to Marie");
 }
-$("mic").onclick = () => (state.live || state.connecting ? endCall() : startCall());
-
-async function startCall() {
-  if (state.live || state.connecting) return;
-  state.connecting = true; setMic("busy"); setStatus("Connecting…", "Allow the microphone when asked.");
-  startLocation();
-  try {
-    const opened = await api("/api/voice/vapi/session", { context: contextSnapshot() });
-    if (!opened.assistant_id || !opened.public_key) throw new Error("The Surface server isn't set up for voice yet.");
-    state.session = opened.surface_session;
-    const vapi = new Vapi(opened.public_key);
-    state.vapi = vapi;
-    vapi.on("call-start", onCallStart);
-    vapi.on("call-end", () => endCall(true));
-    vapi.on("speech-start", () => setStatus("Marie is speaking", "Talk over her any time to interrupt."));
-    vapi.on("speech-end", () => state.live && setStatus("Listening", "Go ahead, Marie is listening."));
-    vapi.on("volume-level", (level) => $("ring").style.setProperty("--level", String(0.85 + Math.min(level, 1) * 0.4)));
-    vapi.on("message", onMessage);
-    vapi.on("error", (error) => {
-      const text = error?.error?.message || error?.message || error?.errorMsg || "Voice connection problem.";
-      toast(typeof text === "string" ? text : "Voice connection problem."); endCall();
-    });
-    // The first conversation after opening the app starts with "Hello <name>!";
-    // every later one, while the app stays open, with a short "Ready."
-    const riderName = cleanName(state.preferredName) || opened.first_name || "there";
-    const greeted = sessionFlag.get("marie.greeted");
-    await vapi.start(opened.assistant_id, {
-      firstMessage: greeted ? "Ready." : `Hello ${riderName}!`,
-      variableValues: { surface_session: opened.surface_session, rider_memory: opened.rider_memory || "Nothing yet.", rider_name: riderName },
-    });
-    sessionFlag.set("marie.greeted");
-  } catch (error) {
-    state.connecting = false; setMic("idle"); setStatus("Tap to talk", "");
-    if (error instanceof ApiError && error.status === 401) { toast("Please sign in again."); signOut(); return; }
-    toast(error.message || "Couldn't start the conversation.");
-    cleanupSession();
-  }
-}
-async function onCallStart() {
-  state.connecting = false; state.live = true; setMic("live");
-  setStatus("Listening", "Go ahead, Marie is listening. Tap the button to end.");
-  sendContext(true);
-  try { state.wakeLock = await navigator.wakeLock?.request("screen"); } catch {}
-  state.pollTimer = setInterval(pollCommands, 1000);
-  if (state.pendingSay) { const text = state.pendingSay; state.pendingSay = null; setTimeout(() => say(text), 400); }
-}
-function onMessage(message) {
-  if (!message || typeof message !== "object") return;
-  if (message.type === "transcript" && message.transcriptType === "final") {
-    addTranscript(message.role, message.transcript);
-  } else if (message.type === "tool-calls") {
-    for (const call of message.toolCallList || []) addTool(call.function?.name || "");
-  }
-}
-async function pollCommands() {
-  if (!state.session) return;
-  try {
-    const reply = await api("/api/voice/vapi/commands", { surface_session: state.session });
-    for (const command of reply.commands || []) {
-      if (command.action === "listen_for_song") { listenForSong(command.seconds); continue; }
+const afterSpeech = [];   // things waiting for Marie to stop talking
+const call = createCall({
+  api: (path, body) => api(path, body),
+  getContext: contextSnapshot,
+  // The Marie page has no navigator, so a question about the route has a plain answer.
+  handlers: { nav_status: () => statusReport(null) },
+  on: {
+    state(next, detail) {
+      if (next === "connecting") { setMic("busy"); setStatus("Connecting…", "Allow the microphone when asked."); }
+      else if (next === "live") {
+        setMic("live"); setStatus("Listening", "Go ahead, Marie is listening. Tap the button to end.");
+        if (state.pendingSay) { const text = state.pendingSay; state.pendingSay = null; setTimeout(() => say(text), 400); }
+      } else {
+        state.pendingSay = null; setMic("idle");
+        setStatus("Tap to talk", detail?.failed ? "" : "Ask about your bike, the road, the law, or what's near you.");
+        $("ring").style.setProperty("--level", "0.85");
+      }
+    },
+    speaking(on) {
+      state.speaking = on;
+      if (on) setStatus("Marie is speaking", "Talk over her any time to interrupt.");
+      else {
+        if (call.state === "live") setStatus("Listening", "Go ahead, Marie is listening.");
+        for (const run of afterSpeech.splice(0)) run();
+      }
+    },
+    volume: (level) => $("ring").style.setProperty("--level", String(0.85 + Math.min(level, 1) * 0.4)),
+    transcript: ({ role, text, final }) => { if (final) addTranscript(role, text); },
+    tool: (name) => addTool(name),
+    error: (message) => toast(message),
+    signedOut: () => signOut(),
+    listeningToMusic(on) {
+      if (on) setStatus("Listening to the music", "A few seconds…");
+      else if (call.state === "live") setStatus("Listening", "Go ahead, Marie is listening.");
+    },
+    command(command) {
       if (command.action === "open_url") {
         const safe = mapsLink(command.url);
         if (safe) { addMapAction(safe.href, command.label); window.open(safe.href, "_blank", "noopener"); }
@@ -551,31 +494,23 @@ async function pollCommands() {
       else if (command.action === "open_screen" && SCREEN_PAGES[command.screen]) openScreen(command.screen);
       else if (command.action === "open_screen" && command.screen === "profile") { $("memorySheet").classList.remove("hidden"); loadMemory(); }
       else if (command.action) toast(`Marie: ${command.action.replaceAll("_", " ")}`);
-    }
-  } catch {}
-}
+    },
+  },
+});
+$("mic").onclick = () => (call.state !== "idle" ? call.end() : startCall());
+function startCall() { call.start({ source: "tap" }); }
+
 // Screens Marie can open that are pages of their own. Going to one ends the
 // conversation (the call lives on this page), so she finishes her sentence first.
 const SCREEN_PAGES = { ride: "/marie/ride", garage: "/marie/garage", discover: "/marie/community" };
 function openScreen(screen) {
-  const go = () => { if (openScreen.pending !== screen) return; openScreen.pending = null; endCall(); location.assign(SCREEN_PAGES[screen]); };
+  const go = () => { if (openScreen.pending !== screen) return; openScreen.pending = null; call.end(); location.assign(SCREEN_PAGES[screen]); };
   if (openScreen.pending) return;
   openScreen.pending = screen;
   setStatus("Opening " + (screen === "discover" ? "community" : screen), "");
   // Leave once Marie stops speaking, or after a few seconds at most.
-  state.vapi?.once?.("speech-end", () => setTimeout(go, 300));
+  afterSpeech.push(() => setTimeout(go, 300));
   setTimeout(go, 4000);
-}
-function cleanupSession() {
-  if (state.session) { const id = state.session; state.session = null; api("/api/voice/vapi/end", { surface_session: id }).catch(() => {}); }
-}
-function endCall(fromVapi = false) {
-  clearInterval(state.pollTimer); state.pollTimer = null;
-  if (state.vapi && !fromVapi) { try { state.vapi.stop(); } catch {} }
-  state.vapi = null; state.live = false; state.connecting = false;
-  state.wakeLock?.release?.().catch?.(() => {}); state.wakeLock = null;
-  cleanupSession(); setMic("idle"); setStatus("Tap to talk", "Ask about your bike, the road, the law, or what's near you.");
-  $("ring").style.setProperty("--level", "0.85");
 }
 
 // ---- What Marie knows ----------------------------------------------------
@@ -606,7 +541,7 @@ $("savePreferredName").onclick = () => {
   state.preferredName = cleanName($("preferredName").value);
   $("preferredName").value = state.preferredName;
   store.set("marie.preferredName", state.preferredName);
-  sendContext(true);
+  call.refreshContext();
   $("accountNote").textContent = state.preferredName ? `Marie will call you ${state.preferredName}.` : "Marie will use the first name on your account.";
 };
 // ---- Music: "what song is this?" ------------------------------------------
@@ -627,36 +562,6 @@ $("spotifyConnect").onclick = async () => {
   catch (error) { toast(error.message); }
 };
 $("spotifyDisconnect").onclick = async () => { try { await api("/api/music/spotify/disconnect", {}); } catch (error) { toast(error.message); } loadMusic(); };
-// Marie asked the app to listen: record a few seconds of what the microphone
-// hears, as it is (no noise removal, which would strip the music), and send it.
-async function listenForSong(seconds) {
-  const session = state.session;
-  if (!session || listenForSong.busy) return;
-  listenForSong.busy = true;
-  const giveUp = (message) => api("/api/music/identify", { surface_session: session, audio_base64: "", mime: "" }).catch(() => {}).finally(() => { if (message) toast(message); });
-  let stream;
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
-    const mime = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"].find((type) => window.MediaRecorder?.isTypeSupported?.(type)) || "";
-    const recorder = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 64000 } : undefined);
-    const chunks = [];
-    recorder.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data); };
-    const stopped = new Promise((resolve) => { recorder.onstop = resolve; });
-    setStatus("Listening to the music", "A few seconds…");
-    recorder.start();
-    setTimeout(() => recorder.state !== "inactive" && recorder.stop(), Math.min(Math.max(Number(seconds) || 6, 3), 8) * 1000);
-    await stopped;
-    const clip = new Blob(chunks, { type: recorder.mimeType || mime || "audio/webm" });
-    const bytes = new Uint8Array(await clip.arrayBuffer());
-    let binary = ""; for (let index = 0; index < bytes.length; index += 0x8000) binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
-    await api("/api/music/identify", { surface_session: session, audio_base64: btoa(binary), mime: clip.type });
-  } catch { await giveUp("Couldn't record the music."); }
-  finally {
-    stream?.getTracks().forEach((track) => track.stop());
-    listenForSong.busy = false;
-    if (state.live) setStatus("Listening", "Go ahead, Marie is listening.");
-  }
-}
 
 $("downloadData").onclick = async () => {
   const code = prompt("Enter the 6-digit code from your authenticator app to download your data.");
@@ -688,11 +593,6 @@ $("forgetAll").onclick = async () => {
 
 // ---- Start ---------------------------------------------------------------
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/marie/sw.js", { scope: "/marie/" }).catch(() => {});
-document.addEventListener("visibilitychange", async () => {
-  if (document.visibilityState === "visible" && state.live && !state.wakeLock) {
-    try { state.wakeLock = await navigator.wakeLock?.request("screen"); } catch {}
-  }
-});
 setMode("signin");
 state.token ? showTalk() : showAuth();
 </script>

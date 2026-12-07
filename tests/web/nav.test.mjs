@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createNavigator, distanceLabel, durationLabel, clockLabel, maneuverGlyph, congestionAhead } from "../../src/web/nav.js";
+import { createNavigator, distanceLabel, durationLabel, clockLabel, maneuverGlyph, congestionAhead, statusReport } from "../../src/web/nav.js";
 
 // ---- Synthetic world: metres east/north of a point in San Jose ----------------------
 const BASE = { lat: 37.3382, lon: -121.8863 };
@@ -479,4 +479,40 @@ test("an update on a 5,000 point route is cheap", () => {
   const per = (performance.now() - start) / n;
   assert.ok(per < 2, `${per} ms per update`);
   pts.push(0);
+});
+
+// ---- statusReport: what Marie speaks from ------------------------------------------
+test("statusReport with no route is the no_route report", () => {
+  assert.deepEqual(statusReport(null, { destination: "Ignored", unit: "mi" }),
+    { status: "no_route", destination: "", next: null, then: null, remaining_distance: "", remaining_time: "", arrival_time: "" });
+});
+
+test("statusReport describes the next turn, the one after, and what is left", () => {
+  const route = buildRoute([[0, 0], [0, 2000], [150, 2000], [150, 2600]],
+    { 0: depart(), 1: { maneuver: "turn", modifier: "right", instruction: "Turn right onto Oak St", road: "Oak St" }, 2: { maneuver: "turn", modifier: "left", instruction: "", road: "" }, 3: arrive });
+  const nav = createNavigator(route, { unit: "mi", now: () => 0 });
+  const state = nav.update({ lat: ll(0, 1700)[0], lon: ll(0, 1700)[1], speed: 11, heading: 0, accuracy: 5, at: 1000 });
+  const report = statusReport(state, { destination: "Cafe", unit: "mi" });
+  assert.equal(report.status, "navigating");
+  assert.equal(report.destination, "Cafe");
+  assert.equal(report.next.instruction, "Turn right onto Oak St");
+  assert.equal(report.next.distance, distanceLabel(state.next.distance_m, "mi").spoken);
+  assert.equal(report.then, "turn left");   // the engine's own wording when the route gave none
+  assert.equal(report.remaining_distance, distanceLabel(state.remaining_m, "mi").spoken);
+  assert.equal(report.remaining_time, durationLabel(state.remaining_s));
+  assert.equal(report.arrival_time, clockLabel(state.eta_ms));
+  assert.equal(statusReport(state, { unit: "km" }).next.distance, distanceLabel(state.next.distance_m, "km").spoken);
+  // Words and times only: nothing numeric that could be a position.
+  assert.doesNotMatch(JSON.stringify(report), /37\.|-121\.|lat|lon/i);
+});
+
+test("statusReport for off route, arrived and a bad destination", () => {
+  const fake = { status: "off_route", next: { step: { maneuver: "turn", modifier: "left", instruction: "Turn left" }, distance_m: 300 }, then: null, remaining_m: 5000, remaining_s: 600, eta_ms: 0 };
+  assert.equal(statusReport(fake, { destination: 5 }).status, "off_route");
+  assert.equal(statusReport(fake, { destination: 5 }).destination, "");
+  assert.equal(statusReport(fake).then, null);
+  const arrived = statusReport({ ...fake, status: "arrived", next: null, remaining_m: 0 }, { destination: "Home" });
+  assert.equal(arrived.status, "arrived");
+  assert.equal(arrived.next, null);
+  assert.equal(arrived.arrival_time, "");
 });

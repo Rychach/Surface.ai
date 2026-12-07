@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Marie call · Surface</title>
+<style>
+  html, body { margin: 0; background: #0b0b0f; color: #a2a2b0; font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  p { margin: 12px; }
+</style>
+</head>
+<body>
+<!-- The call with Marie, kept apart from any page so another page (the Ride page) can talk to her
+     while it keeps doing its own job. Pages frame this one and talk to it over the "surface-call"
+     BroadcastChannel; it has no controls of its own. -->
+<p id="line">Marie call: idle.</p>
+
+<script type="module">
+import { api, store, mapsLink } from "/marie/app.js";
+import { createCall } from "/marie/call-core.js";
+import { statusReport } from "/marie/nav.js";
+
+const V = 1;
+const channel = new BroadcastChannel("surface-call");
+const post = (message) => { try { channel.postMessage({ v: V, ...message }); } catch {} };
+const line = (text) => { document.getElementById("line").textContent = text; };
+
+// What Marie is told about the rider, as on the Marie page (the position is added by the call itself).
+function getContext() {
+  const bike = store.get("marie.bike", { make: "", model: "", year: "" });
+  return { garage: [{ name: [bike.make, bike.model].filter(Boolean).join(" "), make: bike.make, model: bike.model, year: bike.year }],
+    profile: { name: store.get("marie.name", ""), preferred_name: store.get("marie.preferredName", "") || undefined }, settings: { app: "marie-web" } };
+}
+
+// "What's my next turn?": ask whichever page is navigating. Only the page knows the route, so
+// the host broadcasts the question and uses the first answer that has a route in it.
+const waiting = new Map();
+function askPages(what) {
+  return new Promise((resolve) => {
+    const id = crypto.randomUUID ? crypto.randomUUID() : `q-${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
+    const none = statusReport(null);
+    let fallback = null;
+    const finish = (result) => { clearTimeout(giveUp); clearTimeout(fallback); waiting.delete(id); resolve(result); };
+    const giveUp = setTimeout(() => finish(none), 1500);
+    // A page with no route also answers; wait a moment in case another page has one.
+    waiting.set(id, (result) => {
+      if (result?.status !== "no_route") finish(result);
+      else if (!fallback) fallback = setTimeout(() => finish(result), 250);
+    });
+    post({ t: "query", id, what });
+  });
+}
+
+const call = createCall({
+  api, getContext,
+  handlers: { nav_status: () => askPages("nav_status") },
+  on: {
+    state: (state) => { line(`Marie call: ${state}.`); post({ t: "state", state }); },
+    speaking: (on) => post({ t: "speaking", on }),
+    transcript: ({ role, text, final }) => post({ t: "transcript", role, text, final }),
+    tool: (name) => post({ t: "tool", name }),
+    error: (message) => post({ t: "error", message }),
+    signedOut: () => post({ t: "signed_out" }),
+    command: (command) => {
+      // Pages open maps links only, whatever a command says; checked here as well so nothing else is ever sent.
+      if (command.action === "open_url") { const safe = mapsLink(command.url); if (safe) post({ t: "open_url", url: safe.href }); }
+      else if (command.action === "open_screen" && typeof command.screen === "string") post({ t: "open_screen", screen: command.screen });
+    },
+  },
+});
+
+channel.onmessage = (event) => {
+  const message = event.data;
+  if (!message || typeof message !== "object" || message.v !== V) return;
+  switch (message.t) {
+    case "hello": post({ t: "state", state: call.state }); break;
+    case "start": call.start({ source: message.source === "wake" ? "wake" : "tap" }); break;
+    case "end": call.end(); break;
+    case "say": if (typeof message.text === "string" && message.text.length <= 500) call.say(message.text); break;
+    case "reply": waiting.get(message.id)?.(message.result); break;
+  }
+};
+// The page that framed this one is going away: don't leave the microphone open.
+addEventListener("pagehide", () => call.end());
+</script>
+</body>
+</html>

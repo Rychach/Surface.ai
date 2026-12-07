@@ -649,7 +649,7 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                         asset.body.len(),
                         asset.cache_control,
                         asset.content_security_policy,
-                        http_guard::SECURITY_HEADERS
+                        if asset.frameable { http_guard::FRAMEABLE_SECURITY_HEADERS.as_str() } else { http_guard::SECURITY_HEADERS }
                     );
                     socket.write_all(head.as_bytes()).await?;
                     socket.write_all(asset.body).await?;
