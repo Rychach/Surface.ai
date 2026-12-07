@@ -201,6 +201,24 @@ function actionText(step) {
 }
 const phrase = (step) => lcFirst(step.instruction) || actionText(step);
 
+// What Marie speaks from when the rider asks "what's my next turn?": the engine's
+// State in words. No coordinates, ever: this leaves the page for the voice server.
+export function statusReport(state, { destination = "", unit = "mi" } = {}) {
+  const empty = { status: "no_route", destination: "", next: null, then: null, remaining_distance: "", remaining_time: "", arrival_time: "" };
+  if (!state) return empty;
+  const status = state.status === "arrived" ? "arrived" : state.status === "off_route" ? "off_route" : "navigating";
+  const say = (step) => (step ? step.instruction || actionText(step) : null);
+  const next = status !== "arrived" && state.next?.step
+    ? { instruction: say(state.next.step), distance: distanceLabel(state.next.distance_m, unit).spoken } : null;
+  return {
+    status, destination: typeof destination === "string" ? destination : "",
+    next, then: next ? say(state.then) : null,
+    remaining_distance: distanceLabel(state.remaining_m, unit).spoken,
+    remaining_time: status === "arrived" ? "" : durationLabel(state.remaining_s),
+    arrival_time: status === "arrived" ? "" : clockLabel(state.eta_ms),
+  };
+}
+
 export function createNavigator(route, { unit = "mi", now = Date.now } = {}) {
   let g = prepare(route);
   const u = unit === "km" ? "km" : "mi";

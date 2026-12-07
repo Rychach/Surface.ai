@@ -49,6 +49,19 @@ export async function api(path, body = {}, options = {}) {
   return reply;
 }
 
+// Links Marie may open: maps apps only. Anything else is ignored, whatever
+// the command says, so a hijacked conversation can't send the rider elsewhere.
+// Shared by the Marie and Ride pages. Returns a URL, or null.
+export function mapsLink(url) {
+  let safe;
+  try { safe = new URL(url); } catch { return null; }
+  const allowed = safe.protocol === "https:" && !safe.username && !safe.password && !safe.port && (
+    (safe.hostname === "www.google.com" && safe.pathname.startsWith("/maps")) ||
+    safe.hostname === "maps.apple.com" ||
+    ((safe.hostname === "waze.com" || safe.hostname === "www.waze.com") && safe.pathname.startsWith("/ul")));
+  return allowed ? safe : null;
+}
+
 // ---- Units: miles or kilometres, following the active bike's odometer -----
 export function unit() {
   const paddock = store.get("marie.paddock", null);

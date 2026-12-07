@@ -102,6 +102,9 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); }
 .rd-note { margin: 0; align-self: flex-start; max-width: 100%; background: rgba(11, 11, 15, .88); border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; font-size: 14px; }
 .rd-fabs { position: absolute; z-index: 500; right: 10px; bottom: calc(34px + var(--navbar-h, 0px)); display: flex; flex-direction: column; gap: 10px; }
 .rd-fab { width: 52px; height: 52px; border-radius: 50%; background: var(--surface); border: 1px solid var(--line); box-shadow: 0 4px 14px rgba(0, 0, 0, .55); display: grid; place-items: center; color: var(--text); padding: 0; }
+.rd-marie { position: absolute; z-index: 500; left: 10px; right: 76px; bottom: calc(34px + var(--navbar-h, 0px)); margin: 0; padding: 8px 12px; border-radius: 14px; background: rgba(11, 11, 15, .92); border: 1px solid var(--line); font-size: 15px; display: flex; flex-direction: column; gap: 2px; max-height: 8.5em; overflow: hidden; }
+.rd-marie b { font-weight: 700; }
+.rd-marie span { color: var(--muted); }
 .rd-fab svg { width: 26px; height: 26px; fill: currentColor; }
 .rd-fab:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 .rd-fab[data-state=following] { background: var(--info); border-color: var(--info); color: #07121f; }

@@ -42,6 +42,10 @@ Referrer-Policy: strict-origin-when-cross-origin\r\n\
 Permissions-Policy: geolocation=(self), microphone=(self), camera=(), payment=(), usb=()\r\n\
 Cross-Origin-Opener-Policy: same-origin\r\n";
 
+/// The same headers for the one page a same-origin page may frame (`/marie/call`):
+/// `X-Frame-Options: SAMEORIGIN` instead of `DENY`. Nothing else is loosened.
+pub static FRAMEABLE_SECURITY_HEADERS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| SECURITY_HEADERS.replace("X-Frame-Options: DENY", "X-Frame-Options: SAMEORIGIN"));
+
 #[cfg(test)]
 #[derive(Debug)]
 pub struct Request {
