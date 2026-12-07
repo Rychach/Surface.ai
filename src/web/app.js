@@ -12,6 +12,66 @@ export const el = (tag, className, text) => {
   return node;
 };
 export const token = () => store.get("marie.token", null);
+
+// ---- Inside the Surface app for Android ---------------------------------------
+// The app gives its own pages (and no other site) a `SurfaceNative` message
+// port. A page asks with `native.request(method, params)` and hears from the
+// app with `native.on(event, fn)`. In a browser `native` is null, and every
+// use of it is behind that check. See mobile/android-play/.../NativeBridge.kt.
+export const native = (() => {
+  const port = globalThis.SurfaceNative;
+  if (!port || typeof port.postMessage !== "function") return null;
+  const waiting = new Map(), listeners = new Map();
+  let next = 1;
+  port.onmessage = (event) => {
+    let message; try { message = JSON.parse(event.data); } catch { return; }
+    if (message.id && waiting.has(message.id)) {
+      const { resolve, reject } = waiting.get(message.id); waiting.delete(message.id);
+      if (message.ok) resolve(message.result || {}); else reject(new Error(message.error || "failed"));
+    } else if (message.event) {
+      for (const listener of listeners.get(message.event) || []) { try { listener(message.data || {}); } catch {} }
+    }
+  };
+  return {
+    request(method, params = {}, timeoutMs = 15000) {
+      return new Promise((resolve, reject) => {
+        const id = String(next++);
+        waiting.set(id, { resolve, reject });
+        setTimeout(() => { if (waiting.delete(id)) reject(new Error("timeout")); }, timeoutMs);
+        port.postMessage(JSON.stringify({ id, method, params }));
+      });
+    },
+    on(event, listener) { listeners.set(event, [...(listeners.get(event) || []), listener]); },
+  };
+})();
+// A web view has no speech of its own, so directions and alerts would be
+// silent in the app. The phone's voice stands in, behind the same names the
+// pages already use.
+if (native && !("speechSynthesis" in globalThis)) {
+  const speaking = new Map();
+  let count = 0;
+  native.on("tts.done", ({ id }) => { const utterance = speaking.get(id); if (utterance) { speaking.delete(id); utterance.onend?.({ type: "end", utterance }); } });
+  globalThis.SpeechSynthesisUtterance = class { constructor(text = "") { this.text = String(text); this.onend = null; this.onerror = null; } };
+  globalThis.speechSynthesis = {
+    speak(utterance) {
+      const id = `say-${++count}`;
+      speaking.set(id, utterance);
+      native.request("tts.speak", { id, text: utterance.text }).catch(() => { if (speaking.delete(id)) utterance.onerror?.({ type: "error", utterance }); });
+    },
+    cancel() { native.request("tts.cancel").catch(() => {}); },
+    get speaking() { return speaking.size > 0; },
+    get pending() { return false; },
+  };
+}
+// Likewise "keep the screen on" (while navigating or in a conversation).
+if (native && !("wakeLock" in navigator)) {
+  Object.defineProperty(navigator, "wakeLock", { value: {
+    async request() {
+      await native.request("screen.keepOn", { on: true });
+      return { released: false, addEventListener() {}, async release() { this.released = true; await native.request("screen.keepOn", { on: false }).catch(() => {}); } };
+    },
+  } });
+}
 export const newId = () => (crypto.randomUUID ? crypto.randomUUID() : `i-${Date.now()}-${Math.floor(Math.random() * 1e9)}`);
 
 // Everything this device holds about a rider, apart from display settings.

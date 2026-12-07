@@ -17,12 +17,12 @@
 <p id="line">Marie call: idle.</p>
 
 <script type="module">
-import { api, store, mapsLink } from "/marie/app.js";
-import { createCall } from "/marie/call-core.js";
+import { api, store, mapsLink, native } from "/marie/app.js";
+import { createCall, CALL_CHANNEL } from "/marie/call-core.js";
 import { statusReport } from "/marie/nav.js";
 
 const V = 1;
-const channel = new BroadcastChannel("surface-call");
+const channel = new BroadcastChannel(CALL_CHANNEL);
 const post = (message) => { try { channel.postMessage({ v: V, ...message }); } catch {} };
 const line = (text) => { document.getElementById("line").textContent = text; };
 
@@ -30,7 +30,7 @@ const line = (text) => { document.getElementById("line").textContent = text; };
 function getContext() {
   const bike = store.get("marie.bike", { make: "", model: "", year: "" });
   return { garage: [{ name: [bike.make, bike.model].filter(Boolean).join(" "), make: bike.make, model: bike.model, year: bike.year }],
-    profile: { name: store.get("marie.name", ""), preferred_name: store.get("marie.preferredName", "") || undefined }, settings: { app: "marie-web" } };
+    profile: { name: store.get("marie.name", ""), preferred_name: store.get("marie.preferredName", "") || undefined }, settings: { app: native ? "marie-android" : "marie-web" } };
 }
 
 // "What's my next turn?": ask whichever page is navigating. Only the page knows the route, so
@@ -52,11 +52,26 @@ function askPages(what) {
   });
 }
 
+const handlers = { nav_status: () => askPages("nav_status") };
+// Inside the Android app the phone itself can answer what a web page cannot:
+// what is playing, pause and skip, and the notifications that are waiting.
+if (native) Object.assign(handlers, {
+  media_control: (command) => native.request("media.control", { action: String(command.control || "") }, 2500),
+  now_playing: () => native.request("media.nowPlaying", {}, 1800),
+  read_notifications: (command) => native.request("notifications.read", { limit: Number(command.limit) || 10, app: String(command.app || "") }, 1900),
+});
+// What the rider said straight after "Hey Marie" ("…next song"), passed on once the call is up.
+let saidOnWaking = "";
+
 const call = createCall({
-  api, getContext,
-  handlers: { nav_status: () => askPages("nav_status") },
+  api, getContext, handlers,
   on: {
-    state: (state) => { line(`Marie call: ${state}.`); post({ t: "state", state }); },
+    state: (state) => {
+      line(`Marie call: ${state}.`); post({ t: "state", state });
+      native?.request("call.state", { state }).catch(() => {});
+      if (state === "live" && saidOnWaking) { const said = saidOnWaking; saidOnWaking = ""; setTimeout(() => call.say(said), 400); }
+      if (state === "idle") saidOnWaking = "";
+    },
     speaking: (on) => post({ t: "speaking", on }),
     transcript: ({ role, text, final }) => post({ t: "transcript", role, text, final }),
     tool: (name) => post({ t: "tool", name }),
@@ -81,6 +96,12 @@ channel.onmessage = (event) => {
     case "reply": waiting.get(message.id)?.(message.result); break;
   }
 };
+if (native) {
+  native.on("wake", ({ said }) => { if (call.state !== "idle") return; saidOnWaking = typeof said === "string" ? said.slice(0, 200) : ""; call.start({ source: "wake" }); });
+  native.on("call.end", () => call.end());
+  // Tells the app this page is loaded and listening.
+  native.request("hello").catch(() => {});
+}
 // The page that framed this one is going away: don't leave the microphone open.
 addEventListener("pagehide", () => call.end());
 </script>

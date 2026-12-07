@@ -1,18 +1,18 @@
-// Surface for Google Play: a Trusted Web Activity. It opens the Surface web
-// app (https://surface-marie.fly.dev/marie/) full screen, with no browser
-// bar, once Android has verified that the site and this app belong together
-// (the site serves /.well-known/assetlinks.json naming this app's signing key).
+// Surface for Android. The app shows the Surface web app
+// (https://surface-marie.fly.dev/marie/) in its own web view, so the pages
+// update whenever the server does, and adds what a web page cannot do:
+// listening for "Hey Marie" in the background, keeping a conversation with
+// Marie going with the screen off, reading the phone's notifications aloud
+// when asked, and pausing or skipping whatever music app is playing.
 //
-// There is almost no app code here (one class passes the location permission
-// to the site). Everything riders see comes from the server, so
-// the app updates whenever the server does; a new Play release is only needed
-// to change this wrapper (name, icon, start address).
-//
-// Signing: the key is never in the repository. Point these at it when building:
-//   SURFACE_KEYSTORE                path to the keystore
-//   SURFACE_KEYSTORE_PASSWORD_FILE  file holding its password
+// Signing: the key is never in the repository. Point these at it when building
+// a release:
+//   SURFACE_KEYSTORE=/path/to/play-upload.keystore
+//   SURFACE_KEYSTORE_PASSWORD_FILE=/path/to/file-containing-the-password
+// With neither set, `assembleRelease` produces an unsigned app (useful for CI).
 plugins {
     id("com.android.application")
+    id("org.jetbrains.kotlin.android")
 }
 
 val keystorePath: String? = System.getenv("SURFACE_KEYSTORE")
@@ -20,15 +20,19 @@ val keystorePassword: String? = System.getenv("SURFACE_KEYSTORE_PASSWORD_FILE")?
 
 android {
     namespace = "com.cloudsurf.surface"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.cloudsurf.surface"
-        minSdk = 26
-        targetSdk = 35
+        // Android 12: the first with the notification and speech features used here.
+        minSdk = 31
+        targetSdk = 36
         // Raise versionCode by one for every upload to Play.
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "2.0"
+        // The only site the app shows or gives its abilities to.
+        buildConfigField("String", "SURFACE_ORIGIN", "\"https://surface-marie.fly.dev\"")
+        manifestPlaceholders["cleartext"] = "false"
     }
 
     signingConfigs {
@@ -47,16 +51,30 @@ android {
             isMinifyEnabled = false
             signingConfig = signingConfigs.findByName("upload")
         }
+        // For development only: a separate app ("Surface dev") that talks to a
+        // server on this computer (`adb reverse tcp:8795 tcp:8795`). It is the
+        // only build that allows plain http, and it never ships.
+        debug {
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-dev"
+            buildConfigField("String", "SURFACE_ORIGIN", "\"http://localhost:8795\"")
+            manifestPlaceholders["cleartext"] = "true"
+        }
     }
+
+    buildFeatures { buildConfig = true }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    kotlinOptions { jvmTarget = "17" }
 }
 
 dependencies {
-    implementation("com.google.androidbrowserhelper:androidbrowserhelper:2.5.0")
-    // The location permission, asked for by the app and passed to the site.
-    implementation("com.google.androidbrowserhelper:locationdelegation:1.1.2")
+    implementation("androidx.core:core-ktx:1.15.0")
+    implementation("androidx.activity:activity-ktx:1.9.3")
+    // The message channel between the app and the Surface pages, offered to that site only.
+    implementation("androidx.webkit:webkit:1.12.1")
+    testImplementation("junit:junit:4.13.2")
 }

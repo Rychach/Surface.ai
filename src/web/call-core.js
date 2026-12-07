@@ -14,6 +14,7 @@
 // ({ garage, profile, settings }); the core adds the position and the list of
 // device actions this page can answer (`settings.capabilities`).
 
+export const CALL_CHANNEL = "surface-call";
 const POLL_MS = 1000;
 const CONTEXT_THROTTLE_MS = 15000;
 // A device question (nav_status, ...) is answered within this, or Marie is told
@@ -240,6 +241,71 @@ export function createCall({ api, getContext, on = {}, handlers = {} }) {
     start, end: () => end(false), say,
     // Sends the context now (after the rider changes their bike or name).
     refreshContext: () => sendContext(true),
+    get state() { return state; },
+  };
+}
+
+// A call that lives in another document: /marie/call, held by the Surface app
+// for Android so it survives a change of page and the screen turning off. The
+// page gets the same object as from createCall and drives the call over the
+// channel. `ensureHost()` makes sure that document is running and resolves to
+// true when it is.
+export function connectCall({ on = {}, ensureHost }) {
+  const emit = (name, ...args) => { try { on[name]?.(...args); } catch {} };
+  let state = "idle", channel = null, ready = false, wantStart = null, attempt = 0;
+  const send = (message) => { try { channel?.postMessage({ v: 1, ...message }); } catch {} };
+  function setState(next, detail) {
+    if (state === next && !detail) return;
+    state = next; emit("state", next, detail);
+    if (next === "idle") emit("speaking", false);
+  }
+  function receive(message) {
+    if (!message || typeof message !== "object" || message.v !== 1) return;
+    switch (message.t) {
+      case "state":
+        if (!["idle", "connecting", "live"].includes(message.state)) return;
+        ready = true;
+        // The host answered "idle" to our hello: now it can be asked to start.
+        if (wantStart && message.state === "idle") { const source = wantStart; wantStart = null; send({ t: "start", source }); return; }
+        wantStart = null; setState(message.state); break;
+      case "speaking": emit("speaking", !!message.on); break;
+      case "transcript": if (typeof message.text === "string") emit("transcript", { role: message.role, text: message.text, final: !!message.final }); break;
+      case "tool": emit("tool", String(message.name || "")); break;
+      case "error": if (typeof message.message === "string") emit("error", message.message); break;
+      case "signed_out": emit("signedOut"); break;
+      case "open_url": emit("command", { action: "open_url", url: message.url }); break;
+      case "open_screen": emit("command", { action: "open_screen", screen: message.screen }); break;
+    }
+  }
+  // Open the channel without starting anything, so a call woken by "Hey Marie" shows on this page too.
+  function listen() {
+    if (channel) return;
+    channel = new BroadcastChannel(CALL_CHANNEL);
+    channel.onmessage = (event) => receive(event.data);
+    send({ t: "hello" });
+  }
+  async function start({ source = "tap" } = {}) {
+    if (state !== "idle") return;
+    const mine = ++attempt;
+    const failed = () => { if (mine !== attempt) return; wantStart = null; setState("idle", { failed: true }); emit("error", "Marie couldn't start. Try again in a moment."); };
+    setState("connecting", { source }); listen();
+    let hosted = false;
+    try { hosted = await ensureHost(); } catch {}
+    if (mine !== attempt) return;
+    if (!hosted) return failed();
+    ready = false; wantStart = source;
+    const asked = Date.now();
+    (function ask() {
+      if (mine !== attempt || !wantStart) return;
+      if (Date.now() - asked > 8000) return failed();
+      send({ t: "hello" }); setTimeout(ask, 300);
+    })();
+  }
+  return {
+    start, listen,
+    end() { attempt++; wantStart = null; send({ t: "end" }); setState("idle"); },
+    say(text) { if (state === "live" && text) send({ t: "say", text }); },
+    refreshContext() {},
     get state() { return state; },
   };
 }

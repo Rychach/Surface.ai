@@ -171,6 +171,18 @@
       <input id="preferredName" type="text" maxlength="30" autocomplete="nickname" aria-label="Preferred name">
       <button class="icon-btn" id="savePreferredName">Save</button>
     </div>
+    <div id="phoneSettings" class="hidden">
+      <h2 style="margin-top:22px">Hey Marie</h2>
+      <p class="sub" id="handsFreeNote"></p>
+      <div class="row">
+        <button class="icon-btn" id="handsFreeToggle" aria-pressed="false">Turn on</button>
+      </div>
+      <h2 style="margin-top:22px">Your phone</h2>
+      <p class="sub" id="phoneAccessNote"></p>
+      <div class="row">
+        <button class="icon-btn hidden" id="phoneAccess">Allow access</button>
+      </div>
+    </div>
     <h2 style="margin-top:22px">Music</h2>
     <p class="sub" id="musicNote">Ask Marie "what song is this?"</p>
     <div class="row">
@@ -204,8 +216,8 @@
 <div class="toast hidden" id="toast" role="status"></div>
 
 <script type="module">
-import { clearRiderData, ownerId, mapsLink } from "/marie/app.js";
-import { createCall } from "/marie/call-core.js";
+import { clearRiderData, ownerId, mapsLink, native } from "/marie/app.js";
+import { createCall, connectCall } from "/marie/call-core.js";
 import { statusReport } from "/marie/nav.js";
 
 // ---- Small helpers -------------------------------------------------------
@@ -452,7 +464,7 @@ function setMic(mode) {
   $("mic").setAttribute("aria-label", mode === "live" ? "End the conversation" : "Talk to Marie");
 }
 const afterSpeech = [];   // things waiting for Marie to stop talking
-const call = createCall({
+const callSetup = {
   api: (path, body) => api(path, body),
   getContext: contextSnapshot,
   // The Marie page has no navigator, so a question about the route has a plain answer.
@@ -496,7 +508,14 @@ const call = createCall({
       else if (command.action) toast(`Marie: ${command.action.replaceAll("_", " ")}`);
     },
   },
-});
+};
+// In the Android app the conversation is held by the app itself (so it carries
+// on with the screen off, and "Hey Marie" can start it); this page shows it and
+// controls it. Anywhere else the conversation lives on this page.
+const call = native
+  ? connectCall({ on: callSetup.on, ensureHost: async () => (await native.request("call.ensure")).ready === true })
+  : createCall(callSetup);
+if (native) call.listen();
 $("mic").onclick = () => (call.state !== "idle" ? call.end() : startCall());
 function startCall() { call.start({ source: "tap" }); }
 
@@ -544,6 +563,38 @@ $("savePreferredName").onclick = () => {
   call.refreshContext();
   $("accountNote").textContent = state.preferredName ? `Marie will call you ${state.preferredName}.` : "Marie will use the first name on your account.";
 };
+// ---- The Android app: "Hey Marie", notifications and music -------------------
+// Only the app can listen in the background, read the phone's notifications
+// or control another app's music, so these settings appear only inside it.
+function showPhoneSettings(status) {
+  if (!native || !status) return;
+  $("phoneSettings").classList.remove("hidden");
+  const handsFree = status.hands_free || {};
+  $("handsFreeToggle").disabled = !handsFree.available;
+  $("handsFreeToggle").setAttribute("aria-pressed", String(!!handsFree.enabled));
+  $("handsFreeToggle").textContent = handsFree.enabled ? "Turn off" : "Turn on";
+  $("handsFreeNote").textContent = !handsFree.available
+    ? "This phone can't recognise speech on the device itself, so it can't listen for \"Hey Marie\". You can still tap to talk."
+    : handsFree.enabled
+      ? "On. Say \"Hey Marie\" and then what you want, even with the screen off. The phone listens for the phrase on the device itself; nothing is sent anywhere until it hears it. A notification shows while it listens, and it stops when you close Surface from the notification."
+      : "Off. Turn it on to start a conversation by saying \"Hey Marie\", without touching the phone. The phone then listens for the phrase all the time Surface is running, which uses some battery.";
+  $("phoneAccess").classList.toggle("hidden", !!status.notification_access);
+  $("phoneAccessNote").textContent = status.notification_access
+    ? "Marie can read your notifications aloud when you ask, say what's playing, and pause or skip your music. What she reads goes to Marie's server and its AI model for that answer only; Surface doesn't keep it."
+    : "Marie can pause and skip your music now. To let her read your notifications aloud when you ask, and say what's playing, allow notification access for Surface. What she reads goes to Marie's server and its AI model for that answer only; Surface doesn't keep it.";
+}
+async function loadPhoneSettings() { if (native) { try { showPhoneSettings(await native.request("hello")); } catch {} } }
+if (native) {
+  native.on("handsfree.changed", showPhoneSettings);
+  $("handsFreeToggle").onclick = async () => {
+    const on = $("handsFreeToggle").getAttribute("aria-pressed") !== "true";
+    try { showPhoneSettings(await native.request("handsfree.set", { enabled: on }, 60000)); } catch { toast("Couldn't change that just now."); }
+  };
+  $("phoneAccess").onclick = () => native.request("notifications.openAccessSettings").catch(() => {});
+  // Coming back from Android's settings screen: show what changed.
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") loadPhoneSettings(); });
+}
+
 // ---- Music: "what song is this?" ------------------------------------------
 async function loadMusic() {
   try {
@@ -569,6 +620,12 @@ $("downloadData").onclick = async () => {
   $("accountNote").textContent = "Preparing your data…";
   try {
     const data = await api("/api/account/export", { code: code.trim() });
+    if (native) {
+      // A web view can't save a download itself; the app writes the file to the phone's Downloads.
+      const { saved } = await native.request("file.save", { name: "surface-my-data.json", mime: "application/json", text: JSON.stringify(data, null, 2) });
+      $("accountNote").textContent = saved ? "Your data was saved to this phone's Downloads as surface-my-data.json. Ride routes stay on your devices and aren't in it." : "The file couldn't be saved on this phone.";
+      return;
+    }
     const file = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
     const link = Object.assign(document.createElement("a"), { href: URL.createObjectURL(file), download: "surface-my-data.json" });
     document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(link.href), 10000);
@@ -583,7 +640,7 @@ $("signOutEverywhere").onclick = async () => {
   try { await api("/api/account/sessions/revoke", {}); toast("Signed out everywhere."); } catch (error) { toast(error.message); return; }
   signOut(true);
 };
-$("openMemory").onclick = () => { $("memorySheet").classList.remove("hidden"); $("preferredName").value = state.preferredName; loadMemory(); loadMusic(); };
+$("openMemory").onclick = () => { $("memorySheet").classList.remove("hidden"); $("preferredName").value = state.preferredName; loadMemory(); loadMusic(); loadPhoneSettings(); };
 $("closeMemory").onclick = () => $("memorySheet").classList.add("hidden");
 $("memorySheet").onclick = (event) => { if (event.target === $("memorySheet")) $("memorySheet").classList.add("hidden"); };
 $("forgetAll").onclick = async () => {

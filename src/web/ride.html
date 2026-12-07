@@ -181,7 +181,7 @@
 
 <script type="module">
 import { $, store, el, token, api, newId, unit, activeBikeName, distanceText, speedText, speedUnit, compass, kmBetween, bearingBetween, mapsLink,
-  rememberPosition, lastPosition, HAZARDS, reportHazard, loadMap, addTiles } from "/marie/app.js";
+  rememberPosition, lastPosition, HAZARDS, reportHazard, loadMap, addTiles, native } from "/marie/app.js";
 
 // ---- State -----------------------------------------------------------------
 const state = {
@@ -1154,9 +1154,27 @@ function marieSetState(next) {
   if (next === "idle") { marie.speaking = false; marie.last = ""; marieSpeaking(false); }
   showMarie();
 }
-function startMarieFrame() {
+function openMarieChannel() {
+  if (marie.channel) return;
   marie.channel = new BroadcastChannel("surface-call");
   marie.channel.onmessage = (event) => onMarieMessage(event.data);
+}
+function startMarieFrame() {
+  openMarieChannel();
+  if (native) {
+    // In the Android app the conversation is held by the app, so it carries on
+    // when the screen turns off. Make sure it is running, then ask as usual.
+    marie.ready = false;
+    const asked = Date.now();
+    const ask = () => {
+      if (marie.ready || !marie.wantStart) return;
+      if (Date.now() - asked > 8000) { stopMarieFrame(); marieSetState("idle"); marieNote("Marie couldn't start. Try again in a moment."); return; }
+      marieSend({ t: "hello" }); setTimeout(ask, 300);
+    };
+    native.request("call.ensure").then((reply) => { if (reply.ready) ask(); else throw new Error("not ready"); })
+      .catch(() => { stopMarieFrame(); marieSetState("idle"); marieNote("Marie needs the microphone. Allow it for Surface and try again."); });
+    return;
+  }
   const frame = document.createElement("iframe");
   frame.src = "/marie/call"; frame.title = "Marie"; frame.setAttribute("aria-hidden", "true"); frame.tabIndex = -1;
   frame.allow = "microphone; geolocation";
@@ -1171,14 +1189,19 @@ function startMarieFrame() {
   };
   frame.addEventListener("load", ask);
 }
-function stopMarieFrame() { marie.frame?.remove(); marie.frame = null; marie.channel?.close(); marie.channel = null; marie.ready = false; marie.wantStart = false; }
+function stopMarieFrame() {
+  if (native) { marie.ready = false; marie.wantStart = false; return; }   // the channel stays open to hear the app
+  marie.frame?.remove(); marie.frame = null; marie.channel?.close(); marie.channel = null; marie.ready = false; marie.wantStart = false; }
 $("marieBtn").onclick = () => {
   if (marie.state === "live" || marie.state === "connecting") { marie.wantStart = false; marieSend({ t: "end" }); marieSetState("idle"); return; }
   if (!token()) { marieNote("Sign in on the Marie tab to talk to Marie."); return; }
   marie.note = ""; marie.wantStart = true; marieSetState("connecting");
-  if (!marie.frame) startMarieFrame();
+  if (native || !marie.frame) startMarieFrame();
   else if (marie.ready) { marie.wantStart = false; marieSend({ t: "start", source: "tap" }); }
 };
+// In the app, listen from the start: a conversation woken by "Hey Marie" shows
+// here, and Marie's questions about the route reach this page.
+if (native) { openMarieChannel(); marieSend({ t: "hello" }); }
 async function nav_status() {
   const { statusReport } = navMod || await import("/marie/nav.js");
   return nav.active && nav.snap ? statusReport(nav.snap, { destination: nav.place?.name || "", unit: unit() }) : statusReport(null);

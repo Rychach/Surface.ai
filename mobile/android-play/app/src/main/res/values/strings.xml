@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Surface</string>
-    <string name="asset_statements" translatable="false">[{\"relation\": [\"delegate_permission/common.handle_all_urls\"], \"target\": {\"namespace\": \"web\", \"site\": \"https://surface-marie.fly.dev\"}}]</string>
+    <string name="listener_label">Surface: read notifications and control music when you ask Marie</string>
+    <string name="channel_name">Marie</string>
+    <string name="channel_about">Shows when Surface is listening for \"Hey Marie\" or in a conversation.</string>
 </resources>
