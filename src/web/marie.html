@@ -9,15 +9,11 @@
 <link rel="manifest" href="/marie/manifest.webmanifest">
 <link rel="icon" href="/marie/icon-192.png">
 <link rel="apple-touch-icon" href="/marie/icon-192.png">
+<link rel="stylesheet" href="/marie/tokens.css">
 <style>
-  :root {
-    --bg: #0b0b0f; --surface: #16161c; --surface-2: #1f1f27; --line: #2a2a34;
-    --text: #f4f4f6; --muted: #a2a2b0; --accent: #e8453c; --accent-soft: rgba(232, 69, 60, 0.16);
-    --ok: #35c27a; --warn: #f0a63a; --radius: 18px;
-  }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
-    font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    font: 16px/1.45 var(--font); }
   body { display: flex; flex-direction: column; min-height: 100dvh;
     padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
   button, input { font: inherit; color: inherit; }
@@ -28,6 +24,7 @@
   .brand img { width: 30px; height: 30px; border-radius: 9px; }
   .brand small { display: block; font-weight: 500; font-size: 12px; color: var(--muted); letter-spacing: .4px; }
   .icon-btn { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; font-size: 14px; }
+  .icon-btn[aria-pressed=true] { border-color: var(--text); background: var(--surface-3); }
   main { flex: 1; display: flex; flex-direction: column; padding: 8px 16px 16px; gap: 14px; max-width: 560px; width: 100%; margin: 0 auto; }
 
   /* Sign in */
@@ -41,9 +38,9 @@
   input[type=text], input[type=email], input[type=password], input[type=number] {
     width: 100%; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 13px 14px; outline: none; }
   input:focus { border-color: var(--accent); }
-  .primary { width: 100%; margin-top: 16px; background: var(--accent); border: 0; border-radius: 14px; padding: 14px; font-weight: 700; font-size: 17px; }
+  .primary { width: 100%; margin-top: 16px; background: var(--accent); color: var(--on-accent); border: 0; border-radius: 14px; padding: 14px; font-weight: 700; font-size: 17px; }
   .primary:disabled { opacity: .55; }
-  .error { color: #ff8a80; font-size: 14px; margin-top: 10px; min-height: 1em; }
+  .error { color: var(--danger); font-size: 14px; margin-top: 10px; min-height: 1em; }
   .setup { background: var(--bg); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-top: 12px; }
   .setup h2 { font-size: 17px; margin: 0 0 6px; }
   .setup p { margin: 0 0 10px; font-size: 14px; }
@@ -62,7 +59,7 @@
   .mic { position: relative; width: 148px; height: 148px; border-radius: 50%; border: 2px solid var(--accent);
     background: var(--surface); display: grid; place-items: center; box-shadow: 0 12px 40px rgba(0,0,0,.45); }
   .mic svg { width: 58px; height: 58px; fill: var(--text); }
-  .mic.live { background: var(--accent); border-color: var(--accent); }
+  .mic.live { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
   .mic.busy { opacity: .7; }
   .status { font-size: 22px; font-weight: 700; }
   .hint { color: var(--muted); font-size: 14px; text-align: center; min-height: 1.4em; }
@@ -183,6 +180,13 @@
         <button class="icon-btn hidden" id="phoneAccess">Allow access</button>
       </div>
     </div>
+    <h2 style="margin-top:22px">Appearance</h2>
+    <p class="sub">Surface follows your phone's light or dark setting unless you pick one.</p>
+    <div class="row" id="themePick" role="group" aria-label="Appearance">
+      <button class="icon-btn" data-theme-choice="system" aria-pressed="false">Same as phone</button>
+      <button class="icon-btn" data-theme-choice="light" aria-pressed="false">Light</button>
+      <button class="icon-btn" data-theme-choice="dark" aria-pressed="false">Dark</button>
+    </div>
     <h2 style="margin-top:22px">Music</h2>
     <p class="sub" id="musicNote">Ask Marie "what song is this?"</p>
     <div class="row">
@@ -216,7 +220,7 @@
 <div class="toast hidden" id="toast" role="status"></div>
 
 <script type="module">
-import { clearRiderData, ownerId, mapsLink, native } from "/marie/app.js";
+import { clearRiderData, ownerId, mapsLink, native, theme } from "/marie/app.js";
 import { createCall, connectCall } from "/marie/call-core.js";
 import { statusReport } from "/marie/nav.js";
 
@@ -642,6 +646,9 @@ $("signOutEverywhere").onclick = async () => {
 };
 $("openMemory").onclick = () => { $("memorySheet").classList.remove("hidden"); $("preferredName").value = state.preferredName; loadMemory(); loadMusic(); loadPhoneSettings(); };
 $("closeMemory").onclick = () => $("memorySheet").classList.add("hidden");
+const showTheme = () => { for (const button of $("themePick").querySelectorAll("button")) button.setAttribute("aria-pressed", String(button.dataset.themeChoice === theme.get())); };
+for (const button of $("themePick").querySelectorAll("button")) button.onclick = () => { theme.set(button.dataset.themeChoice); showTheme(); };
+showTheme();
 $("memorySheet").onclick = (event) => { if (event.target === $("memorySheet")) $("memorySheet").classList.add("hidden"); };
 $("forgetAll").onclick = async () => {
   if (!confirm("Forget everything Marie knows about you? This can't be undone.")) return;

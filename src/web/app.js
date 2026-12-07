@@ -209,13 +209,13 @@ function addNavigation() {
   const style = document.createElement("style");
   style.textContent = `
     #surfaceNav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 1000; display: flex; justify-content: center;
-      background: rgba(15, 15, 20, .94); backdrop-filter: blur(10px); border-top: 1px solid #2a2a34; padding-bottom: env(safe-area-inset-bottom); }
+      background: color-mix(in srgb, var(--surface) 94%, transparent); backdrop-filter: blur(10px); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
     #surfaceNav a { flex: 1; max-width: 150px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 4px 7px;
-      color: #a2a2b0; text-decoration: none; font: 600 11px/1.2 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-    #surfaceNav a[aria-current=page] { color: #f4f4f6; }
-    #surfaceNav a[aria-current=page] svg { fill: #e8453c; }
+      color: var(--muted); text-decoration: none; font: 600 14px/1.2 var(--font); }
+    #surfaceNav a[aria-current=page] { color: var(--text); }
+    #surfaceNav a[aria-current=page] svg { fill: var(--accent); }
     #surfaceNav svg { width: 22px; height: 22px; fill: currentColor; }
-    #surfaceNav a:focus-visible { outline: 2px solid #e8453c; outline-offset: -2px; border-radius: 8px; }
+    #surfaceNav a:focus-visible { outline: 3px solid var(--info); outline-offset: -2px; border-radius: 8px; }
     body { padding-bottom: calc(58px + env(safe-area-inset-bottom)) !important; }
     #toast { bottom: calc(72px + env(safe-area-inset-bottom)) !important; }`;
   document.head.append(style);
@@ -232,6 +232,25 @@ function addNavigation() {
   document.body.append(nav);
 }
 if (document.body) addNavigation(); else document.addEventListener("DOMContentLoaded", addNavigation);
+
+// ---- Theme ------------------------------------------------------------------------
+// The page follows the phone's light or dark setting unless the rider picks one (Marie's settings).
+// tokens.css holds both sets of colours; this only sets data-theme on <html> and the browser bar colour.
+export const theme = {
+  get: () => { const value = store.get("surface.theme", "system"); return value === "light" || value === "dark" ? value : "system"; },
+  set(value) { store.set("surface.theme", value); theme.apply(); },
+  apply() {
+    const value = theme.get(), root = document.documentElement;
+    if (value === "system") delete root.dataset.theme; else root.dataset.theme = value;
+    const bar = document.querySelector('meta[name="theme-color"]'), bg = getComputedStyle(root).getPropertyValue("--bg").trim();
+    if (bar && bg) bar.content = bg;
+  },
+};
+if (typeof document !== "undefined") {
+  theme.apply();
+  if (typeof matchMedia === "function") matchMedia("(prefers-color-scheme: light)").addEventListener("change", () => theme.apply());
+  addEventListener("storage", (event) => { if (event.key === "surface.theme") theme.apply(); });
+}
 
 // ---- A page left open across a deploy -------------------------------------------
 // It keeps its old code and its old security-policy header, and that has broken a call.

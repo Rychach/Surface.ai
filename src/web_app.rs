@@ -32,6 +32,12 @@ const LEAFLET_CSS: &str = include_str!("web/vendor/leaflet-1.9.4.css");
 const THREE_JS: &str = include_str!("web/vendor/three-0.169.0.module.min.js");
 const MANIFEST: &str = include_str!("web/marie.webmanifest");
 const SERVICE_WORKER: &str = include_str!("web/marie-sw.js");
+// Design tokens (colours, type, spacing; dark and light) and the two typefaces, both under the
+// SIL Open Font License (texts beside the files). Served from here because `font-src` is 'self'.
+const TOKENS_CSS: &str = include_str!("web/tokens.css");
+const FONT_BODY: &[u8] = include_bytes!("web/vendor/fonts/manrope-400-700.woff2");
+const FONT_HEAD_600: &[u8] = include_bytes!("web/vendor/fonts/barlowsemicondensed-600.woff2");
+const FONT_HEAD_700: &[u8] = include_bytes!("web/vendor/fonts/barlowsemicondensed-700.woff2");
 const VAPI_SDK: &str = include_str!("web/vendor/vapi-web-2.7.1.js");
 // The Android app (a thin wrapper around these pages), for installing on a
 // phone directly. The same build is what goes to Google Play.
@@ -153,7 +159,7 @@ static BUILD_ID: LazyLock<String> = LazyLock::new(|| {
     use base64::Engine;
     use sha2::{Digest, Sha256};
     let mut hash = Sha256::new();
-    for part in [PAGE, GARAGE_PAGE, RIDE_PAGE, CALL_PAGE, COMMUNITY_PAGE, APP_JS, CALL_CORE_JS, NAV_JS, SERVICE_WORKER] {
+    for part in [PAGE, GARAGE_PAGE, RIDE_PAGE, CALL_PAGE, COMMUNITY_PAGE, APP_JS, CALL_CORE_JS, NAV_JS, SERVICE_WORKER, TOKENS_CSS, APP_CSS] {
         hash.update(part.as_bytes());
     }
     for policy in [&MARIE_POLICY, &GARAGE_POLICY, &RIDE_POLICY, &CALL_POLICY, &COMMUNITY_POLICY] {
@@ -194,6 +200,10 @@ pub fn asset(request_line: &str) -> Option<Asset> {
         "/marie/three.js" => ("text/javascript; charset=utf-8", "public, max-age=86400", THREE_JS.as_bytes()),
         "/marie/manifest.webmanifest" => ("application/manifest+json", "no-cache", MANIFEST.as_bytes()),
         "/marie/version" => ("text/plain; charset=utf-8", "no-store", BUILD_ID.as_bytes()),
+        "/marie/tokens.css" => ("text/css; charset=utf-8", "no-cache", TOKENS_CSS.as_bytes()),
+        "/marie/fonts/manrope.woff2" => ("font/woff2", "public, max-age=604800", FONT_BODY),
+        "/marie/fonts/barlow-semi-condensed-600.woff2" => ("font/woff2", "public, max-age=604800", FONT_HEAD_600),
+        "/marie/fonts/barlow-semi-condensed-700.woff2" => ("font/woff2", "public, max-age=604800", FONT_HEAD_700),
         "/marie/sw.js" => ("text/javascript; charset=utf-8", "no-cache", SERVICE_WORKER.as_bytes()),
         "/marie/vapi.js" => ("text/javascript; charset=utf-8", "public, max-age=86400", VAPI_SDK.as_bytes()),
         "/download/surface.apk" => ("application/vnd.android.package-archive", "no-cache", ANDROID_APP),
@@ -287,7 +297,7 @@ mod tests {
         assert!(SERVICE_WORKER.contains("event.request.mode === \"navigate\""));
         assert!(APP_JS.contains("/marie/version"));
         // Every other asset, page or file, stays unframeable.
-        for path in ["/marie/", "/marie/ride", "/marie/garage", "/marie/community", "/marie/privacy", "/marie/app.js", "/marie/call-core.js", "/marie/nav.js", "/marie/vapi.js", "/marie/app.css", "/marie/sw.js", "/marie/icon-192.png", "/.well-known/assetlinks.json"] {
+        for path in ["/marie/", "/marie/ride", "/marie/garage", "/marie/community", "/marie/privacy", "/marie/app.js", "/marie/call-core.js", "/marie/nav.js", "/marie/vapi.js", "/marie/app.css", "/marie/tokens.css", "/marie/fonts/manrope.woff2", "/marie/fonts/barlow-semi-condensed-600.woff2", "/marie/fonts/barlow-semi-condensed-700.woff2", "/marie/sw.js", "/marie/icon-192.png", "/.well-known/assetlinks.json"] {
             let other = asset(&format!("GET {path} HTTP/1.1")).expect(path);
             assert!(!other.frameable, "{path}");
             assert!(!other.content_security_policy.contains("frame-ancestors 'self'"), "{path}");
