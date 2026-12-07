@@ -111,7 +111,9 @@ fn page_policy(page: &str, voice: bool) -> String {
             " media-src 'self' blob:; worker-src 'self' blob:; frame-src https://*.daily.co; report-uri /api/csp-report;",
         )
     } else {
-        ("Content-Security-Policy", "", "", " worker-src 'self';")
+        // `media-src blob:` lets the Garage read frames from a video the rider picks;
+        // the video never leaves the page.
+        ("Content-Security-Policy", "", "", " media-src 'self' blob:; worker-src 'self';")
     };
     format!(
         "{name}: default-src 'self'; script-src 'self' 'sha256-{hash}'{script_extra}; style-src 'self' 'unsafe-inline'; \
@@ -184,6 +186,8 @@ mod tests {
         assert!(std::str::from_utf8(asset("GET /marie/leaflet.js HTTP/1.1").unwrap().body).unwrap().contains("Leaflet 1.9.4"));
         let garage = asset("GET /marie/garage HTTP/1.1").expect("garage page");
         assert!(std::str::from_utf8(garage.body).unwrap().contains("import(\"/marie/three.js\")"));
+        // The rider's own 360° view is made from a video they pick, not photos.
+        assert!(std::str::from_utf8(garage.body).unwrap().contains("id=\"videoFile\" accept=\"video/*\""));
         assert!(asset("GET /marie/three.js HTTP/1.1").unwrap().content_type.starts_with("text/javascript"));
     }
 
@@ -198,6 +202,8 @@ mod tests {
             for needed in ["default-src 'self'", "object-src 'none'", "frame-ancestors 'none'", "base-uri 'none'"] {
                 assert!(policy.contains(needed), "{path} policy lacks {needed}");
             }
+            // The Garage reads frames from a video the rider picks, as a blob.
+            assert!(policy.contains("media-src 'self' blob:"), "{path}");
             assert!(!policy.contains("'unsafe-inline'; img") || policy.contains("style-src 'self' 'unsafe-inline'"));
             assert!(!policy.split("script-src").nth(1).unwrap().split(';').next().unwrap().contains("unsafe"), "{path}: scripts must not allow unsafe sources");
             // The hash in the policy is the hash of the script actually in the page.

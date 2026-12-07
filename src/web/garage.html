@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b0b0f">
-<meta name="description" content="Your motorcycle in 3D, with its maintenance and repairs pinned to each part.">
+<meta name="description" content="Your own motorcycle in 360°, made from your video, with its maintenance and repairs pinned to each part.">
 <title>Garage · Surface</title>
 <link rel="manifest" href="/marie/manifest.webmanifest">
 <link rel="icon" href="/marie/icon-192.png">
@@ -87,13 +87,33 @@
   .error { color: #ff8a80; font-size: 14px; min-height: 1em; margin-top: 8px; }
   .view { display: flex; flex-direction: column; gap: 14px; }
   #spin { cursor: grab; }
-  /* With photos in it, the stage is a bright studio, like a maker's 360° view. */
+  #spin.labelling { cursor: crosshair; }
+  /* With a view in it, the stage is a bright studio, like a maker's 360° view. */
   #spin.studio { background: radial-gradient(ellipse at 50% 42%, #ffffff 0%, #f1f2f5 55%, #d6dae0 100%); }
   #spin.studio .tip { color: #4a4d55; }
+  #spin .tip { left: auto; right: 12px; top: 14px; bottom: auto; }
   #spin .ring { position: absolute; left: 50%; bottom: 6px; width: min(74%, 440px); transform: translateX(-50%); color: #23252b; opacity: .6; pointer-events: none; }
-  #spin img { width: 100%; height: 100%; object-fit: contain; user-select: none; -webkit-user-drag: none; pointer-events: none; display: block; }
+  /* The picture and its part labels turn and zoom together. */
+  #spinStage { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); transition: transform .35s ease; --inv: 1; }
+  #spinStage img { width: 100%; height: 100%; user-select: none; -webkit-user-drag: none; pointer-events: none; display: block; }
   #spin .fallback { flex-direction: column; gap: 12px; }
-  #spin .fallback p { margin: 0; max-width: 34ch; }
+  #spin .fallback p { margin: 0; max-width: 38ch; }
+  .pin { position: absolute; width: 32px; height: 32px; margin: -16px 0 0 -16px; padding: 0; border: 0; border-radius: 50%; background: none;
+    transform: scale(var(--inv)); touch-action: none; }
+  .pin::before { content: ""; position: absolute; inset: 8px; border-radius: 50%; border: 2px solid #fff; background: #4a4a58; box-shadow: 0 1px 5px rgba(0, 0, 0, .65); }
+  .pin.repair::before { background: var(--accent); } .pin.due::before { background: var(--warn); } .pin.ok::before { background: var(--ok); }
+  .pin.current::before { inset: 5px; box-shadow: 0 0 0 4px rgba(255, 255, 255, .5), 0 1px 5px rgba(0, 0, 0, .65); }
+  .pin.faint { opacity: .5; }
+  .pin span { position: absolute; left: 30px; top: 50%; transform: translateY(-50%); white-space: nowrap; pointer-events: none;
+    background: rgba(11, 11, 15, .84); border: 1px solid rgba(255, 255, 255, .28); border-radius: 8px; padding: 2px 7px; font-size: 12px; font-weight: 600; color: #fff; }
+  .pin.left span { left: auto; right: 30px; }
+  .pin:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+  @media (prefers-reduced-motion: reduce) { #spinStage { transition: none; } }
+  #clip video { width: 100%; height: 100%; object-fit: contain; display: block; background: #000; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  progress { width: 100%; accent-color: var(--accent); }
+  .wrap { flex-wrap: wrap; }
+  .wrap > button { flex: 1 1 auto; }
   .tabs { display: flex; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 4px; }
   .tabs button { flex: 1; border: 0; background: transparent; padding: 10px 6px; border-radius: 10px; color: var(--muted); font-weight: 600; }
   .tabs button[aria-selected=true] { background: var(--accent-soft); color: var(--text); }
@@ -121,11 +141,14 @@
 <div class="layout">
   <div class="viewer-col">
     <div class="tabs" role="tablist" aria-label="How to see your motorcycle" style="margin-bottom:10px">
+      <button type="button" role="tab" id="showMine" aria-controls="spin" aria-selected="false">Your bike</button>
       <button type="button" role="tab" id="showModel" aria-controls="viewer" aria-selected="true">3D model</button>
-      <button type="button" role="tab" id="showPhotos" aria-controls="spin" aria-selected="false">360° view</button>
     </div>
-    <div class="viewer hidden" id="spin" tabindex="0" role="img" aria-label="Your own photos of your motorcycle. Drag, or use the arrow keys, to turn it.">
-      <img id="spinImage" alt="">
+    <div class="viewer hidden" id="spin" tabindex="0" role="group" aria-label="A 360° view of your own motorcycle, made from your video. Drag, or use the arrow keys, to turn it. Labelled parts are buttons.">
+      <div class="hidden" id="spinStage">
+        <img id="spinImage" alt="">
+        <div id="pins"></div>
+      </div>
       <svg class="ring hidden" id="spinRing" viewBox="0 0 400 72" aria-hidden="true">
         <path d="M150 58 C60 53 10 43 10 32 C10 16 95 6 200 6 C305 6 390 16 390 32 C390 43 340 53 250 58" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
         <path d="M139 49 L151 58 L139 67 M261 49 L249 58 L261 67" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
@@ -134,17 +157,47 @@
       <div class="hover hidden" id="spinCount"></div>
       <div class="tip hidden" id="spinTip">Drag to turn</div>
       <div class="fallback" id="spinEmpty">
-        <p>A 360° view of your actual bike. Walk a full circle around it and take 12 to 24 photos from the same distance and height, then add them here in order.</p>
-        <button class="primary" type="button" id="addPhotosFirst">Add photos</button>
+        <p id="spinEmptyText"></p>
+        <button class="primary" type="button" id="addVideoFirst">Add a video</button>
       </div>
     </div>
-    <div class="actions hidden" id="spinActions" style="margin-top:10px">
-      <button class="ghost" type="button" id="addPhotos">Add more photos</button>
-      <button class="ghost" type="button" id="clearPhotos">Remove photos</button>
+    <div class="actions wrap hidden" id="spinActions" style="margin-top:10px">
+      <button class="primary" type="button" id="labelStart">Label parts</button>
+      <button class="ghost" type="button" id="replaceVideo">Replace video</button>
+      <button class="ghost" type="button" id="flipSpin">Turn the other way</button>
+      <button class="ghost" type="button" id="clearSpin">Remove</button>
+    </div>
+    <div class="card hidden" id="labelBar" style="margin-top:10px">
+      <h2 id="labelTitle">Label parts</h2>
+      <p class="sub" id="labelHint" role="status"></p>
+      <div class="parts" id="labelParts"></div>
+      <p class="sub" id="labelLeft" style="margin:10px 0 0"></p>
+      <div class="actions">
+        <button class="primary" type="button" id="labelDone">Done</button>
+        <button class="ghost" type="button" id="labelRemove">Remove label</button>
+      </div>
+    </div>
+    <div class="viewer hidden" id="clip">
+      <video id="clipVideo" muted playsinline preload="auto" aria-label="The video you chose"></video>
+    </div>
+    <div class="card hidden" id="clipTools" style="margin-top:10px">
+      <h2>Mark one full circle</h2>
+      <p class="sub">Slide to the moment you started walking around the bike, and to the moment you were back where you started.</p>
+      <label for="clipStart">Start of the circle: <span id="clipStartAt">0:00</span></label>
+      <input type="range" id="clipStart" min="0" max="1000" value="0">
+      <label for="clipEnd">End of the circle: <span id="clipEndAt">0:00</span></label>
+      <input type="range" id="clipEnd" min="0" max="1000" value="1000">
+      <p class="sub" id="clipLength" style="margin:10px 0 0"></p>
+      <progress class="hidden" id="clipProgress" max="1" value="0" aria-label="Making your 360° view"></progress>
+      <div class="error" id="clipError" role="status"></div>
+      <div class="actions">
+        <button class="primary" type="button" id="clipMake">Make my 360° view</button>
+        <button class="ghost" type="button" id="clipCancel">Cancel</button>
+      </div>
     </div>
     <a class="icon-btn hidden" id="officialView" target="_blank" rel="noopener noreferrer" style="display:block;text-align:center;margin-top:10px"></a>
-    <input type="file" id="photoFiles" accept="image/*" multiple class="hidden" aria-label="Photos of your motorcycle">
-    <p class="sub hidden" id="spinNote" role="status" style="margin:10px 4px 0">Your photos stay on this device. They aren't uploaded, so they won't appear on your other devices.</p>
+    <input type="file" id="videoFile" accept="video/*" class="hidden" aria-label="A video of your motorcycle">
+    <p class="sub hidden" id="spinNote" role="status" style="margin:10px 4px 0"></p>
     <div class="viewer" id="viewer">
       <canvas id="canvas" tabindex="0" aria-label="3D model of your motorcycle. Use the part buttons to select a part."></canvas>
       <div class="hover hidden" id="hover"></div>
@@ -609,6 +662,7 @@ function render() {
     item.append(buttons);
     list.append(item);
   }
+  spin.statuses = statuses;
   loadSpin(bike); showOfficialLink(bike);
   viewer?.setBike(styleOf(bike), colourOf(bike));
   viewer?.paint(statuses, selected);
@@ -617,7 +671,7 @@ function render() {
 
 function select(id) {
   selected = id; closeForm(); render();
-  viewer?.focus(id);
+  viewer?.focus(id); focusSpin(id);
 }
 
 function openForm(kind, title = "") {
@@ -684,11 +738,24 @@ async function showOfficialLink(bike) {
   } catch {}
 }
 
-// ---- My photos: the rider's own 360° view ------------------------------------
-// Photos the rider took of their own bike, shown as a drag-to-turn view.
-// They are kept in this browser's own database and never uploaded.
-const MAX_FRAMES = 48, FRAME_EDGE = 1280;
-const spin = { bikeId: null, frames: [], urls: [], index: 0, view: store.get("marie.garage.view", "model") };
+// ---- Your bike: a 360° view made from the rider's own video --------------------
+// The rider films one walk around their bike. The page takes still frames from
+// that video, here in the browser, and shows them as a drag-to-turn view. The
+// rider then marks where each part is; a label opens that part's log and shows
+// its status. Frames and labels are kept in this browser's own database. The
+// video itself is not kept, and nothing is uploaded.
+const MAX_FRAMES = 72, FRAME_EDGE = 1280, MAX_PINS = 60, MIN_CLIP_S = 2, ZOOM = 1.8;
+const SPIN_NOTE = "Your video isn't uploaded or kept. The still frames made from it, and your part labels, stay on this device, so they won't appear on your other devices.";
+const SPIN_EMPTY = "See your own bike here, with its maintenance pinned to each part. Film one slow walk all the way around it, about 20 to 40 seconds, holding the phone sideways at the same distance and height. Then add the video.";
+const STATUS_MEANING = { repair: "repair needed", due: "maintenance due", ok: "up to date", none: "nothing logged" };
+const savedView = store.get("marie.garage.view", null);
+const spin = {
+  bikeId: null, frames: [], urls: [], pins: [], index: 0,
+  view: savedView === "photos" ? "mine" : savedView,   // "mine" | "model", or null until the rider picks
+  statuses: {}, labelling: false, labelPart: null, zoom: null, turning: null, settle: null, note: "",
+};
+const clip = { url: null, bikeId: null, duration: 0, busy: false, cancelled: false, wanted: null };
+
 const photoStore = (mode) => new Promise((resolve, reject) => {
   const open = indexedDB.open("surface-garage", 1);
   open.onupgradeneeded = () => open.result.createObjectStore("spins");
@@ -696,97 +763,430 @@ const photoStore = (mode) => new Promise((resolve, reject) => {
   open.onsuccess = () => resolve(open.result.transaction("spins", mode).objectStore("spins"));
 });
 const request = (made) => new Promise((resolve, reject) => { made.onsuccess = () => resolve(made.result); made.onerror = () => reject(made.error); });
-async function photosOf(bikeId) { try { return (await request((await photoStore("readonly")).get(bikeId))) || []; } catch { return []; } }
-async function savePhotos(bikeId, frames) {
+// Frames are stored under the bike's id (as the photos of earlier versions
+// were, so those still show); labels under their own key, so moving a label
+// doesn't rewrite every frame.
+const pinsKey = (bikeId) => `pins:${bikeId}`;
+function cleanPins(pins, count) {
+  if (!Array.isArray(pins)) return [];
+  return pins
+    .filter((pin) => pin && PARTS.some((part) => part.id === pin.part) && Number.isInteger(pin.frame) && pin.frame >= 0 && pin.frame < count
+      && pin.x >= 0 && pin.x <= 1 && pin.y >= 0 && pin.y <= 1)
+    .slice(0, MAX_PINS).map(({ part, frame, x, y }) => ({ part, frame, x, y }));
+}
+async function spinOf(bikeId) {
+  try {
+    const spins = await photoStore("readonly");
+    const [frames, pins] = await Promise.all([request(spins.get(bikeId)), request(spins.get(pinsKey(bikeId)))]);
+    const list = Array.isArray(frames) ? frames : [];
+    return { frames: list, pins: cleanPins(pins, list.length) };
+  } catch { return { frames: [], pins: [] }; }
+}
+async function saveSpin(bikeId, frames, pins) {
   const spins = await photoStore("readwrite");
-  await request(frames.length ? spins.put(frames, bikeId) : spins.delete(bikeId));
+  const writes = frames.length ? [spins.put(frames, bikeId), spins.put(pins, pinsKey(bikeId))] : [spins.delete(bikeId), spins.delete(pinsKey(bikeId))];
+  await Promise.all(writes.map(request));
 }
-// A phone photo is several megabytes; a frame of the spin needn't be.
-async function shrink(file) {
-  const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
-  const scale = Math.min(1, FRAME_EDGE / Math.max(bitmap.width, bitmap.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(bitmap.width * scale); canvas.height = Math.round(bitmap.height * scale);
-  canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close?.();
-  return new Promise((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("unreadable"))), "image/jpeg", 0.82));
+async function savePins() {
+  try { await request((await photoStore("readwrite")).put(spin.pins, pinsKey(spin.bikeId))); }
+  catch { setNote("That label couldn't be saved: this browser's storage is full or turned off."); }
 }
+
+const frameGap = (a, b, count) => { const gap = Math.abs(a - b) % count; return Math.min(gap, count - gap); };
+// A label is placed on one frame. It stays up for a few degrees either side.
+const nearFrames = () => Math.floor(spin.urls.length / 30);
+const mineShown = () => (spin.view ?? (spin.urls.length ? "mine" : "model")) === "mine";
+function setNote(text) { spin.note = text; $("spinNote").textContent = text || SPIN_NOTE; }
+function setView(view) { spin.view = view; store.set("marie.garage.view", view); }
+
 function showFrame(index) {
   const count = spin.urls.length;
   if (!count) return;
   spin.index = ((index % count) + count) % count;
   $("spinImage").src = spin.urls[spin.index];
-  $("spinImage").alt = `Your motorcycle, photo ${spin.index + 1} of ${count}`;
-  $("spinCount").textContent = `${spin.index + 1} / ${count}`;
+  $("spinImage").alt = `Your motorcycle, view ${spin.index + 1} of ${count}`;
+  showCaption(); renderPins();
 }
+function showCaption() {
+  const count = spin.urls.length;
+  $("spinCount").textContent = spin.labelling && spin.labelPart ? `Label: ${partName(spin.labelPart)}` : count ? `${Math.round((spin.index * 360) / count)}°` : "";
+}
+// The picture is fitted inside the stage; labels are placed as fractions of it.
+function layoutStage() {
+  const image = $("spinImage"), box = $("spin"), stage = $("spinStage");
+  if (!image.naturalWidth || !box.clientWidth) return;
+  const fit = Math.min(box.clientWidth / image.naturalWidth, box.clientHeight / image.naturalHeight);
+  stage.style.width = `${image.naturalWidth * fit}px`; stage.style.height = `${image.naturalHeight * fit}px`;
+  applyZoom();
+}
+function applyZoom() {
+  const stage = $("spinStage"), box = $("spin"), width = stage.offsetWidth, height = stage.offsetHeight;
+  let scale = 1, dx = 0, dy = 0;
+  if (spin.zoom && width && height) {
+    scale = ZOOM;
+    // Bring the label to the middle, without pulling the picture's edge inside the stage.
+    const limitX = Math.max(0, (width * scale - box.clientWidth) / 2), limitY = Math.max(0, (height * scale - box.clientHeight) / 2);
+    dx = Math.max(-limitX, Math.min(limitX, (0.5 - spin.zoom.x) * width * scale));
+    dy = Math.max(-limitY, Math.min(limitY, (0.5 - spin.zoom.y) * height * scale));
+  }
+  stage.style.transform = `translate(-50%, -50%) translate(${dx}px, ${dy}px) scale(${scale})`;
+  stage.style.setProperty("--inv", String(1 / scale));
+  $("spinRing").style.opacity = spin.zoom ? "0" : "";
+  // Name tags are fitted to the stage's edge, which moves as the zoom settles.
+  clearTimeout(spin.settle); spin.settle = setTimeout(renderPins, 400);
+}
+$("spinImage").addEventListener("load", layoutStage);
+if ("ResizeObserver" in window) new ResizeObserver(layoutStage).observe($("spin"));
+
+function stopTurning() { clearInterval(spin.turning); spin.turning = null; }
+// Turn to a frame the short way round, in a few quick steps.
+function turnTo(frame, then) {
+  stopTurning();
+  const count = spin.urls.length;
+  if (!count) return;
+  let delta = (((frame - spin.index) % count) + count) % count;
+  if (delta > count / 2) delta -= count;
+  if (!delta || matchMedia("(prefers-reduced-motion: reduce)").matches) { showFrame(frame); return then?.(); }
+  const direction = Math.sign(delta); let left = Math.abs(delta);
+  const stride = Math.ceil(left / 18);
+  spin.turning = setInterval(() => {
+    const step = Math.min(stride, left); left -= step;
+    showFrame(spin.index + direction * step);
+    if (!left) { stopTurning(); then?.(); }
+  }, 24);
+}
+
+// ---- Part labels on the view -------------------------------------------------
+function renderPins() {
+  const layer = $("pins"); layer.replaceChildren();
+  const count = spin.urls.length;
+  if (!count) return;
+  const near = nearFrames(), current = spin.labelling ? spin.labelPart : selected;
+  for (const pin of spin.pins) {
+    const gap = frameGap(pin.frame, spin.index, count);
+    if (gap > near) continue;
+    const status = spin.statuses[pin.part] || "none";
+    const button = el("button", `pin ${status}${gap ? " faint" : ""}${pin.part === current ? " current" : ""}${pin.x > 0.62 ? " left" : ""}`);
+    button.type = "button"; button.style.left = `${pin.x * 100}%`; button.style.top = `${pin.y * 100}%`;
+    button.setAttribute("aria-label", `${partName(pin.part)}: ${STATUS_MEANING[status]}`);
+    if (!gap || pin.part === current) button.append(el("span", "", partName(pin.part)));
+    button.onclick = () => {
+      if (spin.labelling) { spin.labelPart = pin.part; renderLabelBar(); showCaption(); renderPins(); }
+      else select(pin.part);   // opens the part's log; select() turns and zooms the view to it
+    };
+    layer.append(button);
+  }
+  // A name tag that would cover another label is flipped to the other side, or
+  // left off. The chosen part's tag is placed first, so it always shows.
+  const stage = $("spin").getBoundingClientRect();
+  const taken = [...layer.children].map((owner) => {
+    const box = owner.getBoundingClientRect(), inset = box.width / 4;
+    return { owner, left: box.left + inset, right: box.right - inset, top: box.top + inset, bottom: box.bottom - inset };
+  });
+  const rank = (button) => (button.classList.contains("current") ? 0 : button.classList.contains("faint") ? 2 : 1);
+  for (const button of [...layer.children].filter((each) => each.firstChild).sort((a, b) => rank(a) - rank(b))) {
+    const tag = button.firstChild;
+    const clear = () => {
+      const box = tag.getBoundingClientRect();
+      return box.left >= stage.left && box.right <= stage.right
+        && !taken.some((other) => other.owner !== button && box.left < other.right && box.right > other.left && box.top < other.bottom && box.bottom > other.top);
+    };
+    if (!clear()) { button.classList.toggle("left"); if (!clear()) { tag.remove(); continue; } }
+    const box = tag.getBoundingClientRect();
+    taken.push({ owner: button, left: box.left, right: box.right, top: box.top, bottom: box.bottom });
+  }
+}
+const pinsOf = (part) => spin.pins.filter((pin) => pin.part === part)
+  .sort((a, b) => frameGap(a.frame, spin.index, spin.urls.length) - frameGap(b.frame, spin.index, spin.urls.length));
+const nextUnlabelled = () => PARTS.find((part) => !spin.pins.some((pin) => pin.part === part.id))?.id || null;
+// Called when a part is picked anywhere on the page: show it on the rider's bike.
+function focusSpin(id) {
+  if (!spin.urls.length) return;
+  if (spin.labelling) { if (id) { spin.labelPart = id; showLabelPart(); } return; }
+  spin.zoom = null;
+  if (!id) { setNote(""); stopTurning(); return applyZoom(); }
+  const [pin] = pinsOf(id);
+  if (!pin) { applyZoom(); return setNote(`${partName(id)} isn't labelled on your bike yet. Use "Label parts" to mark where it is.`); }
+  setNote("");
+  turnTo(pin.frame, () => { spin.zoom = { x: pin.x, y: pin.y }; applyZoom(); });
+}
+function renderLabelBar() {
+  const open = spin.labelling && mineShown() && spin.urls.length > 0 && clip.url === null;
+  $("labelBar").classList.toggle("hidden", !open);
+  if (!open) return;
+  const chips = $("labelParts"); chips.replaceChildren();
+  for (const part of PARTS) {
+    const count = spin.pins.filter((pin) => pin.part === part.id).length;
+    const chip = el("button", "part-btn", count ? `✓ ${part.name}` : part.name); chip.type = "button";
+    chip.setAttribute("aria-pressed", String(part.id === spin.labelPart));
+    chip.setAttribute("aria-label", `${part.name}: ${count ? `${count} label${count === 1 ? "" : "s"}` : "not labelled yet"}`);
+    chip.onclick = () => { spin.labelPart = part.id; showLabelPart(); };
+    chips.append(chip);
+  }
+  const name = partName(spin.labelPart), has = spin.pins.some((pin) => pin.part === spin.labelPart);
+  const done = PARTS.filter((part) => spin.pins.some((pin) => pin.part === part.id)).length;
+  $("labelTitle").textContent = `Label: ${name}`;
+  $("labelHint").textContent = has
+    ? "This part has a label. Tap the picture to move it, or turn to another side and tap to add one there."
+    : "Turn the bike until you can see this part clearly, then tap it.";
+  $("labelLeft").textContent = done === PARTS.length ? "Every part is labelled." : `${done} of ${PARTS.length} parts labelled. You can leave out any you can't see.`;
+  $("labelRemove").disabled = !has;
+}
+// Turn to the chosen part's label, if it has one.
+function showLabelPart() {
+  renderLabelBar(); showCaption();
+  const [pin] = pinsOf(spin.labelPart);
+  if (pin) turnTo(pin.frame); else renderPins();
+}
+function placePin(x, y) {
+  const part = spin.labelPart, count = spin.urls.length;
+  if (!part || !count) return;
+  const first = !spin.pins.some((pin) => pin.part === part);
+  // On this side of the bike the part's label moves; a new side gets its own.
+  const here = spin.pins.find((pin) => pin.part === part && frameGap(pin.frame, spin.index, count) <= nearFrames());
+  if (here) Object.assign(here, { frame: spin.index, x, y });
+  else if (spin.pins.length >= MAX_PINS) return setNote(`A bike holds ${MAX_PINS} labels. Remove one before adding another.`);
+  else spin.pins.push({ part, frame: spin.index, x, y });
+  setNote("");
+  if (first) spin.labelPart = nextUnlabelled() || part;   // on to the next part that has none
+  renderLabelBar(); showCaption(); renderPins();
+  savePins();
+}
+$("labelStart").onclick = () => {
+  spin.labelling = true; spin.zoom = null; stopTurning();
+  spin.labelPart = selected || nextUnlabelled() || PARTS[0].id;
+  setNote(""); renderSpin(); applyZoom(); showLabelPart();
+};
+$("labelDone").onclick = () => { spin.labelling = false; spin.labelPart = null; renderSpin(); if (selected) focusSpin(selected); };
+$("labelRemove").onclick = () => {
+  const [pin] = pinsOf(spin.labelPart);
+  if (!pin) return;
+  spin.pins = spin.pins.filter((other) => other !== pin);
+  renderLabelBar(); renderPins(); savePins();
+};
+
+// ---- Showing the right view --------------------------------------------------
 function renderSpin() {
-  const photos = spin.view === "photos", has = spin.urls.length > 0, bike = activeBike();
-  $("showModel").setAttribute("aria-selected", String(!photos)); $("showPhotos").setAttribute("aria-selected", String(photos));
-  $("viewer").classList.toggle("hidden", photos); $("legend").classList.toggle("hidden", photos); $("modelPick").classList.toggle("hidden", photos);
-  $("spin").classList.toggle("hidden", !photos); $("spinNote").classList.toggle("hidden", !photos);
-  $("spinActions").classList.toggle("hidden", !photos || !has);
-  $("spinEmpty").classList.toggle("hidden", has); $("spinImage").classList.toggle("hidden", !has);
+  const mine = mineShown(), has = spin.urls.length > 0, bike = activeBike(), clipping = clip.url !== null;
+  $("showMine").setAttribute("aria-selected", String(mine)); $("showModel").setAttribute("aria-selected", String(!mine));
+  $("showMine").disabled = $("showModel").disabled = clipping;
+  $("viewer").classList.toggle("hidden", mine || clipping); $("modelPick").classList.toggle("hidden", mine || clipping);
+  $("legend").classList.toggle("hidden", clipping || (mine && !spin.pins.length));
+  $("spin").classList.toggle("hidden", !mine || clipping); $("spinNote").classList.toggle("hidden", !mine || clipping);
+  $("spinActions").classList.toggle("hidden", !mine || !has || clipping || spin.labelling);
+  $("spinEmpty").classList.toggle("hidden", has); $("spinStage").classList.toggle("hidden", !has);
   $("spinCount").classList.toggle("hidden", !has); $("spinTip").classList.toggle("hidden", spin.urls.length < 2);
-  $("spin").classList.toggle("studio", has); $("spinRing").classList.toggle("hidden", spin.urls.length < 2);
-  $("addPhotosFirst").disabled = !bike;
-  if (!bike) $("spinEmpty").firstElementChild.textContent = "Add a motorcycle to your paddock first, then you can add your own photos of it.";
+  $("spinTip").textContent = spin.labelling ? "Drag to turn · tap a part to label it" : spin.pins.length ? "Drag to turn · tap a label" : "Drag to turn";
+  $("spin").classList.toggle("studio", has); $("spin").classList.toggle("labelling", spin.labelling && has);
+  $("spinRing").classList.toggle("hidden", spin.urls.length < 2 || spin.labelling);
+  $("flipSpin").classList.toggle("hidden", spin.urls.length < 3);
+  $("addVideoFirst").disabled = !bike;
+  $("spinEmptyText").textContent = bike ? SPIN_EMPTY : "Add a motorcycle to your paddock first, then you can add a video of it.";
+  $("spinNote").textContent = spin.note || SPIN_NOTE;
+  $("clip").classList.toggle("hidden", !clipping); $("clipTools").classList.toggle("hidden", !clipping);
+  renderLabelBar(); showCaption(); renderPins();
+  if (mine && has) layoutStage();
 }
 async function loadSpin(bike) {
   const bikeId = bike?.id || null;
   if (spin.bikeId === bikeId) return renderSpin();
-  spin.bikeId = bikeId;
+  // Another bike: nothing of the last one may stay on screen while this loads.
+  spin.bikeId = bikeId; spin.labelling = false; spin.labelPart = null; spin.zoom = null; spin.note = ""; stopTurning();
   for (const url of spin.urls) URL.revokeObjectURL(url);
-  spin.frames = bikeId ? await photosOf(bikeId) : [];
+  spin.frames = []; spin.urls = []; spin.pins = []; spin.index = 0;
+  $("spinImage").removeAttribute("src");
+  const loaded = bikeId ? await spinOf(bikeId) : { frames: [], pins: [] };
   if (spin.bikeId !== bikeId) return;   // the rider switched bikes while this was loading
+  spin.frames = loaded.frames; spin.pins = loaded.pins;
   spin.urls = spin.frames.map((frame) => URL.createObjectURL(frame));
   showFrame(0); renderSpin();
+  if (selected && mineShown()) focusSpin(selected);
 }
-async function addPhotos(files) {
+$("showMine").onclick = () => { setView("mine"); renderSpin(); };
+$("showModel").onclick = () => { setView("model"); spin.labelling = false; spin.labelPart = null; renderSpin(); };
+$("flipSpin").onclick = async () => {
+  const count = spin.frames.length, bike = activeBike();
+  if (count < 2 || !bike || spin.bikeId !== bike.id) return;
+  const frames = [...spin.frames].reverse(), pins = spin.pins.map((pin) => ({ ...pin, frame: count - 1 - pin.frame }));
+  try { await saveSpin(bike.id, frames, pins); }
+  catch { return setNote("That couldn't be saved: this browser's storage is full or turned off."); }
+  const at = count - 1 - spin.index;
+  spin.bikeId = null; await loadSpin(bike); showFrame(at);
+};
+$("clearSpin").onclick = async () => {
   const bike = activeBike();
-  if (!bike || !files.length) return;
-  // Camera files are named in the order they were taken.
-  const ordered = [...files].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
-  const room = MAX_FRAMES - spin.frames.length;
-  $("spinNote").textContent = `Preparing ${Math.min(ordered.length, room)} photo${ordered.length === 1 ? "" : "s"}…`;
-  const added = []; let skipped = 0;
-  for (const file of ordered.slice(0, Math.max(room, 0))) { try { added.push(await shrink(file)); } catch { skipped++; } }
-  if (activeBike()?.id !== bike.id) return;
-  const frames = [...spin.frames, ...added];
-  try { await savePhotos(bike.id, frames); }
-  catch { $("spinNote").textContent = "These photos couldn't be saved: this browser's storage is full or turned off."; return; }
-  spin.bikeId = null; await loadSpin(bike);
-  const notes = ["Your photos stay on this device. They aren't uploaded, so they won't appear on your other devices."];
-  if (ordered.length > room) notes.unshift(`A spin holds ${MAX_FRAMES} photos, so ${ordered.length - Math.max(room, 0)} were left out.`);
-  if (skipped) notes.unshift(`${skipped} file${skipped === 1 ? " wasn't a photo this browser can read" : "s weren't photos this browser can read"}.`);
-  $("spinNote").textContent = notes.join(" ");
-}
-$("showModel").onclick = () => { spin.view = "model"; store.set("marie.garage.view", "model"); renderSpin(); };
-$("showPhotos").onclick = () => { spin.view = "photos"; store.set("marie.garage.view", "photos"); renderSpin(); };
-$("addPhotosFirst").onclick = $("addPhotos").onclick = () => $("photoFiles").click();
-$("photoFiles").onchange = async () => { const files = [...$("photoFiles").files]; $("photoFiles").value = ""; await addPhotos(files); };
-$("clearPhotos").onclick = async () => {
-  const bike = activeBike();
-  if (!bike || !confirm(`Remove your ${spin.frames.length} photos of ${bikeName(bike)} from this device?`)) return;
-  await savePhotos(bike.id, []).catch(() => {});
+  if (!bike) return;
+  const labels = spin.pins.length ? ` and its ${spin.pins.length} part label${spin.pins.length === 1 ? "" : "s"}` : "";
+  if (!confirm(`Remove the 360° view of ${bikeName(bike)}${labels} from this device? Your maintenance log is not affected.`)) return;
+  await saveSpin(bike.id, [], []).catch(() => {});
   spin.bikeId = null; await loadSpin(bike);
 };
 {
-  // Drag sideways to turn: one photo for every few pixels.
-  const stage = $("spin"); let last = null, carried = 0;
-  stage.addEventListener("pointerdown", (event) => { if (spin.urls.length < 2) return; stage.setPointerCapture(event.pointerId); last = event.clientX; carried = 0; stage.style.cursor = "grabbing"; });
+  // Drag sideways to turn: one frame for every few pixels. A tap that doesn't
+  // move places a label (while labelling) or zooms back out.
+  const stage = $("spin"); let last = null, carried = 0, down = null;
+  stage.addEventListener("pointerdown", (event) => {
+    if (!spin.urls.length || event.target.closest("button")) return;
+    stopTurning();
+    stage.setPointerCapture(event.pointerId); last = event.clientX; carried = 0;
+    down = { x: event.clientX, y: event.clientY, moved: false };
+  });
   stage.addEventListener("pointermove", (event) => {
     if (last === null) return;
+    if (!down.moved) {
+      if (Math.hypot(event.clientX - down.x, event.clientY - down.y) < 8) return;
+      down.moved = true; stage.style.cursor = "grabbing";
+      if (spin.zoom) { spin.zoom = null; applyZoom(); }
+    }
     carried += event.clientX - last; last = event.clientX;
-    const step = Math.max(6, 220 / spin.urls.length), frames = Math.trunc(carried / step);
+    const step = Math.max(4, 300 / spin.urls.length), frames = Math.trunc(carried / step);
     if (frames) { carried -= frames * step; showFrame(spin.index - frames); }
   });
-  const stop = () => { last = null; stage.style.cursor = ""; };
+  const stop = (event) => {
+    if (last === null) return;
+    const tapped = event.type === "pointerup" && !down.moved;
+    last = null; stage.style.cursor = "";
+    if (!tapped) return;
+    if (spin.labelling) {
+      const box = $("spinStage").getBoundingClientRect();
+      const x = (event.clientX - box.left) / box.width, y = (event.clientY - box.top) / box.height;
+      if (x >= 0 && x <= 1 && y >= 0 && y <= 1) placePin(x, y);
+    } else if (spin.zoom) { spin.zoom = null; applyZoom(); }
+  };
   stage.addEventListener("pointerup", stop); stage.addEventListener("pointercancel", stop);
   stage.addEventListener("keydown", (event) => {
-    if (event.key === "ArrowLeft") { event.preventDefault(); showFrame(spin.index - 1); }
-    if (event.key === "ArrowRight") { event.preventDefault(); showFrame(spin.index + 1); }
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault(); stopTurning();
+    if (spin.zoom) { spin.zoom = null; applyZoom(); }
+    showFrame(spin.index + (event.key === "ArrowLeft" ? -1 : 1));
+    if (!stage.contains(document.activeElement)) stage.focus({ preventScroll: true });   // the label that had focus has turned away
   });
 }
+
+// ---- From a video to the view ------------------------------------------------
+const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
+const clipTime = (id) => (Number($(id).value) / 1000) * clip.duration;
+// About twelve views for each second of walking, up to a full set.
+const frameCount = (seconds) => Math.max(12, Math.min(MAX_FRAMES, Math.round(seconds * 12)));
+const waitFor = (video, good, seconds) => new Promise((resolve, reject) => {
+  const finish = (action) => { clearTimeout(timer); video.removeEventListener(good, passed); video.removeEventListener("error", failed); action(); };
+  const passed = () => finish(resolve), failed = () => finish(() => reject(new Error("unreadable")));
+  const timer = setTimeout(failed, seconds * 1000);
+  video.addEventListener(good, passed); video.addEventListener("error", failed);
+});
+async function seekTo(video, time) {
+  const arrived = waitFor(video, "seeked", 15);
+  video.currentTime = Math.max(0, Math.min(time, video.duration - 0.05));
+  await arrived;
+  // Give the browser a moment to put the frame it found on screen.
+  await new Promise((resolve) => { const timer = setTimeout(resolve, 80); requestAnimationFrame(() => { clearTimeout(timer); resolve(); }); });
+}
+const toJpeg = (canvas) => new Promise((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("unreadable"))), "image/jpeg", 0.82));
+
+function closeClip() {
+  const video = $("clipVideo");
+  video.pause(); video.removeAttribute("src"); video.load();
+  if (clip.url) URL.revokeObjectURL(clip.url);
+  Object.assign(clip, { url: null, bikeId: null, duration: 0, busy: false, cancelled: false, wanted: null });
+  renderSpin();
+}
+function renderClip() {
+  $("clipStartAt").textContent = clock(clipTime("clipStart")); $("clipEndAt").textContent = clock(clipTime("clipEnd"));
+  const seconds = clipTime("clipEnd") - clipTime("clipStart");
+  if (!clip.busy) $("clipLength").textContent = `${Math.round(seconds)} seconds of video, which makes ${frameCount(seconds)} views of your bike.`;
+  $("clipStart").disabled = $("clipEnd").disabled = $("clipMake").disabled = clip.busy;
+  $("clipProgress").classList.toggle("hidden", !clip.busy);
+}
+async function openClip(file) {
+  const bike = activeBike();
+  if (!bike || !file) return;
+  setView("mine");
+  const video = $("clipVideo");
+  if (clip.url) closeClip();
+  clip.url = URL.createObjectURL(file); clip.bikeId = bike.id;
+  try {
+    const ready = waitFor(video, "loadeddata", 30);
+    video.src = clip.url; video.load();
+    await ready;
+    if (video.duration === Infinity) {
+      // Some recorders leave the length out of the file. Seeking far past the
+      // end makes the browser work it out.
+      const measured = waitFor(video, "durationchange", 20);
+      video.currentTime = 1e7; await measured;
+      await seekTo(video, 0);
+    }
+    if (!Number.isFinite(video.duration) || !video.videoWidth) throw new Error("unreadable");
+  } catch {
+    closeClip();
+    return setNote("This browser couldn't open that video. Record it with this phone's camera, or pick an MP4 file, and try again.");
+  }
+  if (video.duration < MIN_CLIP_S + 1) { closeClip(); return setNote("That video is too short to make a view from. Film one slow walk all the way around the bike."); }
+  clip.duration = video.duration;
+  $("clipStart").value = "0"; $("clipEnd").value = "1000"; $("clipError").textContent = ""; $("clipProgress").value = 0;
+  setNote(""); renderSpin(); renderClip();
+  $("clipTools").scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+// Moving a slider shows that moment of the video.
+function preview(time) {
+  const video = $("clipVideo");
+  if (video.seeking) clip.wanted = time; else video.currentTime = time;
+}
+$("clipVideo").addEventListener("seeked", () => {
+  if (clip.wanted === null || clip.busy) return;
+  const time = clip.wanted; clip.wanted = null; $("clipVideo").currentTime = time;
+});
+for (const id of ["clipStart", "clipEnd"]) {
+  $(id).oninput = () => {
+    // The circle is never shorter than a couple of seconds: the other end gives way.
+    const gap = Math.ceil((MIN_CLIP_S / clip.duration) * 1000);
+    const start = Number($("clipStart").value), end = Number($("clipEnd").value);
+    if (end - start < gap) {
+      if (id === "clipStart") $("clipEnd").value = String(Math.min(1000, start + gap)); else $("clipStart").value = String(Math.max(0, end - gap));
+      if (Number($("clipEnd").value) - Number($("clipStart").value) < gap) $(id).value = String(id === "clipStart" ? 1000 - gap : gap);
+    }
+    renderClip(); preview(clipTime(id));
+  };
+}
+$("clipCancel").onclick = () => { if (clip.busy) clip.cancelled = true; else closeClip(); };
+$("clipMake").onclick = async () => {
+  const bike = paddock.bikes.find((each) => each.id === clip.bikeId), video = $("clipVideo");
+  if (!bike || clip.busy) return;
+  const existing = bike.id === spin.bikeId ? spin.pins.length : (await spinOf(bike.id)).pins.length;
+  if (existing && !confirm(`Replace the current view of ${bikeName(bike)}? Its ${existing} part label${existing === 1 ? "" : "s"} will be removed, because they won't line up with the new video.`)) return;
+  const start = clipTime("clipStart"), seconds = clipTime("clipEnd") - start, count = frameCount(seconds);
+  clip.busy = true; clip.cancelled = false; clip.wanted = null; $("clipError").textContent = ""; renderClip();
+  const scale = Math.min(1, FRAME_EDGE / Math.max(video.videoWidth, video.videoHeight));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(video.videoWidth * scale); canvas.height = Math.round(video.videoHeight * scale);
+  const context = canvas.getContext("2d"), frames = [];
+  try {
+    // The last frame stops one step short of the end, where the circle closes.
+    for (let i = 0; i < count && !clip.cancelled; i++) {
+      $("clipLength").textContent = `Making view ${i + 1} of ${count}…`;
+      await seekTo(video, start + (seconds * i) / count);
+      context.drawImage(video, 0, 0, canvas.width, canvas.height);
+      frames.push(await toJpeg(canvas));
+      $("clipProgress").value = (i + 1) / count;
+    }
+  } catch {
+    clip.busy = false; renderClip();
+    $("clipError").textContent = "This browser couldn't read part of that video. Try a shorter stretch, or record it again.";
+    return;
+  }
+  // Cancelled, or the bike was removed from the paddock while this ran.
+  if (clip.cancelled || !paddock.bikes.includes(bike)) return closeClip();
+  try { await saveSpin(bike.id, frames, []); }
+  catch {
+    clip.busy = false; renderClip();
+    $("clipError").textContent = "The view couldn't be saved: this browser's storage is full or turned off.";
+    return;
+  }
+  closeClip();
+  spin.bikeId = null; await loadSpin(activeBike());
+  if (activeBike()?.id === bike.id) setNote(`Your 360° view is ready. Use "Label parts" to mark where each part is, so its maintenance shows on your bike.`);
+};
+$("addVideoFirst").onclick = $("replaceVideo").onclick = () => $("videoFile").click();
+$("videoFile").onchange = async () => { const [file] = $("videoFile").files; $("videoFile").value = ""; await openClip(file); };
 
 // ---- Which of the four models is shown ---------------------------------------
 for (const style of BIKE_STYLES) {
@@ -827,9 +1227,9 @@ function renderPaddock() {
     if (!isActive) add("Make active", () => { paddock.active_bike = bike.id; selected = null; closeForm(); changed(); });
     add("360° view", () => {
       paddock.active_bike = bike.id; selected = null; closeForm();
-      spin.view = "photos"; store.set("marie.garage.view", "photos");
+      setView("mine");
       changed();
-      $("showPhotos").scrollIntoView({ behavior: "smooth", block: "start" });
+      $("showMine").scrollIntoView({ behavior: "smooth", block: "start" });
     });
     add("Open log", () => { paddock.active_bike = bike.id; selected = null; closeForm(); tab = "maint"; changed(); });
     add("Edit", () => openBikeForm(bike));
@@ -837,7 +1237,7 @@ function renderPaddock() {
       const entries = bike.log.records.length;
       if (!confirm(`Remove ${bikeName(bike)} from your paddock?${entries ? ` Its ${entries} log entr${entries === 1 ? "y" : "ies"} will be deleted too.` : ""}`)) return;
       paddock.bikes = paddock.bikes.filter((other) => other !== bike);
-      savePhotos(bike.id, []).catch(() => {});   // its photos go with it
+      saveSpin(bike.id, [], []).catch(() => {});   // its 360° view and labels go with it
       if (paddock.active_bike === bike.id) paddock.active_bike = paddock.bikes[0]?.id || null;
       selected = null; closeForm(); changed();
     });
