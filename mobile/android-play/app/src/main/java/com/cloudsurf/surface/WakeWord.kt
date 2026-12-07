@@ -8,6 +8,7 @@ import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.util.Log
 
 /**
  * Listens for "Hey Marie" with Android's on-device speech recognizer, so
@@ -40,37 +41,59 @@ class WakeListener(
         }
     }
 
+    /**
+     * One recognizer is kept and asked to listen again each time it finishes
+     * (it stops by itself after a few seconds of quiet). Making a new one for
+     * every round does not work: the phone's speech service reports itself
+     * busy or disconnected and never listens again. It is only rebuilt when
+     * the connection to that service is really lost.
+     */
     private fun listen() {
         if (!running) return
-        destroy()
-        val created = try { SpeechRecognizer.createOnDeviceSpeechRecognizer(context) } catch (_: Exception) { return restartSoon(5_000) }
-        recognizer = created
-        created.setRecognitionListener(object : RecognitionListener {
-            override fun onPartialResults(partialResults: Bundle?) { check(partialResults) }
-            override fun onResults(results: Bundle?) { if (!check(results)) restartSoon(200) }
-            // No speech and no match are routine while waiting; keep listening.
-            override fun onError(error: Int) = restartSoon(if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) 1_000 else 250)
-            override fun onReadyForSpeech(params: Bundle?) {}
-            override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(rmsdB: Float) {}
-            override fun onBufferReceived(buffer: ByteArray?) {}
-            override fun onEndOfSpeech() {}
-            override fun onEvent(eventType: Int, params: Bundle?) {}
-        })
-        created.startListening(
-            Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US")
-                .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-                .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-        )
+        val current = recognizer ?: try {
+            SpeechRecognizer.createOnDeviceSpeechRecognizer(context).also { created ->
+                created.setRecognitionListener(Heard())
+                recognizer = created
+            }
+        } catch (_: Exception) {
+            return again(5_000)
+        }
+        try { current.startListening(request) } catch (_: Exception) { rebuild(2_000) }
+    }
+
+    private val request: Intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+        .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+        .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US")
+        .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+        .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+        .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+
+    private inner class Heard : RecognitionListener {
+        override fun onPartialResults(partialResults: Bundle?) { check(partialResults) }
+        override fun onResults(results: Bundle?) { if (!check(results)) again(150) }
+        override fun onError(error: Int) {
+            note("stopped with code $error")
+            when (error) {
+                // Quiet, or speech that wasn't the phrase: routine while waiting.
+                SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> again(150)
+                // Still finishing the last round: let it, then ask again.
+                SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> { try { recognizer?.cancel() } catch (_: Exception) {}; again(1_200) }
+                else -> rebuild(1_500)
+            }
+        }
+        override fun onReadyForSpeech(params: Bundle?) = note("listening")
+        override fun onBeginningOfSpeech() {}
+        override fun onRmsChanged(rmsdB: Float) {}
+        override fun onBufferReceived(buffer: ByteArray?) {}
+        override fun onEndOfSpeech() {}
+        override fun onEvent(eventType: Int, params: Bundle?) {}
     }
 
     /** True if the wake phrase was found (and the listener has stopped). */
     private fun check(bundle: Bundle?): Boolean {
         val text = bundle?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: return false
         if (!WakePhrase.contains(text)) return false
+        note("heard the phrase")
         running = false
         main.removeCallbacksAndMessages(null)
         destroy()
@@ -78,8 +101,17 @@ class WakeListener(
         return true
     }
 
-    private fun restartSoon(delayMs: Long) {
+    /** Development builds only, and never what was said: just what the listener is doing. */
+    private fun note(what: String) { if (BuildConfig.DEBUG) Log.d("SurfaceWake", what) }
+
+    private fun again(delayMs: Long) {
         if (running) main.postDelayed({ listen() }, delayMs)
+    }
+
+    /** The speech service went away: start over with a fresh recognizer. */
+    private fun rebuild(delayMs: Long) {
+        destroy()
+        again(delayMs)
     }
 
     private fun destroy() {
