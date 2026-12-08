@@ -10,22 +10,11 @@
 <link rel="icon" href="/marie/icon-192.png">
 <link rel="apple-touch-icon" href="/marie/icon-192.png">
 <link rel="stylesheet" href="/marie/tokens.css">
+<link rel="stylesheet" href="/marie/app.css">
 <style>
-  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  html, body { margin: 0; background: var(--bg); color: var(--text);
-    font: 16px/1.45 var(--font); }
-  body { min-height: 100dvh;
-    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
-  button, input, select, textarea { font: inherit; color: inherit; }
-  button { cursor: pointer; }
-  .hidden { display: none !important; }
-  header { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 18px 6px; max-width: 1180px; margin: 0 auto; }
-  .brand { font-weight: 700; font-size: 20px; }
-  .brand small { display: block; font-weight: 500; font-size: 13px; color: var(--muted); }
-  .icon-btn { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; font-size: 14px; text-decoration: none; color: inherit; white-space: nowrap; }
-  .layout { display: grid; grid-template-columns: 1fr; gap: 14px; padding: 8px 16px 28px; max-width: 1180px; margin: 0 auto; }
+  /* The Garage's own styles. The page basics (cards, buttons, inputs) are in app.css and the
+     colours, type and spacing in tokens.css. Sizes follow DESIGN.md. */
   @media (min-width: 900px) {
-    .layout { grid-template-columns: minmax(0, 1.25fr) minmax(340px, 1fr); align-items: start; }
     .viewer-col { position: sticky; top: 12px; }
     .viewer { height: min(68vh, 640px) !important; }
   }
@@ -34,53 +23,45 @@
   .viewer { position: relative; height: 44vh; min-height: 280px; background: radial-gradient(ellipse at 50% 35%, var(--surface-3) 0%, var(--surface) 62%, var(--bg) 100%);
     border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; touch-action: none; }
   .viewer canvas { display: block; width: 100%; height: 100%; outline: none; }
-  .viewer .tip { position: absolute; left: 12px; bottom: 10px; font-size: 12px; color: var(--muted); pointer-events: none; }
+  .viewer .tip { position: absolute; left: 12px; bottom: 10px; font-size: 14px; color: var(--muted); pointer-events: none; }
   .viewer .reset { position: absolute; right: 10px; top: 10px; }
-  .viewer .hover { position: absolute; top: 10px; left: 12px; font-size: 13px; font-weight: 600; background: var(--bg); border: 1px solid var(--line);
+  .viewer .hover { position: absolute; top: 10px; left: 12px; font-size: 14px; font-weight: 600; background: var(--bg); border: 1px solid var(--line);
     border-radius: 10px; padding: 5px 9px; pointer-events: none; }
   .viewer .fallback { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px; text-align: center; color: var(--muted); }
-  .legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 13px; color: var(--muted); padding: 10px 4px 0; }
-  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: baseline; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 14px; color: var(--muted); padding: 10px 4px 0; }
+  .dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-right: 6px; vertical-align: baseline; }
   .dot.repair { background: var(--danger); } .dot.due { background: var(--warn); } .dot.ok { background: var(--ok); } .dot.none { background: var(--muted); }
 
   /* Panel */
-  .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
-  .panel { display: flex; flex-direction: column; gap: 14px; }
-  h2 { font-size: 18px; margin: 0 0 4px; }
-  .sub { color: var(--muted); font-size: 14px; margin: 0 0 10px; }
-  label { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 6px; }
-  input[type=text], input[type=number], input[type=date], select, textarea {
-    width: 100%; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 11px 12px; outline: none; }
-  textarea { min-height: 70px; resize: vertical; }
-  input:focus, select:focus, textarea:focus { border-color: var(--accent); }
-  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .odo { display: grid; grid-template-columns: 1fr 96px; gap: 10px; align-items: end; }
-  .primary { background: var(--accent); color: var(--on-accent); border: 0; border-radius: 12px; padding: 12px 14px; font-weight: 700; }
-  .ghost { background: transparent; border: 1px solid var(--line); border-radius: 12px; padding: 11px 14px; }
-  .actions { display: flex; gap: 10px; margin-top: 14px; }
-  .actions .primary { flex: 1; }
   .summary { display: flex; flex-wrap: wrap; gap: 8px; }
-  .pill { border-radius: 999px; padding: 6px 12px; font-size: 14px; font-weight: 600; background: var(--surface-2); border: 1px solid var(--line); }
+  .pill { border-radius: var(--pill); padding: 6px 12px; font-size: 14px; font-weight: 600; background: var(--surface-2); border: 1px solid var(--line); }
   .pill.repair { background: var(--danger-soft); border-color: var(--danger); }
   .pill.due { background: color-mix(in srgb, var(--warn) 16%, transparent); border-color: color-mix(in srgb, var(--warn) 55%, transparent); }
   .parts { display: flex; flex-wrap: wrap; gap: 8px; }
-  .part-btn { background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; padding: 8px 11px; font-size: 14px; }
+  /* On a phone the part list is one row to swipe, so what needs attention stays on the first screen. */
+  @media (max-width: 899px) { #parts { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 2px 16px; } #parts::-webkit-scrollbar { display: none; } #parts .part-btn { flex: none; } }
+  .part-btn { min-height: var(--tap); background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--pill); padding: 0 var(--s4); font-size: 14px; font-weight: 600; }
   .part-btn[aria-pressed=true] { border-color: var(--text); background: var(--surface-3); }
   .records { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
-  .record { background: var(--bg); border: 1px solid var(--line); border-left: 4px solid var(--muted); border-radius: 12px; padding: 11px 12px; }
+  .record { background: var(--bg); border: 1px solid var(--line); border-left: 4px solid var(--muted); border-radius: var(--radius-s); padding: 12px; }
   .record.repair { border-left-color: var(--danger); } .record.due { border-left-color: var(--warn); } .record.ok { border-left-color: var(--ok); }
   .record .title { font-weight: 600; }
-  .record .meta { font-size: 13px; color: var(--muted); }
+  .record .meta { font-size: 14px; color: var(--muted); }
   .record .note { font-size: 14px; margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .record .tag { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; }
+  .record .tag { font-size: 14px; font-weight: 700; }
   .record.repair .tag { color: var(--danger); } .record.due .tag { color: var(--warn); } .record.ok .tag { color: var(--ok); }
-  .record .btns { display: flex; gap: 8px; margin-top: 8px; }
-  .record .btns button { font-size: 13px; padding: 6px 10px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line); }
-  .part-link { background: none; border: 0; padding: 0; color: var(--muted); font-size: 13px; text-decoration: underline; }
-  .empty { color: var(--muted); font-size: 14px; }
-  .sync { font-size: 13px; color: var(--muted); }
+  .record .btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .record .btns button, .item .btns button { min-height: var(--tap); font-size: 14px; font-weight: 600; padding: 0 14px; border-radius: var(--radius-s); background: var(--surface-2); border: 1px solid var(--line); }
+  /* How far through its interval a service is: a bar and the distance left. */
+  .service { margin-top: 10px; }
+  .service .bar { height: 8px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
+  .service .bar i { display: block; height: 100%; width: var(--used, 0%); background: var(--ok); }
+  .service.soon .bar i { background: var(--warn); } .service.over .bar i { background: var(--danger); }
+  .service .left { display: block; margin-top: 4px; font-size: 14px; font-weight: 600; }
+  .part-link { min-height: var(--tap); background: none; border: 0; padding: 0; color: var(--muted); font-size: 14px; text-decoration: underline; }
+  .sync { font-size: 14px; color: var(--muted); }
   .sync a { color: var(--text); }
-  .error { color: var(--danger); font-size: 14px; min-height: 1em; margin-top: 8px; }
   .view { display: flex; flex-direction: column; gap: 14px; }
   #spin { cursor: grab; }
   #spin.labelling { cursor: crosshair; }
@@ -94,37 +75,34 @@
   #spinStage img { width: 100%; height: 100%; user-select: none; -webkit-user-drag: none; pointer-events: none; display: block; }
   #spin .fallback { flex-direction: column; gap: 12px; }
   #spin .fallback p { margin: 0; max-width: 38ch; }
-  .pin { position: absolute; width: 32px; height: 32px; margin: -16px 0 0 -16px; padding: 0; border: 0; border-radius: 50%; background: none;
+  .pin { position: absolute; width: 48px; height: 48px; margin: -24px 0 0 -24px; padding: 0; border: 0; border-radius: 50%; background: none;
     transform: scale(var(--inv)); touch-action: none; }
-  .pin::before { content: ""; position: absolute; inset: 8px; border-radius: 50%; border: 2px solid #fff; background: #5f7378; box-shadow: 0 1px 5px rgba(0, 0, 0, .65); }
+  .pin::before { content: ""; position: absolute; inset: 14px; border-radius: 50%; border: 2px solid #fff; background: #5f7378; box-shadow: 0 1px 5px rgba(0, 0, 0, .65); }
   .pin.repair::before { background: var(--danger); } .pin.due::before { background: var(--warn); } .pin.ok::before { background: var(--ok); }
-  .pin.current::before { inset: 5px; box-shadow: 0 0 0 4px rgba(255, 255, 255, .5), 0 1px 5px rgba(0, 0, 0, .65); }
+  .pin.current::before { inset: 10px; box-shadow: 0 0 0 4px rgba(255, 255, 255, .5), 0 1px 5px rgba(0, 0, 0, .65); }
   .pin.faint { opacity: .5; }
-  .pin span { position: absolute; left: 30px; top: 50%; transform: translateY(-50%); white-space: nowrap; pointer-events: none;
-    background: rgba(12, 21, 23, .84); border: 1px solid rgba(255, 255, 255, .28); border-radius: 8px; padding: 2px 7px; font-size: 12px; font-weight: 600; color: #fff; }
-  .pin.left span { left: auto; right: 30px; }
-  .pin:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+  .pin span { position: absolute; left: 40px; top: 50%; transform: translateY(-50%); white-space: nowrap; pointer-events: none;
+    background: rgba(12, 21, 23, .84); border: 1px solid rgba(255, 255, 255, .28); border-radius: 8px; padding: 3px 8px; font-size: 14px; font-weight: 600; color: #fff; }
+  .pin.left span { left: auto; right: 40px; }
+  .pin:focus-visible { outline: 3px solid #fff; outline-offset: -8px; }
   @media (prefers-reduced-motion: reduce) { #spinStage { transition: none; } }
   #clip video { width: 100%; height: 100%; object-fit: contain; display: block; background: #000; }
   input[type=range] { width: 100%; accent-color: var(--accent); }
   progress { width: 100%; accent-color: var(--accent); }
   .wrap { flex-wrap: wrap; }
   .wrap > button { flex: 1 1 auto; }
-  .tabs { display: flex; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 4px; }
-  .tabs button { flex: 1; border: 0; background: transparent; padding: 10px 6px; border-radius: 10px; color: var(--muted); font-weight: 600; }
-  .tabs button[aria-selected=true] { background: var(--accent-soft); color: var(--text); }
+  .tabs { display: flex; gap: var(--s1); background: var(--surface-2); border-radius: var(--radius-s); padding: var(--s1); }
+  .tabs button { flex: 1; min-height: var(--tap); border: 0; background: transparent; padding: 4px 6px; border-radius: 9px; color: var(--muted); font-weight: 600; }
+  .tabs button[aria-selected=true] { background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--line); }
   .items { list-style: none; margin: 0 0 4px; padding: 0; display: flex; flex-direction: column; gap: 10px; }
-  .item { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 11px 12px; }
+  .item { background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius-s); padding: 12px; }
   .item.active { border-color: var(--ok); }
   .item .title { font-weight: 600; }
-  .item .meta { font-size: 13px; color: var(--muted); }
   .item .note { font-size: 14px; margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .item .tag { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); }
   .item.active .tag { color: var(--ok); }
   .item .btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-  .item .btns button { font-size: 13px; padding: 6px 10px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line); }
   select:disabled { opacity: .5; }
-  .link { background: none; border: 0; padding: 0; color: var(--muted); font-size: 13px; text-decoration: underline; margin-top: 10px; }
+  .link { min-height: var(--tap); background: none; border: 0; padding: 0; color: var(--muted); font-size: 14px; text-decoration: underline; margin-top: 4px; }
   .step { display: grid; grid-template-columns: 1fr; gap: 0; }
   @media (min-width: 520px) { .step { grid-template-columns: 110px 1fr 1fr; gap: 10px; } }
 </style>
@@ -191,7 +169,7 @@
         <button class="ghost" type="button" id="clipCancel">Cancel</button>
       </div>
     </div>
-    <a class="icon-btn hidden" id="officialView" target="_blank" rel="noopener noreferrer" style="display:block;text-align:center;margin-top:10px"></a>
+    <a class="icon-btn hidden" id="officialView" target="_blank" rel="noopener noreferrer" style="display:flex;margin-top:10px"></a>
     <input type="file" id="videoFile" accept="video/*" class="hidden" aria-label="A video of your motorcycle">
     <p class="sub hidden" id="spinNote" role="status" style="margin:10px 4px 0"></p>
     <div class="viewer" id="viewer">
@@ -472,6 +450,17 @@ function adoptEarlierBike() {
 
 // Mirrors BikeLog::due in src/garage.rs: only the newest record of a job on a
 // part counts, so logging the job again clears the reminder.
+// How far a service is through its interval, when the rider gave the numbers: the odometer when it
+// was done, the odometer it is next due at, and the odometer now. Nothing is guessed.
+function serviceProgress(record, log) {
+  if (record.kind !== "maintenance" || record.due_odometer == null || record.odometer == null || log.odometer == null) return null;
+  const span = record.due_odometer - record.odometer;
+  if (!(span > 0)) return null;
+  const left = record.due_odometer - log.odometer, used = Math.max(0, Math.min(100, Math.round(((log.odometer - record.odometer) / span) * 100)));
+  const distance = `${Math.abs(left).toLocaleString()} ${log.unit}`;
+  if (left <= 0) return { used: 100, state: "over", text: left === 0 ? "Due now" : `Overdue by ${distance}` };
+  return { used, state: used >= 85 ? "soon" : "ok", text: `${distance} left` };
+}
 function dueIds() {
   const latest = new Map();
   for (const record of log.records) {
@@ -613,19 +602,29 @@ function render() {
 
   // Records for the selected part, or everything needing attention
   const list = $("records"); list.replaceChildren();
-  let records;
+  let records, keepOrder = false;
   if (selected) {
     $("detailTitle").textContent = partName(selected);
     records = log.records.filter((record) => record.part === selected);
     $("detailSub").textContent = records.length ? "Newest first." : "Nothing logged for this part yet.";
   } else {
-    $("detailTitle").textContent = "Needs attention";
-    records = log.records.filter((record) => recordStatus(record, due) !== "ok");
-    $("detailSub").textContent = records.length ? "Repairs to do and maintenance that's due, across the bike."
+    // What needs doing now, then services on their way: the newest of each, nearest its due point first.
+    const problems = log.records.filter((record) => recordStatus(record, due) !== "ok");
+    const newest = new Map();
+    for (const record of log.records.filter((record) => record.kind === "maintenance")) {
+      const key = `${record.part}|${record.title.trim().toLowerCase()}`, current = newest.get(key);
+      if (!current || record.date > current.date || (record.date === current.date && (record.odometer ?? -1) >= (current.odometer ?? -1))) newest.set(key, record);
+    }
+    const upcoming = [...newest.values()].filter((record) => recordStatus(record, due) === "ok" && serviceProgress(record, log))
+      .sort((a, b) => serviceProgress(b, log).used - serviceProgress(a, log).used).slice(0, 7);
+    records = [...problems, ...upcoming]; keepOrder = true;
+    $("detailTitle").textContent = problems.length || !upcoming.length ? "Needs attention" : "Coming up";
+    $("detailSub").textContent = problems.length ? "Repairs to do and maintenance that's due, across the bike." + (upcoming.length ? " Then what's coming up." : "")
+      : upcoming.length ? "Nothing needs doing now. These services are on their way."
       : "Nothing right now. Pick a part to log maintenance or report a repair.";
   }
   $("detailActions").classList.toggle("hidden", !selected || formKind !== null);
-  records.sort((a, b) => (b.date + String(b.odometer ?? 0).padStart(8, "0")).localeCompare(a.date + String(a.odometer ?? 0).padStart(8, "0")));
+  if (!keepOrder) records.sort((a, b) => (b.date + String(b.odometer ?? 0).padStart(8, "0")).localeCompare(a.date + String(a.odometer ?? 0).padStart(8, "0")));
   const unit = log.unit;
   for (const record of records) {
     const status = recordStatus(record, due);
@@ -639,6 +638,14 @@ function render() {
       meta.push(`next due ${next}`);
     }
     item.append(el("div", "meta", meta.join(" · ")));
+    const progress = serviceProgress(record, log);
+    if (progress && status !== "repair") {
+      const box = el("div", `service ${progress.state}`), bar = el("div", "bar");
+      bar.setAttribute("role", "progressbar"); bar.setAttribute("aria-valuemin", "0"); bar.setAttribute("aria-valuemax", "100");
+      bar.setAttribute("aria-valuenow", String(progress.used)); bar.setAttribute("aria-label", `${record.title}: ${progress.text}`);
+      bar.append(el("i")); bar.style.setProperty("--used", `${progress.used}%`);
+      box.append(bar, el("span", "left", progress.text)); item.append(box);
+    }
     if (record.note) item.append(el("div", "note", record.note));
     const buttons = el("div", "btns");
     if (!selected) {
@@ -1441,9 +1448,14 @@ async function startViewer() {
   const key = new THREE.DirectionalLight(0xffffff, 1.9); key.position.set(2.5, 4, 3); scene.add(key);
   const rim = new THREE.DirectionalLight(0x88aaff, 0.7); rim.position.set(-3, 2, -3); scene.add(rim);
 
-  const ground = new THREE.Mesh(new THREE.CircleGeometry(1.9, 64), new THREE.MeshStandardMaterial({ color: 0x15151c, roughness: 1 }));
+  // The floor takes the page's colours, so it is right in the light theme as well as the dark one.
+  const themeColour = (name, fallback) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+  const ground = new THREE.Mesh(new THREE.CircleGeometry(1.9, 64), new THREE.MeshStandardMaterial({ color: themeColour("--surface-2", "#1e3238"), roughness: 1 }));
   ground.rotation.x = -Math.PI / 2; scene.add(ground);
-  const ringMark = new THREE.Mesh(new THREE.RingGeometry(1.86, 1.9, 96), new THREE.MeshBasicMaterial({ color: 0x2a2a34 }));
+  const ringMark = new THREE.Mesh(new THREE.RingGeometry(1.86, 1.9, 96), new THREE.MeshBasicMaterial({ color: themeColour("--line", "#2f484f") }));
+  const paintStage = () => setTimeout(() => { ground.material.color.set(themeColour("--surface-2", "#1e3238")); ringMark.material.color.set(themeColour("--line", "#2f484f")); }, 50);
+  matchMedia("(prefers-color-scheme: light)").addEventListener("change", paintStage);
+  addEventListener("storage", (event) => { if (event.key === "surface.theme") paintStage(); });
   ringMark.rotation.x = -Math.PI / 2; ringMark.position.y = 0.001; scene.add(ringMark);
 
   // Materials are shared within a part, so a whole part can be tinted by its status.
