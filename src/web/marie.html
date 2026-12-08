@@ -11,92 +11,120 @@
 <link rel="apple-touch-icon" href="/marie/icon-192.png">
 <link rel="stylesheet" href="/marie/tokens.css">
 <style>
+  /* Marie's page. Colours, type and spacing come from tokens.css; sizes follow DESIGN.md
+     (tap targets 48px or more, text 14px or more, one main action: the microphone). */
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
-    font: 16px/1.45 var(--font); }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 16px/1.45 var(--font); }
   body { display: flex; flex-direction: column; min-height: 100dvh;
     padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
   button, input { font: inherit; color: inherit; }
   button { cursor: pointer; }
   .hidden { display: none !important; }
-  header { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px 6px; }
-  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 20px; letter-spacing: .2px; }
-  .brand img { width: 30px; height: 30px; border-radius: 9px; }
-  .brand small { display: block; font-weight: 500; font-size: 12px; color: var(--muted); letter-spacing: .4px; }
-  .icon-btn { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; font-size: 14px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); padding: var(--s2) var(--s4); min-height: 64px; max-width: 560px; width: 100%; margin: 0 auto; }
+  header h1 { margin: 0; font-size: 28px; line-height: 1.1; }
+  .head-actions { display: flex; gap: var(--s2); }
+  .icon-btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--s2); min-height: var(--tap); min-width: var(--tap); padding: 0 var(--s4);
+    background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-s); font-weight: 600; text-decoration: none; color: var(--text); }
+  .icon-btn.square { padding: 0; width: var(--tap); }
+  .icon-btn svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   .icon-btn[aria-pressed=true] { border-color: var(--text); background: var(--surface-3); }
-  main { flex: 1; display: flex; flex-direction: column; padding: 8px 16px 16px; gap: 14px; max-width: 560px; width: 100%; margin: 0 auto; }
+  .icon-btn:disabled { opacity: .5; }
+  .icon-btn.danger { color: var(--danger); }
+  main { flex: 1; display: flex; flex-direction: column; padding: var(--s2) var(--s4) var(--s4); gap: var(--s4); max-width: 560px; width: 100%; margin: 0 auto; }
 
   /* Sign in */
-  .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; }
-  .card h1 { font-size: 26px; margin: 4px 0 6px; }
-  .card p { color: var(--muted); margin: 0 0 14px; }
-  .tabs { display: flex; background: var(--surface-2); border-radius: 12px; padding: 4px; margin-bottom: 14px; }
-  .tabs button { flex: 1; border: 0; background: transparent; padding: 10px; border-radius: 9px; color: var(--muted); font-weight: 600; }
-  .tabs button.active { background: var(--accent-soft); color: var(--text); }
-  label { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 6px; }
+  .card { background: var(--surface); border-radius: var(--radius); padding: var(--s4); box-shadow: 0 0 0 1px var(--line); }
+  .card h1 { font-size: 28px; margin: 4px 0 6px; }
+  .card p { color: var(--muted); margin: 0 0 var(--s3); }
+  .tabs { display: flex; gap: var(--s1); background: var(--surface-2); border-radius: var(--radius-s); padding: var(--s1); margin-bottom: var(--s3); }
+  .tabs button { flex: 1; min-height: var(--tap); border: 0; background: transparent; border-radius: 9px; color: var(--muted); font-weight: 600; }
+  .tabs button.active { background: var(--surface); color: var(--text); }
+  label { display: block; font-size: 14px; color: var(--muted); margin: var(--s3) 0 6px; }
   input[type=text], input[type=email], input[type=password], input[type=number] {
-    width: 100%; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 13px 14px; outline: none; }
-  input:focus { border-color: var(--accent); }
-  .primary { width: 100%; margin-top: 16px; background: var(--accent); color: var(--on-accent); border: 0; border-radius: 14px; padding: 14px; font-weight: 700; font-size: 17px; }
+    width: 100%; min-height: 52px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius-s); padding: 0 14px; }
+  input:focus-visible { outline: 3px solid var(--info); outline-offset: 1px; }
+  input::placeholder { color: var(--muted); opacity: 1; }
+  .primary { display: block; width: 100%; min-height: 56px; margin-top: var(--s4); background: var(--accent); color: var(--on-accent); border: 0; border-radius: var(--radius-s); padding: 0 var(--s4); font-weight: 700; font-size: 18px; }
   .primary:disabled { opacity: .55; }
   .error { color: var(--danger); font-size: 14px; margin-top: 10px; min-height: 1em; }
-  .setup { background: var(--bg); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-top: 12px; }
-  .setup h2 { font-size: 17px; margin: 0 0 6px; }
+  .steps { display: flex; align-items: center; gap: var(--s2); margin: 0 0 var(--s3); color: var(--muted); font-size: 14px; font-weight: 600; }
+  .steps .bar { flex: 1; height: 8px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
+  .steps .bar div { height: 100%; width: var(--done, 33%); background: var(--ok); }
+  .setup { background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius-s); padding: 14px; margin-top: var(--s3); }
+  .setup h2 { font-size: 18px; margin: 0 0 6px; }
   .setup p { margin: 0 0 10px; font-size: 14px; }
-  .setup a.primary { display: block; text-align: center; text-decoration: none; color: var(--text); margin-top: 6px; }
+  .setup a.primary { display: grid; place-items: center; text-align: center; text-decoration: none; margin-top: 6px; }
   .key { font-family: ui-monospace, Menlo, monospace; letter-spacing: 1px; word-break: break-all; background: var(--surface-2); border-radius: 10px; padding: 10px 12px; margin: 8px 0; }
   .codes { font-family: ui-monospace, Menlo, monospace; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 10px 0; }
 
   /* Talk */
-  .bike { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-  .bike .label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .8px; }
-  .bike .name { font-weight: 700; font-size: 17px; }
-  .stage { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 18px 0 6px; }
-  .mic-wrap { position: relative; width: 196px; height: 196px; display: grid; place-items: center; }
+  .bike { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); min-height: 64px; padding: var(--s3) var(--s4); text-decoration: none; color: var(--text); }
+  .bike .label { font-size: 14px; color: var(--muted); }
+  .bike .name { font-weight: 700; font-size: 18px; }
+  .bike svg { width: 22px; height: 22px; flex: none; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .stage { display: flex; flex-direction: column; align-items: center; gap: var(--s2); padding: var(--s3) 0 0; }
+  .mic-wrap { position: relative; width: 192px; height: 192px; display: grid; place-items: center; }
   .ring { position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(circle, var(--accent-soft) 0%, transparent 70%);
     transform: scale(var(--level, 0.85)); transition: transform 90ms linear; }
-  .mic { position: relative; width: 148px; height: 148px; border-radius: 50%; border: 2px solid var(--accent);
-    background: var(--surface); display: grid; place-items: center; box-shadow: 0 12px 40px rgba(0,0,0,.45); }
-  .mic svg { width: 58px; height: 58px; fill: var(--text); }
-  .mic.live { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  .mic { position: relative; width: 144px; height: 144px; border-radius: 50%; border: 3px solid var(--accent); color: var(--accent);
+    background: var(--surface); display: grid; place-items: center; box-shadow: var(--shadow); transition: background 160ms, color 160ms; }
+  .mic svg { width: 58px; height: 58px; fill: currentColor; }
+  .mic.live { background: var(--accent); color: var(--on-accent); }
   .mic.busy { opacity: .7; }
-  .status { font-size: 22px; font-weight: 700; }
-  .hint { color: var(--muted); font-size: 14px; text-align: center; min-height: 1.4em; }
-  .chips { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
+  .status { font: 700 26px/1.15 var(--font-head); }
+  .hint { color: var(--muted); text-align: center; min-height: 1.45em; max-width: 34ch; }
+  @media (prefers-reduced-motion: reduce) { .ring, .mic { transition: none; } }
+
+  /* What Marie did */
+  .did h2 { margin: 0 0 var(--s2); font-size: 20px; }
+  .did-list { display: flex; flex-direction: column; gap: var(--s2); }
+  .did-row { display: flex; align-items: center; gap: var(--s3); min-height: 64px; padding: var(--s2) var(--s2) var(--s2) var(--s4); background: var(--surface); border-radius: var(--radius-s); box-shadow: 0 0 0 1px var(--line); }
+  .did-row .what { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+  .did-row .what small { display: block; font-weight: 400; font-size: 14px; color: var(--muted); }
+  .did-row.undone .what { color: var(--muted); text-decoration: line-through; }
+  .did-row.undone .what small { display: inline-block; width: 100%; text-decoration: none; }
+
+  .chips { display: flex; gap: var(--s2); overflow-x: auto; padding: 2px; margin: -2px; scrollbar-width: none; }
   .chips::-webkit-scrollbar { display: none; }
-  .chip { flex: 0 0 auto; background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 9px 14px; font-size: 14px; }
-  .feed { display: flex; flex-direction: column; gap: 8px; }
-  .msg { max-width: 88%; padding: 10px 13px; border-radius: 16px; font-size: 15px; white-space: pre-wrap; word-wrap: break-word; }
+  .chip { flex: 0 0 auto; min-height: var(--tap); background: var(--surface); border: 1px solid var(--line); border-radius: var(--pill); padding: 0 var(--s4); }
+  .type { display: flex; gap: var(--s2); }
+  .type input { flex: 1; min-width: 0; background: var(--surface); }
+  .feed { display: flex; flex-direction: column; gap: var(--s2); }
+  .msg { max-width: 88%; padding: 10px 14px; border-radius: var(--radius); white-space: pre-wrap; word-wrap: break-word; }
   .msg.user { align-self: flex-end; background: var(--surface-2); border-bottom-right-radius: 6px; }
-  .msg.assistant { align-self: flex-start; background: var(--surface); border: 1px solid var(--line); border-bottom-left-radius: 6px; }
-  .tool { align-self: flex-start; font-size: 13px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
-  .tool::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
-  .action { align-self: stretch; background: var(--accent-soft); border: 1px solid var(--accent); border-radius: 14px; padding: 12px 14px; }
-  .action a { color: var(--text); font-weight: 700; text-decoration: none; display: block; }
-  .action span { color: var(--muted); font-size: 13px; }
-  .empty { color: var(--muted); font-size: 14px; text-align: center; padding: 8px; }
+  .msg.assistant { align-self: flex-start; background: var(--surface); box-shadow: 0 0 0 1px var(--line); border-bottom-left-radius: 6px; }
+  .tool { align-self: flex-start; font-size: 14px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
+  .tool::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+  .action { align-self: stretch; background: var(--accent-soft); border: 1px solid var(--accent); border-radius: var(--radius-s); padding: 0 14px 12px; }
+  .action a { color: var(--text); font-weight: 700; text-decoration: none; display: flex; align-items: center; min-height: var(--tap); }
+  .action span { color: var(--muted); font-size: 14px; }
+  .empty { color: var(--muted); font-size: 14px; text-align: center; padding: var(--s2); }
 
   /* Sheets */
-  .sheet-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: flex-end; z-index: 10; }
-  .sheet { width: 100%; max-width: 560px; margin: 0 auto; max-height: 82dvh; overflow-y: auto; background: var(--surface);
-    border-radius: 22px 22px 0 0; padding: 18px 18px calc(18px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
-  .sheet h2 { margin: 0 0 4px; font-size: 20px; }
-  .sheet .sub { color: var(--muted); font-size: 14px; margin: 0 0 12px; }
-  .fact { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding: 11px 0; border-bottom: 1px solid var(--line); }
-  .fact small { display: block; color: var(--muted); font-size: 12px; }
-  .link-btn { background: none; border: 0; color: var(--accent); font-weight: 600; padding: 4px 0; }
-  .row { display: flex; gap: 10px; }
+  .sheet-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: flex-end; z-index: 1500; }
+  .sheet { width: 100%; max-width: 560px; margin: 0 auto; max-height: 86dvh; overflow-y: auto; background: var(--surface);
+    border-radius: 22px 22px 0 0; padding: var(--s4) var(--s4) calc(var(--s4) + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
+  .sheet-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); margin-bottom: var(--s2); }
+  .sheet h2 { margin: 0; font-size: 22px; }
+  .sheet h3 { margin: var(--s5) 0 4px; font-size: 18px; }
+  .sheet .sub { color: var(--muted); font-size: 14px; margin: 0 0 var(--s3); }
+  .fact { display: flex; justify-content: space-between; align-items: center; gap: var(--s3); min-height: 64px; padding: var(--s2) 0; border-bottom: 1px solid var(--line); }
+  .fact small { display: block; color: var(--muted); font-size: 14px; }
+  .row { display: flex; flex-wrap: wrap; gap: var(--s2); }
   .row > div { flex: 1; }
+  .row > input { flex: 1; min-width: 0; }
   .toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%);
-    background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; padding: 10px 16px; font-size: 14px; z-index: 20; max-width: 90%; }
-  .text-link { background: none; border: 0; color: inherit; opacity: .75; text-decoration: underline; padding: 10px 0 0; font: inherit; font-size: 14px; cursor: pointer; }
+    background: var(--text); color: var(--bg); border-radius: var(--radius-s); padding: 12px 16px; font-size: 14px; font-weight: 600; z-index: 2000; max-width: 90%; box-shadow: var(--shadow); }
+  .text-link { background: none; border: 0; color: var(--muted); text-decoration: underline; min-height: var(--tap); padding: 0; font-size: 14px; }
 </style>
 </head>
 <body>
 <header>
-  <div class="brand"><img src="/marie/icon-192.png" alt=""><div>Marie<small>SURFACE VOICE ASSISTANT</small></div></div>
-  <div id="menu" class="hidden"><button class="icon-btn" id="openMemory">What Marie knows</button></div>
+  <h1>Marie</h1>
+  <div id="menu" class="head-actions hidden">
+    <button class="icon-btn" id="openMemory">What Marie knows</button>
+    <button class="icon-btn square" id="openSettings" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M16 4v6M8 14v6"/></svg></button>
+  </div>
 </header>
 
 <main>
@@ -105,6 +133,7 @@
     <h1>Ride with Marie</h1>
     <p>Sign in with your Surface account to talk to Marie.</p>
     <div class="tabs"><button id="tabSignIn" class="active">Sign in</button><button id="tabCreate">Create account</button></div>
+    <div class="steps hidden" id="steps" role="status"><span id="stepsText"></span><div class="bar" aria-hidden="true"><div></div></div></div>
     <form id="authForm" autocomplete="on">
       <div id="nameField" class="hidden"><label for="name">Your name</label><input id="name" type="text" autocomplete="name"></div>
       <label for="email">Email</label><input id="email" type="email" autocomplete="email" required>
@@ -131,72 +160,87 @@
   </section>
 
   <!-- Talk -->
-  <section id="talk" class="hidden" style="display:flex;flex-direction:column;gap:14px">
-    <div class="card bike">
+  <section id="talk" class="hidden" style="display:flex;flex-direction:column;gap:var(--s4)">
+    <a class="card bike" href="/marie/garage" aria-label="Your bike. Open the Garage">
       <div><div class="label">Your bike</div><div class="name" id="bikeName"></div></div>
-      <div style="display:flex;gap:8px"><a class="icon-btn" href="/marie/garage" style="text-decoration:none;color:inherit">Garage</a><button class="icon-btn hidden" id="editBike">Change</button></div>
-    </div>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+    </a>
+    <button class="hidden" id="editBike">Change</button>
     <div class="stage">
       <div class="mic-wrap"><div class="ring" id="ring"></div>
         <button class="mic" id="mic" aria-label="Talk to Marie">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg>
         </button>
       </div>
-      <div class="status" id="status">Tap to talk</div>
+      <div class="status" id="status" role="status">Tap to talk</div>
       <div class="hint" id="hint">Ask about your bike, the road, the law, or what's near you.</div>
     </div>
+    <form class="type" id="typeForm">
+      <input id="typeText" type="text" maxlength="300" autocomplete="off" enterkeyhint="send" aria-label="Type to Marie" placeholder="Or type to Marie">
+      <button class="icon-btn" type="submit">Send</button>
+    </form>
     <div class="chips" id="chips"></div>
-    <div class="feed" id="feed"><div class="empty" id="feedEmpty">Your conversation with Marie shows up here.</div></div>
+    <section class="did hidden" id="did" aria-labelledby="didTitle">
+      <h2 id="didTitle">What Marie did</h2>
+      <div class="did-list" id="didList"></div>
+    </section>
+    <div class="feed" id="feed" aria-live="polite"><div class="empty" id="feedEmpty">Your conversation with Marie shows up here.</div></div>
   </section>
 </main>
 
 <!-- What Marie knows -->
 <div class="sheet-backdrop hidden" id="memorySheet">
-  <div class="sheet" role="dialog" aria-label="What Marie knows">
-    <h2>What Marie knows</h2>
-    <p class="sub">Marie remembers what you tell her and learns your preferences from conversations. Remove anything, any time.</p>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="memoryTitle">
+    <div class="sheet-head"><h2 id="memoryTitle">What Marie knows</h2><button class="icon-btn" id="closeMemory">Close</button></div>
+    <p class="sub">Everything Marie remembers about you, in plain words. Remove anything, any time.</p>
     <div id="memoryList"></div>
     <div id="memoryHabits"></div>
-    <div class="row" style="margin-top:14px">
-      <button class="icon-btn" id="forgetAll">Forget everything</button>
-      <button class="icon-btn" id="signOut">Sign out</button>
-      <button class="icon-btn" id="closeMemory">Close</button>
+    <div class="row" style="margin-top:var(--s4)">
+      <button class="icon-btn danger" id="forgetAll">Forget everything</button>
     </div>
-    <h2 style="margin-top:22px">What Marie calls you</h2>
+  </div>
+</div>
+
+<!-- Settings -->
+<div class="sheet-backdrop hidden" id="settingsSheet">
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <div class="sheet-head"><h2 id="settingsTitle">Settings</h2><button class="icon-btn" id="closeSettings">Close</button></div>
+    <h3 style="margin-top:var(--s2)">What Marie calls you</h3>
     <p class="sub">She greets you with this name. Leave it empty to use the first name on your account.</p>
     <div class="row">
       <input id="preferredName" type="text" maxlength="30" autocomplete="nickname" aria-label="Preferred name">
       <button class="icon-btn" id="savePreferredName">Save</button>
     </div>
     <div id="phoneSettings" class="hidden">
-      <h2 style="margin-top:22px">Hey Marie</h2>
+      <h3>Hey Marie</h3>
       <p class="sub" id="handsFreeNote"></p>
       <div class="row">
         <button class="icon-btn" id="handsFreeToggle" aria-pressed="false">Turn on</button>
       </div>
-      <h2 style="margin-top:22px">Your phone</h2>
+      <h3>Your phone</h3>
       <p class="sub" id="phoneAccessNote"></p>
       <div class="row">
         <button class="icon-btn hidden" id="phoneAccess">Allow access</button>
       </div>
     </div>
-    <h2 style="margin-top:22px">Appearance</h2>
+    <h3>Appearance</h3>
     <p class="sub">Surface follows your phone's light or dark setting unless you pick one.</p>
     <div class="row" id="themePick" role="group" aria-label="Appearance">
       <button class="icon-btn" data-theme-choice="system" aria-pressed="false">Same as phone</button>
       <button class="icon-btn" data-theme-choice="light" aria-pressed="false">Light</button>
       <button class="icon-btn" data-theme-choice="dark" aria-pressed="false">Dark</button>
     </div>
-    <h2 style="margin-top:22px">Music</h2>
+    <h3>Music</h3>
     <p class="sub" id="musicNote">Ask Marie "what song is this?"</p>
     <div class="row">
       <button class="icon-btn hidden" id="spotifyConnect">Connect Spotify</button>
       <button class="icon-btn hidden" id="spotifyDisconnect">Disconnect Spotify</button>
     </div>
-    <h2 style="margin-top:22px">Your account and data</h2>
-    <p class="sub">Get a copy of everything Surface stores about you, or end your sign-in on every device.</p>
+    <h3>Your account and data</h3>
+    <p class="sub">Get a copy of everything Surface stores about you, or end your sign-in.</p>
     <div class="row">
       <button class="icon-btn" id="downloadData">Download my data</button>
+      <button class="icon-btn" id="signOut">Sign out</button>
       <button class="icon-btn" id="signOutEverywhere">Sign out everywhere</button>
     </div>
     <p class="sub" id="accountNote" role="status" style="margin-top:10px"></p>
@@ -205,7 +249,7 @@
 
 <!-- Bike -->
 <div class="sheet-backdrop hidden" id="bikeSheet">
-  <div class="sheet" role="dialog" aria-label="Your bike">
+  <div class="sheet" role="dialog" aria-modal="true" aria-label="Your bike">
     <h2>Your bike</h2>
     <p class="sub">Marie answers rider-aid and owner's-manual questions for this bike.</p>
     <div class="row">
@@ -265,7 +309,7 @@ function showAuth() {
 }
 function showTalk() {
   $("auth").classList.add("hidden"); $("talk").classList.remove("hidden"); $("menu").classList.remove("hidden");
-  renderBike(); renderChips();
+  renderBike(); renderChips(); loadActions();
 }
 function setMode(mode) {
   state.mode = mode; state.pendingToken = null; state.needsCode = false;
@@ -284,6 +328,14 @@ function setMode(mode) {
   $("authSubmit").textContent = { create: "Create account", reset: "Reset password" }[mode] || "Sign in";
   $("forgot").textContent = reset ? "Back to sign in" : "Forgot password?";
   $("authError").textContent = "";
+  showStep(0);
+}
+// Creating an account with two-factor sign-in takes three steps; say where the rider is.
+function showStep(step) {
+  $("steps").classList.toggle("hidden", !step);
+  if (!step) return;
+  $("stepsText").textContent = `Step ${step} of 3 · ${["", "Your details", "Two-factor sign-in", "Recovery codes"][step]}`;
+  $("steps").style.setProperty("--done", `${Math.round((step / 3) * 100)}%`);
 }
 $("forgot").onclick = () => setMode(state.mode === "reset" ? "signin" : "reset");
 $("tabSignIn").onclick = () => setMode("signin");
@@ -340,6 +392,7 @@ function showSetup(secret, uri) {
     try { await navigator.clipboard.writeText(secret); toast("Key copied"); } catch { toast("Couldn't copy; type the key instead."); }
   };
   askForCode("Then enter the 6-digit code it shows", "");
+  showStep(2);
 }
 function finishSignIn(reply) {
   $("setup").classList.add("hidden");
@@ -357,13 +410,13 @@ function finishSignIn(reply) {
     store.set("marie.owner", owner);
   }).catch(() => {});
   if (reply.recovery_codes?.length) {
-    $("authForm").classList.add("hidden"); $("recovery").classList.remove("hidden");
+    $("authForm").classList.add("hidden"); $("recovery").classList.remove("hidden"); showStep(3);
     $("recoveryCodes").replaceChildren(...reply.recovery_codes.map((c) => Object.assign(document.createElement("div"), { textContent: c })));
     return;
   }
   showTalk();
 }
-$("recoveryDone").onclick = () => { $("recovery").classList.add("hidden"); $("authForm").classList.remove("hidden"); showTalk(); };
+$("recoveryDone").onclick = () => { $("recovery").classList.add("hidden"); $("authForm").classList.remove("hidden"); showStep(0); showTalk(); };
 
 // `chosen` is true when the rider asked to sign out: then the device is
 // wiped of their data. When a sign-in merely expired, the data stays (ride
@@ -373,7 +426,7 @@ function signOut(chosen = false) {
   if (state.token) api("/api/auth/logout", {}).catch(() => {});
   state.token = null; store.remove("marie.token");
   if (chosen === true) { clearRiderData(); state.name = ""; state.preferredName = ""; state.bike = { make: "", model: "", year: "" }; }
-  $("memorySheet").classList.add("hidden"); setMode("signin"); showAuth();
+  $("memorySheet").classList.add("hidden"); $("settingsSheet").classList.add("hidden"); $("did").classList.add("hidden"); setMode("signin"); showAuth();
 }
 $("signOut").onclick = () => signOut(true);
 
@@ -435,6 +488,60 @@ function addMapAction(url, label) {
   state.lastRole = null; state.lastBubble = null;
 }
 
+// ---- What Marie did --------------------------------------------------------
+// The server keeps a short list of what Marie just did for this rider. Each line says
+// what and when, and anything that can be reversed has an Undo. Nothing private is in it:
+// a notification she read shows only as "Read your notifications".
+const MUSIC_DID = { pause: "Paused your music", play: "Resumed your music", next: "Skipped to the next song", previous: "Went back a song" };
+const DID_LABELS = {
+  remember_about_rider: (detail) => `Remembered: ${detail}`, forget_about_rider: (detail) => `Forgot: ${detail}`,
+  media_control: (detail) => MUSIC_DID[detail] || "Changed your music", start_navigation: (detail) => `Started directions${detail ? ` to ${detail}` : ""}`,
+  search_in_maps: (detail) => `Searched your maps${detail ? ` for ${detail}` : ""}`, get_weather: (detail) => `Checked the weather${detail ? ` for ${detail}` : ""}`,
+  read_notifications: () => "Read your notifications", get_now_playing: () => "Checked what's playing", get_navigation_status: () => "Checked your route",
+  open_screen: () => "Opened a screen", change_route: () => "Changed your route", call_emergency_contact: () => "Called your emergency contact",
+};
+const ago = (unix) => { const s = Math.max(0, Date.now() / 1000 - unix); return s < 60 ? "just now" : s < 3600 ? `${Math.floor(s / 60)} min ago` : s < 86400 ? `${Math.floor(s / 3600)} h ago` : "earlier"; };
+const SHOWN_ACTIONS = 5;
+async function loadActions() {
+  if (!state.token) return;
+  let actions;
+  try { actions = (await api("/api/actions", {})).actions || []; } catch { return; }
+  $("did").classList.toggle("hidden", !actions.length);
+  $("didList").replaceChildren(...actions.slice(0, SHOWN_ACTIONS).map((action) => {
+    const row = document.createElement("div"); row.className = "did-row" + (action.undone ? " undone" : "");
+    const what = document.createElement("div"); what.className = "what";
+    const label = (DID_LABELS[action.tool] || (() => TOOL_LABELS[action.tool] || action.tool.replaceAll("_", " ")))(action.detail || "");
+    what.textContent = label;
+    what.append(Object.assign(document.createElement("small"), { textContent: `${action.undone ? "Undone" : "You asked"} · ${ago(action.at_unix)}` }));
+    row.append(what);
+    if (action.can_undo) {
+      const undo = Object.assign(document.createElement("button"), { className: "icon-btn", textContent: "Undo" });
+      undo.setAttribute("aria-label", `Undo: ${label}`);
+      undo.onclick = () => undoAction(action.id, undo);
+      row.append(undo);
+    }
+    return row;
+  }));
+}
+async function undoAction(id, button) {
+  button.disabled = true;
+  try {
+    const reply = await api("/api/actions/undo", { id });
+    // Music is on the phone, so the app carries that one out.
+    if (reply.media_control) {
+      if (native) await native.request("media.control", { action: reply.media_control }, 2500).catch(() => {});
+      else toast("Open Surface on your phone to change the music.");
+    } else toast("Undone");
+  } catch (error) { toast(error.message); }
+  loadActions();
+}
+let actionsTimer = null;
+function watchActions(on) {
+  clearInterval(actionsTimer); actionsTimer = null;
+  if (on) actionsTimer = setInterval(loadActions, 4000);
+  loadActions();
+}
+
 // ---- Quick questions -----------------------------------------------------
 function renderChips() {
   const bike = [state.bike.make, state.bike.model].filter(Boolean).join(" ") || "my bike";
@@ -446,6 +553,12 @@ function renderChips() {
     return chip;
   }));
 }
+$("typeForm").onsubmit = (event) => {
+  event.preventDefault();
+  const text = $("typeText").value.trim();
+  if (!text) return;
+  $("typeText").value = ""; say(text);
+};
 function say(text) {
   if (call.state === "live") {
     call.say(text);   // the call reports it back as a transcript line, so the feed shows it
@@ -477,10 +590,10 @@ const callSetup = {
     state(next, detail) {
       if (next === "connecting") { setMic("busy"); setStatus("Connecting…", "Allow the microphone when asked."); }
       else if (next === "live") {
-        setMic("live"); setStatus("Listening", "Go ahead, Marie is listening. Tap the button to end.");
+        setMic("live"); setStatus("Listening", "Go ahead, Marie is listening. Tap the button to end."); watchActions(true);
         if (state.pendingSay) { const text = state.pendingSay; state.pendingSay = null; setTimeout(() => say(text), 400); }
       } else {
-        state.pendingSay = null; setMic("idle");
+        state.pendingSay = null; setMic("idle"); watchActions(false);
         setStatus("Tap to talk", detail?.failed ? "" : "Ask about your bike, the road, the law, or what's near you.");
         $("ring").style.setProperty("--level", "0.85");
       }
@@ -495,7 +608,7 @@ const callSetup = {
     },
     volume: (level) => $("ring").style.setProperty("--level", String(0.85 + Math.min(level, 1) * 0.4)),
     transcript: ({ role, text, final }) => { if (final) addTranscript(role, text); },
-    tool: (name) => addTool(name),
+    tool: (name) => { addTool(name); setTimeout(loadActions, 600); },
     error: (message) => toast(message),
     signedOut: () => signOut(),
     listeningToMusic(on) {
@@ -548,7 +661,8 @@ async function loadMemory() {
       const row = document.createElement("div"); row.className = "fact";
       const text = document.createElement("div"); text.textContent = fact.text;
       text.append(Object.assign(document.createElement("small"), { textContent: fact.source === "rider" ? "You asked her to remember" : "Learned from a conversation" }));
-      const remove = Object.assign(document.createElement("button"), { className: "link-btn", textContent: "Forget" });
+      const remove = Object.assign(document.createElement("button"), { className: "icon-btn", textContent: "Forget" });
+      remove.setAttribute("aria-label", `Forget: ${fact.text}`);
       remove.onclick = async () => { await api("/api/memory/forget", { fact: fact.text }).catch((e) => toast(e.message)); loadMemory(); };
       row.append(text, remove); return row;
     }));
@@ -644,7 +758,11 @@ $("signOutEverywhere").onclick = async () => {
   try { await api("/api/account/sessions/revoke", {}); toast("Signed out everywhere."); } catch (error) { toast(error.message); return; }
   signOut(true);
 };
-$("openMemory").onclick = () => { $("memorySheet").classList.remove("hidden"); $("preferredName").value = state.preferredName; loadMemory(); loadMusic(); loadPhoneSettings(); };
+$("openMemory").onclick = () => { $("memorySheet").classList.remove("hidden"); loadMemory(); };
+$("openSettings").onclick = () => { $("settingsSheet").classList.remove("hidden"); $("preferredName").value = state.preferredName; $("accountNote").textContent = ""; loadMusic(); loadPhoneSettings(); };
+$("closeSettings").onclick = () => $("settingsSheet").classList.add("hidden");
+$("settingsSheet").onclick = (event) => { if (event.target === $("settingsSheet")) $("settingsSheet").classList.add("hidden"); };
+addEventListener("keydown", (event) => { if (event.key === "Escape") for (const id of ["memorySheet", "settingsSheet", "bikeSheet"]) $(id).classList.add("hidden"); });
 $("closeMemory").onclick = () => $("memorySheet").classList.add("hidden");
 const showTheme = () => { for (const button of $("themePick").querySelectorAll("button")) button.setAttribute("aria-pressed", String(button.dataset.themeChoice === theme.get())); };
 for (const button of $("themePick").querySelectorAll("button")) button.onclick = () => { theme.set(button.dataset.themeChoice); showTheme(); };

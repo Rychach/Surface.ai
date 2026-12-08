@@ -1,3 +1,4 @@
+mod actions;
 mod alert_audio;
 mod auth;
 mod bike_catalog;
@@ -768,6 +769,36 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                             }
                         }
                         _ => ("404 Not Found", "application/json", r#"{"error":"not found"}"#.to_owned()),
+                    }
+                } else if request_line.starts_with("POST /api/actions") {
+                    // "What Marie did" in the app: the rider's recent actions, and undoing one.
+                    let account = match bearer.as_deref() {
+                        Some(token) => accounts.authenticate(token).await,
+                        None => None,
+                    };
+                    match account {
+                        None => ("401 Unauthorized", "application/json", r#"{"error":"Sign in to see what Marie did."}"#.to_owned()),
+                        Some(account) if request_line.starts_with("POST /api/actions/undo") => {
+                            let payload = serde_json::from_slice::<serde_json::Value>(&body).unwrap_or(serde_json::Value::Null);
+                            let id = payload.get("id").and_then(|value| value.as_str()).unwrap_or("");
+                            match (vapi_agent_state.actions.take_undo(&account.email, id), vapi_agent_state.memory.as_deref()) {
+                                (None, _) => ("409 Conflict", "application/json", r#"{"error":"That can't be undone any more."}"#.to_owned()),
+                                (Some(actions::Undo::ForgetFact(fact)), Some(memory)) => {
+                                    memory.forget_exact(&account.email, &fact).await;
+                                    ("200 OK", "application/json", r#"{"undone":true}"#.to_owned())
+                                }
+                                (Some(actions::Undo::RememberFacts(facts)), Some(memory)) => {
+                                    for (text, source) in facts {
+                                        memory.remember(&account.email, &text, source).await;
+                                    }
+                                    ("200 OK", "application/json", r#"{"undone":true}"#.to_owned())
+                                }
+                                // The music is on the rider's phone: the app carries this out itself.
+                                (Some(actions::Undo::Media(control)), _) => ("200 OK", "application/json", serde_json::json!({"undone": true, "media_control": control}).to_string()),
+                                (Some(_), None) => ("503 Service Unavailable", "application/json", r#"{"error":"Memory is turned off on this server."}"#.to_owned()),
+                            }
+                        }
+                        Some(account) => ("200 OK", "application/json", serde_json::json!({"actions": vapi_agent_state.actions.list(&account.email)}).to_string()),
                     }
                 } else if request_line.starts_with("POST /api/memory") {
                     // "What Marie knows" in the app: list, or forget one fact / everything.

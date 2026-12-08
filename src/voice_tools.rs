@@ -68,11 +68,13 @@ pub struct VoiceAgentState {
     pub music: Option<Arc<crate::music::MusicService>>,
     /// What each rider's own hazard sensors report right now.
     pub sensors: Option<Arc<RwLock<crate::sensors::SensorHub>>>,
+    /// "What Marie did": each rider's recent actions, for the app to show and undo.
+    pub actions: Arc<crate::actions::ActionLog>,
 }
 
 impl VoiceAgentState {
     pub fn new(latest_frame: Frames, hazards: Arc<RwLock<HazardMap>>) -> Self {
-        Self { latest_frame, hazards, alerts_muted: Arc::new(RwLock::new(std::collections::HashSet::new())), memory: None, manuals: None, garage: None, music: None, sensors: None }
+        Self { latest_frame, hazards, alerts_muted: Arc::new(RwLock::new(std::collections::HashSet::new())), memory: None, manuals: None, garage: None, music: None, sensors: None, actions: Arc::default() }
     }
 
     pub fn with_memory(mut self, memory: Arc<RiderMemory>) -> Self {
@@ -618,10 +620,28 @@ pub async fn dispatch(state: &VoiceAgentState, session: &SessionContext, name: &
         }
     }
     let email = session.account.as_ref().map(|account| account.email.clone());
+    // For "What Marie did": what she is about to forget, so it can be put back.
+    let before_forgetting = match (&state.memory, email.as_deref()) {
+        (Some(memory), Some(email)) if name == "forget_about_rider" => memory.profile(email).await.facts,
+        _ => Vec::new(),
+    };
     if let Some(result) = dispatch_memory(state, email.as_deref(), name, args).await {
+        if let (Some(email), Some((detail, mut undo))) = (email.as_deref(), crate::actions::describe(name, args, &result)) {
+            let mut detail = detail;
+            if let (Some(memory), "forget_about_rider") = (&state.memory, name) {
+                let kept: std::collections::HashSet<String> = memory.profile(email).await.facts.into_iter().map(|fact| fact.text).collect();
+                let removed: Vec<_> = before_forgetting.into_iter().filter(|fact| !kept.contains(&fact.text)).map(|fact| (fact.text, fact.source)).collect();
+                detail = removed.iter().map(|(text, _)| text.as_str()).collect::<Vec<_>>().join("; ");
+                undo = (!removed.is_empty()).then_some(crate::actions::Undo::RememberFacts(removed));
+            }
+            state.actions.record(email, name, &detail, undo);
+        }
         return result;
     }
     let mut result = dispatch_tool(state, session, name, args).await;
+    if let (Some(email), Some((detail, undo))) = (email.as_deref(), crate::actions::describe(name, args, &result)) {
+        state.actions.record(email, name, &detail, undo);
+    }
     if name == "web_search" {
         let listed = result.get("results").and_then(Value::as_array).into_iter().flatten().filter_map(|hit| hit.get("url").and_then(Value::as_str));
         session.search_urls.write().await.extend(listed.map(str::to_owned));
@@ -1514,6 +1534,28 @@ mod tests {
 
     fn session() -> (SessionContext, UnboundedReceiver<Value>) {
         SessionContext::new(Some(AccountPublic { name: "Rider".into(), email: "rider@example.com".into() }))
+    }
+
+    #[tokio::test]
+    async fn what_marie_did_lists_memory_changes_with_a_way_back() {
+        let state = empty_state().with_memory(Arc::new(RiderMemory::in_memory()));
+        let (session, _rx) = SessionContext::new(Some(AccountPublic { name: "Rider".into(), email: "rider@example.com".into() }));
+        dispatch(&state, &session, "remember_about_rider", &json!({"fact": "Prefers back roads"})).await;
+        dispatch(&state, &session, "remember_about_rider", &json!({"fact": "Prefers back roads"})).await; // already known: no new line
+        let list = state.actions.list("rider@example.com");
+        assert_eq!(list.as_array().unwrap().len(), 1);
+        assert_eq!(list[0]["detail"], "Prefers back roads");
+        assert_eq!(list[0]["can_undo"], true);
+        // Forgetting records exactly what was removed, so it can be put back.
+        dispatch(&state, &session, "forget_about_rider", &json!({"what": "back roads"})).await;
+        let list = state.actions.list("rider@example.com");
+        assert_eq!(list[0]["tool"], "forget_about_rider");
+        assert_eq!(list[0]["detail"], "Prefers back roads");
+        let undo = state.actions.take_undo("rider@example.com", list[0]["id"].as_str().unwrap());
+        assert_eq!(undo, Some(crate::actions::Undo::RememberFacts(vec![("Prefers back roads".into(), FactSource::Rider)])));
+        // A blocked or failed tool leaves no line.
+        dispatch(&state, &session, "media_control", &json!({"action": "sideways"})).await;
+        assert_eq!(state.actions.list("rider@example.com").as_array().unwrap().len(), 2);
     }
 
     #[tokio::test]

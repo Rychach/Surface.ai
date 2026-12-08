@@ -107,4 +107,4 @@ Surface should feel made by people.
 
 ## 4. Checking
 
-Run `node tests/web/design-check.mjs` against a local server before any UI change is proposed. It loads each page in both themes and fails on a tap target under 48px, text under 14px, or contrast under 4.5:1.
+Run `node --experimental-websocket tools/design-check.mjs http://127.0.0.1:8787 /marie/` (add the other page paths) against a local server before any UI change is proposed. It loads each page in both themes and fails on a tap target under 48px, text under 14px, or contrast under 4.5:1.
