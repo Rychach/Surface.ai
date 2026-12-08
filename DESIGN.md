@@ -90,7 +90,7 @@ Surface should feel made by people.
 ### Sizes and colour
 
 - Text is never smaller than 14px. Body text is 16px. In riding mode the smallest text is 20px.
-- Text contrast is at least 4.5:1 against its background. In riding mode, 7:1.
+- Text contrast is at least 4.5:1 against its background (3:1 for text of 24px, or bold from 19px). In riding mode, 7:1 (4.5:1 for that larger text).
 - Spacing uses only these steps: 4, 8, 12, 16, 24, 32px.
 - Colours, type sizes, radii and shadows come only from the tokens in the shared stylesheet. No hex colours in a page.
 - Every token has a dark and a light value. The app follows the phone's setting unless the rider chooses Light or Dark. Both themes pass every number above.

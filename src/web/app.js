@@ -199,10 +199,10 @@ export function addTiles(L, map) {
 
 // ---- Navigation bar ---------------------------------------------------------
 const PAGES = [
-  { href: "/marie/", name: "Marie", icon: "M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z" },
   { href: "/marie/ride", name: "Ride", icon: "M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z" },
   { href: "/marie/garage", name: "Garage", icon: "M22 9.3 12 3 2 9.3V21h3v-8h14v8h3V9.3zM7 15h10v2H7v-2zm0 4h10v2H7v-2z" },
   { href: "/marie/community", name: "Community", icon: "M16 11a3 3 0 1 0-3-3 3 3 0 0 0 3 3zm-8 0a3 3 0 1 0-3-3 3 3 0 0 0 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5C15 14.17 10.33 13 8 13zm8 0c-.29 0-.62.02-.97.05A4.22 4.22 0 0 1 17 16.5V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z" },
+  { href: "/marie/", name: "Marie", icon: "M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z" },
 ];
 function addNavigation() {
   if (document.getElementById("surfaceNav")) return;

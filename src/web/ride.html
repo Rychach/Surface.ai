@@ -15,7 +15,6 @@
 <body>
 <header>
   <div class="brand">Ride<small id="where">Finding your location…</small></div>
-  <button class="icon-btn" id="recenter" type="button">Centre on me</button>
 </header>
 
 <div class="layout">
@@ -59,19 +58,21 @@
       <p class="rd-marie hidden" id="marieLine" role="status" aria-live="polite"></p>
       <div class="rd-fabs">
         <button class="rd-fab hidden" id="trafficBtn" type="button" aria-pressed="false" aria-label="Live traffic on the map"><span data-icon="traffic" aria-hidden="true"></span></button>
-        <button class="rd-fab hidden" id="voiceBtn" type="button" aria-pressed="true" aria-label="Voice guidance"><span data-icon="volume" aria-hidden="true"></span></button>
-        <button class="rd-fab" id="marieBtn" type="button" aria-pressed="false" aria-label="Talk to Marie"><span data-icon="mic" aria-hidden="true"></span></button>
+        <button class="rd-fab marie" id="marieBtn" type="button" aria-pressed="false" aria-label="Talk to Marie"><span data-icon="mic" aria-hidden="true"></span></button>
         <button class="rd-fab" id="locBtn" type="button" data-state="none" aria-label="Centre on my location"><span data-icon="crosshair" aria-hidden="true"></span></button>
       </div>
 
       <div class="nv-bar hidden" id="navBar">
         <div class="nv-progress"><i id="navProg"></i></div>
         <div class="nv-stats">
-          <div><b id="navEta">–</b><small>Arrive</small></div>
-          <div><b id="navLeft">–</b><small>Time left</small></div>
-          <div><b id="navDist">–</b><small>Distance</small></div>
+          <div><b id="navLeft">–</b><small>left</small></div>
+          <div><b id="navDist">–</b><small>to go</small></div>
+          <div><b id="navEta">–</b><small>arrive</small></div>
         </div>
-        <button class="nv-end" id="navEnd" type="button">End</button>
+        <div class="nv-actions">
+          <button class="nv-mute hidden" id="voiceBtn" type="button" aria-pressed="true" aria-label="Voice guidance"></button>
+          <button class="nv-end" id="navEnd" type="button">End</button>
+        </div>
       </div>
 
       <div class="nv-modal hidden" id="navConfirm" role="alertdialog" aria-modal="true" aria-labelledby="navConfirmTitle">
@@ -83,12 +84,13 @@
       </div>
       <div class="nv-modal hidden" id="navArrived" role="dialog" aria-modal="true" aria-labelledby="navArrivedTitle">
         <div class="card">
+          <div class="nv-arrived-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg></div>
           <h2 id="navArrivedTitle">You've arrived</h2>
           <p class="sub" id="navArrivedPlace"></p>
           <div class="nv-summary">
-            <div><b id="sumTime">–</b><small>Trip time</small></div>
-            <div><b id="sumDist">–</b><small>Distance</small></div>
-            <div><b id="sumAt">–</b><small>Arrived</small></div>
+            <div><b id="sumTime">–</b><small>riding</small></div>
+            <div><b id="sumDist">–</b><small>distance</small></div>
+            <div><b id="sumAt">–</b><small>arrived</small></div>
           </div>
           <p class="note-line" id="sumRecord"></p>
           <div class="actions"><button class="primary" id="navDone" type="button">Done</button></div>
@@ -147,7 +149,7 @@
       <h2>Sensors</h2>
       <p class="sub" id="sensorSub">No hazard sensors connected. Nothing is watching the road.</p>
       <ul class="items" id="sensorAlerts" style="margin-top:10px"></ul>
-      <div class="actions"><button class="ghost" id="sensorDemo" type="button">Run a simulated demo</button></div>
+      <div class="actions hidden" id="sensorDemoRow"><button class="ghost" id="sensorDemo" type="button">Run a simulated demo</button></div>
       <p class="note-line">Sensors that spot oil, water, mud or debris on the road, and dangerous traffic around you, report here and to Marie. They can miss things: no warning doesn't mean a clear road.</p>
     </div>
 
@@ -323,7 +325,6 @@ function drawConditions() {
       fillColor: COLOUR[condition.severity] || COLOUR[1], fillOpacity: 0.95 }).bindPopup(popupFor(condition)).addTo(conditionLayer);
   }
 }
-$("recenter").onclick = () => recentre();
 
 // ---- Location --------------------------------------------------------------
 // The browser's own prompt is never the first thing the rider sees: a card in the
@@ -468,7 +469,6 @@ function showLocState() {
   else { mode = "free"; label = "Centre on my location and follow"; }
   button.dataset.state = mode; button.setAttribute("aria-label", label);
   if (mode === "following" || mode === "free") button.setAttribute("aria-pressed", String(mode === "following")); else button.removeAttribute("aria-pressed");
-  $("recenter").textContent = state.perm === "denied" || (!state.position && state.perm !== "granted") ? "Turn on location" : "Centre on me";
 }
 $("locBtn").onclick = recentre;
 
@@ -1120,7 +1120,7 @@ function checkRoadUpdates(s) {
 }
 
 // --- voice
-function showVoice() { const on = nav.voice; setIcon($("voiceBtn"), on ? "volume" : "mute"); $("voiceBtn").setAttribute("aria-pressed", String(on)); $("voiceBtn").setAttribute("aria-label", on ? "Voice guidance on. Tap to mute" : "Voice guidance muted. Tap to turn on"); }
+function showVoice() { const on = nav.voice; $("voiceBtn").replaceChildren(icon(on ? "volume" : "mute"), el("span", "", on ? "Mute" : "Unmute")); $("voiceBtn").setAttribute("aria-pressed", String(on)); $("voiceBtn").setAttribute("aria-label", on ? "Voice guidance on. Tap to mute" : "Voice guidance muted. Tap to turn on"); }
 $("voiceBtn").onclick = () => {
   nav.voice = !nav.voice; store.set("marie.nav.voice", nav.voice); showVoice();
   if (!nav.voice) cancelNavSpeech(); else speak("Voice guidance on.");
@@ -1566,6 +1566,8 @@ async function runSensorDemo() {
   sensors.demo = setInterval(next, 1500); next();
 }
 $("sensorDemo").onclick = runSensorDemo;
+// The demo is for showing the sensors to someone; riders don't see it unless the address asks for it (?demo=sensors).
+if (new URLSearchParams(location.search).get("demo") === "sensors") $("sensorDemoRow").classList.remove("hidden");
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") watchSensors(); });
 watchSensors();
 
