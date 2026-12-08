@@ -17,20 +17,20 @@
   header { max-width: 640px; }
   .scroller { display: flex; gap: 8px; overflow-x: auto; padding: 2px 0 6px; scrollbar-width: none; }
   .scroller::-webkit-scrollbar { display: none; }
-  .scroller .chip { flex: none; border-radius: 999px; padding: 8px 14px; }
-  .avatar { flex: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; color: #fff; }
+  .scroller .chip { flex: none; }
+  .avatar { flex: none; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; color: #fff; }
   .composer { display: flex; align-items: center; gap: 12px; }
-  .composer button { flex: 1; text-align: left; background: var(--bg); border: 1px solid var(--line); border-radius: 999px; padding: 11px 16px; color: var(--muted); }
-  .section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin: 6px 2px 0; }
+  .composer button { flex: 1; min-height: var(--tap); text-align: left; background: var(--bg); border: 1px solid var(--line); border-radius: var(--pill); padding: 0 var(--s4); color: var(--muted); }
+  .section-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 6px 2px 0; }
   .section-head h2 { margin: 0; }
-  .link-btn { background: none; border: 0; padding: 0; color: var(--text); font-size: 14px; font-weight: 600; text-decoration: underline; }
+  .link-btn { min-height: var(--tap); min-width: var(--tap); background: none; border: 0; padding: 0 var(--s2); color: var(--text); font-size: 14px; font-weight: 600; text-decoration: underline; }
 
   /* Clubs strip */
   .clubs { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 6px; scroll-snap-type: x proximity; }
   .club { flex: none; width: 216px; scroll-snap-align: start; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; display: flex; flex-direction: column; gap: 6px; }
   .club .top { display: flex; gap: 10px; align-items: center; }
   .club .name { font-weight: 700; overflow-wrap: anywhere; }
-  .club .meta, .post .meta { font-size: 13px; color: var(--muted); }
+  .club .meta, .post .meta { font-size: 14px; color: var(--muted); }
   .club .about { font-size: 14px; overflow-wrap: anywhere; }
   .club .grow { flex: 1; }
 
@@ -39,34 +39,44 @@
   .post { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
   .post .head { display: flex; align-items: center; gap: 10px; padding: 12px 14px 10px; }
   .post .who { font-weight: 600; }
-  .post .cover { display: flex; align-items: stretch; gap: 14px; padding: 16px 14px; background: linear-gradient(135deg, var(--c1), var(--c2)); }
-  .post .date { flex: none; width: 64px; border-radius: 14px; background: rgba(11, 11, 15, .78); text-align: center; padding: 8px 4px; align-self: center; }
-  .post .date .month { font-size: 12px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; color: #ffb4ad; }
-  .post .date .day { font-size: 26px; font-weight: 800; line-height: 1.1; }
-  .post .date .weekday { font-size: 12px; color: var(--muted); }
-  .post .cover h3 { margin: 0 0 4px; font-size: 20px; line-height: 1.25; overflow-wrap: anywhere; }
+  /* The cover is a dark colour in both themes, so its text is always light. */
+  .post .cover { display: flex; align-items: stretch; gap: 14px; padding: 16px 14px; color: #fff; background: var(--c2) linear-gradient(135deg, var(--c1), var(--c2)); }
+  .post .date { flex: none; width: 72px; border-radius: 14px; background: rgba(8, 14, 16, .78); text-align: center; padding: 8px 4px; align-self: center; }
+  .post .date .month { font-size: 14px; font-weight: 700; text-transform: uppercase; color: #ffc98a; }
+  .post .date .day { font: 700 28px/1.1 var(--font-head); }
+  .post .date .weekday { font-size: 14px; color: rgba(255, 255, 255, .86); }
+  .post .cover h3 { margin: 0 0 4px; font-size: 22px; line-height: 1.25; overflow-wrap: anywhere; }
   .post .cover .when { font-size: 14px; color: rgba(255, 255, 255, .86); }
-  .post .kind { display: inline-block; font-size: 11px; font-weight: 800; letter-spacing: .8px; text-transform: uppercase; background: rgba(11, 11, 15, .6); border-radius: 999px; padding: 3px 9px; margin-bottom: 6px; }
+  .post .kind { display: inline-block; font-size: 14px; font-weight: 700; background: rgba(8, 14, 16, .6); border-radius: 999px; padding: 3px 9px; margin-bottom: 6px; }
   .post .body { padding: 12px 14px 4px; display: flex; flex-direction: column; gap: 8px; }
   .post .details { white-space: pre-wrap; overflow-wrap: anywhere; }
   .tags { display: flex; flex-wrap: wrap; gap: 6px; }
-  .tag { font-size: 12px; font-weight: 600; border: 1px solid var(--line); border-radius: 999px; padding: 3px 9px; color: var(--muted); }
+  .tag { font-size: 14px; font-weight: 600; border: 1px solid var(--line); border-radius: var(--pill); padding: 3px 10px; color: var(--muted); }
   .socials { display: flex; flex-wrap: wrap; gap: 8px; }
-  .social { display: inline-flex; align-items: center; gap: 8px; border-radius: 12px; padding: 8px 12px; font-size: 14px; font-weight: 600; text-decoration: none; color: #fff; border: 1px solid rgba(255, 255, 255, .14); background: var(--surface-2); }
-  .social .mark { width: 20px; height: 20px; border-radius: 6px; display: grid; place-items: center; font-size: 12px; font-weight: 800; background: var(--brand, #555); }
+  .social { display: inline-flex; align-items: center; gap: 8px; min-height: var(--tap); border-radius: var(--radius-s); padding: 0 14px; font-size: 14px; font-weight: 600; text-decoration: none; color: var(--text); border: 1px solid var(--line); background: var(--surface-2); }
+  .social .mark, .embed .mark { min-width: 24px; height: 24px; padding: 0 3px; border-radius: 6px; display: grid; place-items: center; font-size: 14px; font-weight: 800; color: #fff; background: var(--brand, #555); }
+  /* A shared video or post that can play here. Nothing loads from the platform until the rider taps. */
+  .embed { border: 1px solid var(--line); border-radius: var(--radius-s); background: var(--bg); padding: var(--s3); display: flex; flex-direction: column; gap: var(--s2); }
+  .embed .what { display: flex; align-items: center; gap: 10px; font-weight: 600; }
+  .embed .note { font-size: 14px; color: var(--muted); margin: 0; }
+  .embed .row { display: flex; flex-wrap: wrap; gap: var(--s2); }
+  .embed .row > * { flex: 1 1 auto; justify-content: center; }
+  .embed .play { min-height: var(--tap); border: 0; border-radius: var(--radius-s); padding: 0 var(--s4); font-weight: 700; background: var(--accent); color: var(--on-accent); }
+  .embed .check { font-size: 14px; color: var(--muted); }
+  .embed iframe { display: block; width: 100%; border: 0; border-radius: 10px; background: #000; }
+  .embed iframe.wide { aspect-ratio: 16 / 9; } .embed iframe.tall { aspect-ratio: 9 / 16; max-height: 70dvh; margin: 0 auto; width: auto; height: 70dvh; } .embed iframe.post { height: 520px; background: var(--surface); }
   .post .bar { display: flex; border-top: 1px solid var(--line); margin-top: 8px; }
-  .post .bar button, .post .bar a { flex: 1; background: none; border: 0; padding: 12px 6px; font-size: 14px; font-weight: 600; color: var(--muted); text-align: center; text-decoration: none; }
+  .post .bar button, .post .bar a { flex: 1; min-height: 52px; display: grid; place-items: center; background: none; border: 0; padding: 0 6px; font-size: 14px; font-weight: 600; color: var(--muted); text-align: center; text-decoration: none; }
   .post .bar > * + * { border-left: 1px solid var(--line); }
   .post .bar .on { color: var(--ok); }
-  .host-accounts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
-  .host-accounts .social { padding: 4px 9px; font-size: 13px; border-radius: 999px; }
+  .host-accounts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); }
   .thread { border-top: 1px solid var(--line); padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
   .thread .msg { display: flex; gap: 10px; align-items: flex-start; }
   .thread .msg .avatar { width: 30px; height: 30px; font-size: 13px; }
   .thread .bubble { flex: 1; min-width: 0; background: var(--bg); border: 1px solid var(--line); border-radius: 14px; padding: 8px 12px; }
-  .thread .bubble .by { font-size: 13px; font-weight: 700; }
+  .thread .bubble .by { font-size: 14px; font-weight: 700; }
   .thread .bubble .by span { font-weight: 400; color: var(--muted); }
-  .thread .bubble .text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; }
+  .thread .bubble .text { white-space: pre-wrap; overflow-wrap: anywhere; }
   .thread form { display: flex; gap: 8px; }
   .thread form input { flex: 1; min-width: 0; }
   .thread .empty { margin: 0; }
@@ -81,8 +91,7 @@
   @media (min-width: 700px) { .sheet-backdrop { align-items: center; } .sheet { border-radius: 22px; } }
   .sheet .map { height: 220px !important; min-height: 0; margin-top: 8px; }
   .sheet .second { margin-top: 8px; }
-  .pick { display: flex; flex-wrap: wrap; gap: 6px; }
-  .pick .chip { border-radius: 999px; padding: 6px 12px; font-size: 13px; }
+  .pick { display: flex; flex-wrap: wrap; gap: 8px; }
   #radius { width: auto; }
   .signin-link { display: block; text-align: center; text-decoration: none; color: inherit; }
 </style>
@@ -120,12 +129,12 @@
   <div class="posts" id="posts"></div>
   <p class="empty" id="postsEmpty">Waiting for your location.</p>
 
-  <p class="note-line">Posts and links come from riders and aren't reviewed before they appear. Links open the event, page or profile on its own platform; Surface doesn't sign in to or read your social accounts. Ride updates are written here in Surface by the host and riders who are going. Meet in public places and ride your own ride.</p>
+  <p class="note-line">Posts and links come from riders and aren't reviewed before they appear. A shared YouTube, TikTok or X video or post can play here once you tap it, which lets that platform see your visit; other links open the event, page or profile on its own platform. Surface doesn't sign in to or read your social accounts. Ride updates are written here in Surface by the host and riders who are going. Meet in public places and ride your own ride.</p>
 </div>
 
 <!-- Post a ride or event -->
 <div class="sheet-backdrop hidden" id="postSheet">
-  <form class="sheet" id="postForm" role="dialog" aria-label="Post a ride or event">
+  <form class="sheet" id="postForm" role="dialog" aria-modal="true" aria-label="Post a ride or event">
     <h2>Share a ride or event</h2>
     <p class="sub">Riders near the meeting place will see it, with your first name.</p>
     <label id="pKindLabel">What is it?</label>
@@ -139,7 +148,7 @@
     <label for="pLink1">Where is it posted? (optional)</label>
     <input id="pLink1" type="text" inputmode="url" maxlength="300" placeholder="Facebook event or page link" autocomplete="off">
     <input class="second" id="pLink2" type="text" inputmode="url" maxlength="300" placeholder="Instagram post or profile link" autocomplete="off" aria-label="A second link">
-    <p class="note-line">Facebook, Instagram, TikTok, X, YouTube, Insta360, Meetup, Eventbrite, Strava, Discord or WhatsApp links.</p>
+    <p class="note-line">Facebook, Instagram, TikTok, X, YouTube, Insta360, Meetup, Eventbrite, Strava, Discord or WhatsApp links. A link to one YouTube, TikTok or X video or post can be played inside Surface.</p>
     <label id="pTagsLabel">Tags (optional, up to four)</label>
     <div class="pick" id="pTags" role="group" aria-labelledby="pTagsLabel"></div>
     <label for="pDetails">Details (optional)</label><textarea id="pDetails" maxlength="500" placeholder="Route, pace, where you'll stop"></textarea>
@@ -153,7 +162,7 @@
 
 <!-- Connect social accounts -->
 <div class="sheet-backdrop hidden" id="accountsSheet">
-  <form class="sheet" id="accountsForm" role="dialog" aria-label="Connect your accounts">
+  <form class="sheet" id="accountsForm" role="dialog" aria-modal="true" aria-label="Connect your accounts">
     <h2>Connect your accounts</h2>
     <p class="sub">Enter your username or paste your profile link. They appear as buttons on rides and events you post. Leave one empty to disconnect it.</p>
     <div id="accountFields"></div>
@@ -168,7 +177,7 @@
 
 <!-- Add a club or page -->
 <div class="sheet-backdrop hidden" id="clubSheet">
-  <form class="sheet" id="clubForm" role="dialog" aria-label="Add a club or page">
+  <form class="sheet" id="clubForm" role="dialog" aria-modal="true" aria-label="Add a club or page">
     <h2>Add a club or page</h2>
     <p class="sub">A riding club, group or page other riders near you might want to follow.</p>
     <label for="cName">Name</label><input id="cName" type="text" maxlength="80" required autocomplete="off">
@@ -187,6 +196,7 @@
 
 <script type="module">
 import { $, store, el, token, api, distanceText, locate, lastPosition, loadMap, addTiles } from "/marie/app.js";
+import { embedFor, isEmbedAddress } from "/marie/embeds.js";
 
 const state = { position: null, located: false, posts: [], clubs: [], filter: "all", radiusKm: store.get("marie.community.radius", 150),
   pin: null, kind: "ride", tags: new Set(), error: null, accounts: [], openThreads: new Set(), threads: {} };
@@ -249,6 +259,38 @@ function socialLink(link, label) {
   anchor.append(badge, label || `Open on ${link.platform}`);
   return anchor;
 }
+// A shared video or post that can play inside the page. It starts as a card that says what it is and
+// what tapping does; the platform is contacted only after the tap, or straight away for a platform the
+// rider chose to always load. The frame is boxed in: it cannot move this page or read anything from it.
+const alwaysLoad = () => store.get("surface.embeds", {});
+function embedCard(link) {
+  const embed = embedFor(link.url);
+  if (!embed || !isEmbedAddress(embed.src)) return null;
+  const [mark, colour] = PLATFORMS[embed.platform] || ["↗", "#555"];
+  const card = el("div", "embed"), what = el("div", "what");
+  const badge = el("span", "mark", mark); badge.style.setProperty("--brand", colour); badge.setAttribute("aria-hidden", "true");
+  what.append(badge, `${embed.platform} ${embed.platform === "X" ? "post" : "video"}`);
+  const open = socialLink(link, `Open in ${embed.platform}`);
+  const play = () => {
+    const frame = document.createElement("iframe");
+    frame.className = embed.shape; frame.src = embed.src; frame.title = `${embed.platform} ${embed.platform === "X" ? "post" : "video"}`;
+    frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-popups allow-presentation");
+    // The platform is told which site is showing it (Surface's address only, never the page or the rider):
+    // YouTube refuses to play without that (its "error 153").
+    frame.setAttribute("referrerpolicy", "strict-origin"); frame.setAttribute("loading", "lazy");
+    frame.setAttribute("allow", "fullscreen; encrypted-media; picture-in-picture"); frame.allowFullscreen = true;
+    card.replaceChildren(what, frame, ...(open ? [open] : []));
+  };
+  if (alwaysLoad()[embed.platform] === true) { play(); return card; }
+  const note = el("p", "note", `Playing it here lets ${embed.platform} see your visit.`);
+  const row = el("div", "row"), button = el("button", "play", "Play here"); button.type = "button";
+  const always = el("label", "check"), box = document.createElement("input"); box.type = "checkbox";
+  always.append(box, `Always play ${embed.platform} here`);
+  button.onclick = () => { if (box.checked) store.set("surface.embeds", { ...alwaysLoad(), [embed.platform]: true }); play(); };
+  row.append(button); if (open) row.append(open);
+  card.append(what, note, row, always);
+  return card;
+}
 function postCard(post) {
   const card = el("article", "post");
   const start = new Date(post.starts_unix * 1000);
@@ -273,7 +315,10 @@ function postCard(post) {
   body.append(el("div", "meta", where.join(" · ")));
   if (post.details) body.append(el("div", "details", post.details));
   if (post.tags?.length) { const tags = el("div", "tags"); for (const tag of post.tags) tags.append(el("span", "tag", tag)); body.append(tags); }
-  const links = (post.links || []).map(socialLink).filter(Boolean);
+  // Links that can play here become a card; the rest stay buttons that open the platform.
+  const plain = [];
+  for (const link of post.links || []) { const card = embedCard(link); if (card) body.append(card); else plain.push(link); }
+  const links = plain.map(socialLink).filter(Boolean);
   if (links.length) { const socials = el("div", "socials"); socials.append(...links); body.append(socials); }
   const hostAccounts = (post.host_accounts || []).map((link) => socialLink(link, link.platform)).filter(Boolean);
   if (hostAccounts.length) { const row = el("div", "host-accounts"); row.append(`${post.mine ? "You" : post.host} on`, ...hostAccounts); body.append(row); }

@@ -25,6 +25,7 @@ const APP_JS: &str = include_str!("web/app.js");
 const APP_CSS: &str = include_str!("web/app.css");
 // Turn-by-turn navigation logic for the Ride page.
 const NAV_JS: &str = include_str!("web/nav.js");
+const EMBEDS_JS: &str = include_str!("web/embeds.js");
 // Leaflet 1.9.4 (BSD-2-Clause), vendored: the map on the Ride and Community pages.
 const LEAFLET_JS: &str = include_str!("web/vendor/leaflet-1.9.4.js");
 const LEAFLET_CSS: &str = include_str!("web/vendor/leaflet-1.9.4.css");
@@ -149,7 +150,11 @@ static RIDE_POLICY: LazyLock<String> = LazyLock::new(|| policy(RIDE_PAGE, false,
 static CALL_POLICY: LazyLock<String> = LazyLock::new(|| {
     format!("Content-Security-Policy: frame-ancestors 'self'\r\n{}", policy(CALL_PAGE, true, "'self'", ""))
 });
-static COMMUNITY_POLICY: LazyLock<String> = LazyLock::new(|| page_policy(COMMUNITY_PAGE, false));
+// Community may show a shared video or post in a frame from that platform's own embed address, and
+// nowhere else. The list matches `EMBED_HOSTS` in `web/embeds.js` (a test checks it). A frame only
+// appears after the rider taps, and outside script never runs in the page itself.
+const COMMUNITY_FRAMES: &str = "frame-src https://www.youtube-nocookie.com https://www.tiktok.com https://platform.twitter.com; ";
+static COMMUNITY_POLICY: LazyLock<String> = LazyLock::new(|| policy(COMMUNITY_PAGE, false, "'none'", COMMUNITY_FRAMES));
 
 /// Changes whenever a page, its script or its policy changes. An open page compares it with the
 /// one it started with and reloads itself after a deploy (`reloadIfStale` in `app.js`): a window
@@ -159,7 +164,7 @@ static BUILD_ID: LazyLock<String> = LazyLock::new(|| {
     use base64::Engine;
     use sha2::{Digest, Sha256};
     let mut hash = Sha256::new();
-    for part in [PAGE, GARAGE_PAGE, RIDE_PAGE, CALL_PAGE, COMMUNITY_PAGE, APP_JS, CALL_CORE_JS, NAV_JS, SERVICE_WORKER, TOKENS_CSS, APP_CSS] {
+    for part in [PAGE, GARAGE_PAGE, RIDE_PAGE, CALL_PAGE, COMMUNITY_PAGE, APP_JS, CALL_CORE_JS, NAV_JS, EMBEDS_JS, SERVICE_WORKER, TOKENS_CSS, APP_CSS] {
         hash.update(part.as_bytes());
     }
     for policy in [&MARIE_POLICY, &GARAGE_POLICY, &RIDE_POLICY, &CALL_POLICY, &COMMUNITY_POLICY] {
@@ -194,6 +199,7 @@ pub fn asset(request_line: &str) -> Option<Asset> {
         "/marie/app.js" => ("text/javascript; charset=utf-8", "no-cache", APP_JS.as_bytes()),
         "/marie/call-core.js" => ("text/javascript; charset=utf-8", "no-cache", CALL_CORE_JS.as_bytes()),
         "/marie/nav.js" => ("text/javascript; charset=utf-8", "no-cache", NAV_JS.as_bytes()),
+        "/marie/embeds.js" => ("text/javascript; charset=utf-8", "no-cache", EMBEDS_JS.as_bytes()),
         "/marie/app.css" => ("text/css; charset=utf-8", "no-cache", APP_CSS.as_bytes()),
         "/marie/leaflet.js" => ("text/javascript; charset=utf-8", "public, max-age=86400", LEAFLET_JS.as_bytes()),
         "/marie/leaflet.css" => ("text/css; charset=utf-8", "public, max-age=86400", LEAFLET_CSS.as_bytes()),
@@ -288,6 +294,17 @@ mod tests {
         let html = std::str::from_utf8(call.body).unwrap();
         assert!(call.content_security_policy.contains(&format!("'sha256-{}'", script_hash(html))));
         assert_eq!(html.matches("<script").count(), 1);
+        // Only Community may frame another site, and only the embed hosts `embeds.js` can produce.
+        let community = asset("GET /marie/community HTTP/1.1").unwrap().content_security_policy;
+        assert!(community.starts_with("Content-Security-Policy: ") && community.contains(COMMUNITY_FRAMES));
+        for host in ["www.youtube-nocookie.com", "www.tiktok.com", "platform.twitter.com"] {
+            assert!(EMBEDS_JS.contains(&format!("\"{host}\"")) && COMMUNITY_FRAMES.contains(&format!("https://{host}")), "{host}");
+        }
+        assert_eq!(COMMUNITY_FRAMES.matches("https://").count(), 3);
+        for path in ["/marie/garage", "/marie/"] {
+            assert!(!asset(&format!("GET {path} HTTP/1.1")).unwrap().content_security_policy.contains("youtube"), "{path}");
+        }
+        assert!(asset("GET /marie/embeds.js HTTP/1.1").is_some());
         // Open pages ask for the build id to notice a deploy; it must never be cached.
         let version = asset("GET /marie/version HTTP/1.1").unwrap();
         assert_eq!(version.cache_control, "no-store");
@@ -312,10 +329,13 @@ mod tests {
         let ride = asset("GET /marie/ride HTTP/1.1").unwrap().content_security_policy;
         assert!(ride.starts_with("Content-Security-Policy: ") && ride.contains("frame-src 'self';") && ride.contains("frame-ancestors 'none'"));
         assert!(!ride.split("script-src").nth(1).unwrap().split(';').next().unwrap().contains("unsafe"));
-        // The other enforced pages gained no frame-src.
-        for path in ["/marie/garage", "/marie/community"] {
-            assert!(!asset(&format!("GET {path} HTTP/1.1")).unwrap().content_security_policy.contains("frame-src"), "{path}");
-        }
+        // The Garage frames nothing. Community frames only the platforms' embed hosts (checked in
+        // `serves_the_app_and_its_files`), may itself be framed by no one, and still runs no unsafe script.
+        assert!(!asset("GET /marie/garage HTTP/1.1").unwrap().content_security_policy.contains("frame-src"));
+        let community = asset("GET /marie/community HTTP/1.1").unwrap().content_security_policy;
+        assert_eq!(community.matches("frame-src").count(), 1);
+        assert!(community.contains("frame-ancestors 'none'") && !community.contains("frame-src 'self'") && !community.contains("frame-src *"));
+        assert!(!community.split("script-src").nth(1).unwrap().split(';').next().unwrap().contains("unsafe"));
     }
 
     #[test]

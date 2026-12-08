@@ -178,6 +178,8 @@ class MainActivity : ComponentActivity() {
     private inner class Pages : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             if (SurfaceWeb.isSurfacePage(request.url)) return false
+            // A shared video or post playing inside the Community page, from the platform's own embed address.
+            if (!request.isForMainFrame && SurfaceWeb.isEmbedFrame(request.url)) return false
             if (request.isForMainFrame) openElsewhere(request.url)
             return true
         }

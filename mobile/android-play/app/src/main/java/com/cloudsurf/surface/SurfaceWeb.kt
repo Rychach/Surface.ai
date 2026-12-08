@@ -22,6 +22,12 @@ object SurfaceWeb {
     fun isSurfaceOrigin(uri: Uri?): Boolean =
         uri != null && uri.scheme == home.scheme && uri.host == home.host && uri.port == home.port
 
+    /** The platforms whose own embeds the Community page may show in a frame (`src/web/embeds.js`). */
+    private val embedHosts = setOf("www.youtube-nocookie.com", "www.tiktok.com", "platform.twitter.com")
+
+    /** Whether an address is one of those embeds. It may load in a frame, never as the page itself. */
+    fun isEmbedFrame(uri: Uri?): Boolean = uri != null && uri.scheme == "https" && uri.host in embedHosts
+
     /** Whether an address is one of the app's own pages, which may load inside it. */
     fun isSurfacePage(uri: Uri?): Boolean {
         val path = uri?.path ?: return false
