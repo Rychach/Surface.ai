@@ -927,8 +927,8 @@ function renderSpin() {
   $("spin").classList.toggle("studio", has); $("spin").classList.toggle("labelling", spin.labelling && has);
   $("spinRing").classList.toggle("hidden", spin.urls.length < 2 || spin.labelling);
   $("flipSpin").classList.toggle("hidden", spin.urls.length < 3);
-  $("addVideoFirst").disabled = !bike;
-  $("spinEmptyText").textContent = bike ? SPIN_EMPTY : "Add a motorcycle to your paddock first, then you can add a video of it.";
+  $("addVideoFirst").textContent = bike ? "Add a video" : "Add a motorcycle";
+  $("spinEmptyText").textContent = bike ? SPIN_EMPTY : "Add your motorcycle first. Then you can add a walk-around video of it and pin its maintenance to each part.";
   $("spinNote").textContent = spin.note || SPIN_NOTE;
   $("clip").classList.toggle("hidden", !clipping); $("clipTools").classList.toggle("hidden", !clipping);
   renderLabelBar(); showCaption(); renderPins();
@@ -1129,7 +1129,9 @@ $("clipMake").onclick = async () => {
   spin.bikeId = null; await loadSpin(activeBike());
   if (activeBike()?.id === bike.id) setNote(`Your 360° view is ready. Use "Label parts" to mark where each part is, so its maintenance shows on your bike.`);
 };
-$("addVideoFirst").onclick = $("replaceVideo").onclick = () => $("videoFile").click();
+$("replaceVideo").onclick = () => $("videoFile").click();
+// With no motorcycle yet, the stage's button adds one first (a video belongs to a bike).
+$("addVideoFirst").onclick = () => { if (activeBike()) $("videoFile").click(); else { showTab("paddock"); openBikeForm(null); $("bikeForm").scrollIntoView({ behavior: "smooth", block: "start" }); } };
 $("videoFile").onchange = async () => { const [file] = $("videoFile").files; $("videoFile").value = ""; await openClip(file); };
 
 // ---- Tabs ------------------------------------------------------------------
