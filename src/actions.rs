@@ -70,12 +70,6 @@ impl ActionLog {
         entry.undone = true;
         Some(undo)
     }
-
-    pub fn clear(&self, email: &str) {
-        if let Ok(mut riders) = self.riders.lock() {
-            riders.remove(&email.to_lowercase());
-        }
-    }
 }
 
 /// What to record for a tool that has just run: `None` when nothing happened

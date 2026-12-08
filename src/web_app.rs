@@ -29,8 +29,6 @@ const EMBEDS_JS: &str = include_str!("web/embeds.js");
 // Leaflet 1.9.4 (BSD-2-Clause), vendored: the map on the Ride and Community pages.
 const LEAFLET_JS: &str = include_str!("web/vendor/leaflet-1.9.4.js");
 const LEAFLET_CSS: &str = include_str!("web/vendor/leaflet-1.9.4.css");
-// three.js 0.169.0 (MIT), vendored like the Vapi SDK.
-const THREE_JS: &str = include_str!("web/vendor/three-0.169.0.module.min.js");
 const MANIFEST: &str = include_str!("web/marie.webmanifest");
 const SERVICE_WORKER: &str = include_str!("web/marie-sw.js");
 // Design tokens (colours, type, spacing; dark and light) and the two typefaces, both under the
@@ -203,7 +201,6 @@ pub fn asset(request_line: &str) -> Option<Asset> {
         "/marie/app.css" => ("text/css; charset=utf-8", "no-cache", APP_CSS.as_bytes()),
         "/marie/leaflet.js" => ("text/javascript; charset=utf-8", "public, max-age=86400", LEAFLET_JS.as_bytes()),
         "/marie/leaflet.css" => ("text/css; charset=utf-8", "public, max-age=86400", LEAFLET_CSS.as_bytes()),
-        "/marie/three.js" => ("text/javascript; charset=utf-8", "public, max-age=86400", THREE_JS.as_bytes()),
         "/marie/manifest.webmanifest" => ("application/manifest+json", "no-cache", MANIFEST.as_bytes()),
         "/marie/version" => ("text/plain; charset=utf-8", "no-store", BUILD_ID.as_bytes()),
         "/marie/tokens.css" => ("text/css; charset=utf-8", "no-cache", TOKENS_CSS.as_bytes()),
@@ -241,10 +238,10 @@ mod tests {
         assert!(asset("GET /marie/app.css HTTP/1.1").unwrap().content_type.starts_with("text/css"));
         assert!(std::str::from_utf8(asset("GET /marie/leaflet.js HTTP/1.1").unwrap().body).unwrap().contains("Leaflet 1.9.4"));
         let garage = asset("GET /marie/garage HTTP/1.1").expect("garage page");
-        assert!(std::str::from_utf8(garage.body).unwrap().contains("import(\"/marie/three.js\")"));
         // The rider's own 360° view is made from a video they pick, not photos.
         assert!(std::str::from_utf8(garage.body).unwrap().contains("id=\"videoFile\" accept=\"video/*\""));
-        assert!(asset("GET /marie/three.js HTTP/1.1").unwrap().content_type.starts_with("text/javascript"));
+        // The Garage once had a 3D model of a motorcycle; it and its library are gone.
+        assert!(asset("GET /marie/three.js HTTP/1.1").is_none() && !std::str::from_utf8(garage.body).unwrap().contains("three.js"));
     }
 
     #[test]

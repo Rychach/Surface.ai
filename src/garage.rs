@@ -25,7 +25,7 @@ use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::RwLock;
 
-/// The parts of the bike a record can be pinned to (the 3D model's parts).
+/// The parts of the bike a record can be pinned to (the same ids the Garage page uses).
 pub const PARTS: [&str; 15] = [
     "front_tire", "rear_tire", "front_brake", "rear_brake", "fork", "shock", "chain", "engine", "radiator",
     "exhaust", "electrics", "tank", "controls", "lights", "body",
@@ -263,13 +263,6 @@ fn without_blanks(mut value: Value) -> Value {
     value
 }
 
-/// Shapes the Garage's 3D model can take.
-pub const BIKE_STYLES: [&str; 6] = ["naked", "sport", "adventure", "cruiser", "dirt", "scooter"];
-
-fn is_hex_colour(text: &str) -> bool {
-    text.len() == 7 && text.starts_with('#') && text[1..].bytes().all(|byte| byte.is_ascii_hexdigit())
-}
-
 /// Kinds of riding gear, in the order the page lists them.
 pub const GEAR_CATEGORIES: [&str; 7] = ["helmet", "jacket", "airbag_vest", "pants", "boots", "gloves", "other"];
 const MAX_BIKES: usize = 12;
@@ -296,13 +289,6 @@ pub struct Bike {
     pub trim: String,
     #[serde(default)]
     pub nickname: String,
-    /// The shape of the 3D model: one of `BIKE_STYLES`, or empty to let the
-    /// page pick one from the make and model.
-    #[serde(default)]
-    pub style: String,
-    /// The model's paint colour as `#rrggbb`, or empty for the page's default.
-    #[serde(default)]
-    pub color: String,
     #[serde(default)]
     pub log: BikeLog,
 }
@@ -374,13 +360,6 @@ impl Paddock {
             bike.model = clean(&bike.model, MAX_NAME_CHARS);
             bike.trim = clean(&bike.trim, MAX_NAME_CHARS);
             bike.nickname = clean(&bike.nickname, MAX_NAME_CHARS);
-            if !bike.style.is_empty() && !BIKE_STYLES.contains(&bike.style.as_str()) {
-                return Err("unknown motorcycle type".to_owned());
-            }
-            if !bike.color.is_empty() && !is_hex_colour(&bike.color) {
-                return Err("colour must look like #1f6feb".to_owned());
-            }
-            bike.color = bike.color.to_lowercase();
             bike.log = bike.log.validated()?;
             bikes.push(bike);
         }
@@ -679,7 +658,7 @@ mod tests {
     }
 
     fn bike(id: &str, records: Vec<Record>) -> Bike {
-        Bike { id: id.to_owned(), year: 2025, make: "Yamaha".to_owned(), model: "MT-10".to_owned(), trim: "SP".to_owned(), nickname: String::new(), style: String::new(), color: String::new(), log: log(records) }
+        Bike { id: id.to_owned(), year: 2025, make: "Yamaha".to_owned(), model: "MT-10".to_owned(), trim: "SP".to_owned(), nickname: String::new(), log: log(records) }
     }
 
     fn gear(id: &str, category: &str) -> GearItem {
@@ -706,19 +685,13 @@ mod tests {
     }
 
     #[test]
-    fn a_bikes_shape_and_colour_are_checked() {
-        let mut styled = bike("a", vec![]);
-        styled.style = "sport".to_owned();
-        styled.color = "#1F6FEB".to_owned();
-        let saved = paddock(vec![styled.clone()], vec![]).validated().unwrap();
-        assert_eq!((saved.bikes[0].style.as_str(), saved.bikes[0].color.as_str()), ("sport", "#1f6feb"));
-        assert!(paddock(vec![bike("a", vec![])], vec![]).validated().is_ok(), "both may be left for the page to choose");
-        for (style, colour) in [("hoverbike", ""), ("", "blue"), ("", "#12345"), ("", "#12345g"), ("", "javascript:alert(1)")] {
-            let mut bad = bike("a", vec![]);
-            bad.style = style.to_owned();
-            bad.color = colour.to_owned();
-            assert!(paddock(vec![bad], vec![]).validated().is_err(), "{style:?} {colour:?}");
-        }
+    fn a_paddock_saved_with_the_old_model_shape_and_colour_still_loads() {
+        // Bikes saved while the Garage had a 3D model carry `style` and `color`; they are ignored now.
+        let old = serde_json::json!({"bikes": [{"id": "a", "year": 2025, "make": "Yamaha", "model": "MT-10", "style": "sport", "color": "#1f6feb"}], "active_bike": "a"});
+        let paddock: Paddock = serde_json::from_value(old).expect("old paddocks must still load");
+        let saved = serde_json::to_value(paddock.validated().unwrap()).unwrap();
+        assert_eq!(saved["bikes"][0]["model"], "MT-10");
+        assert!(saved["bikes"][0].get("style").is_none() && saved["bikes"][0].get("color").is_none());
     }
 
     #[test]
