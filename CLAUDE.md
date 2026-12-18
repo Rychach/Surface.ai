@@ -139,8 +139,8 @@ Read this before touching request handling, data files, or Marie's tools.
 
 ## Setup, validation and the software factory
 
-A fresh checkout needs only a Rust toolchain: `cargo build`, then `cargo run -- hud-server 8787` for the server (pass another port when 8787 is taken). No env files are needed to run the tests. Validation is `factory/checks.sh`: `cargo clippy --all-targets -- -D clippy::correctness` and `cargo test`. (`cargo fmt --check` isn't part of it: the code isn't rustfmt-clean.)
+A fresh checkout needs only a Rust toolchain: `cargo build`, then `cargo run -- hud-server 8787` for the server (pass another port when 8787 is taken). No env files are needed to run the tests. Validation is the `checks` list in `factory/config.json`: `cargo clippy --all-targets -- -D clippy::correctness` and `cargo test`, plus two diff checks. (`cargo fmt --check` isn't part of it: the code isn't rustfmt-clean.)
 
-`/factory run` builds every open GitHub issue labeled `factory` through intake → spec → build → gate → review → approve, one PR per issue. State is in `factory/jobs/` (gitignored); `factory/bin/job` is its only writer. Checks: `factory/checks.sh`. Dashboard: `cd factory && python3 -m http.server`, then open http://localhost:8000/dashboard.html.
+`/factory run` builds every open GitHub issue labeled `factory` through build → gate → review (correctness, security, usability) → decide → merge, one PR per issue. State is in `factory/jobs/` (gitignored); `factory/fac.py` is its only writer and refuses illegal moves. `factory/`, `.claude/agents/`, `.claude/skills/`, `.claude/settings*` and `.github/` are protected: the gate and the merge reject any job that changes them. Unit tests for the script: `cd factory && python3 -m unittest test_fac`. The diff checks compare with the local `main`, so keep it current.
 
 Each job works in its own git worktree, a full checkout of the repo at `.worktrees/<job-id>` (gitignored). A tool run from the repo root that doesn't read `.gitignore` sees those copies too; exclude `.worktrees/` in its config.
