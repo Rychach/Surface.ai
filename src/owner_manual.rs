@@ -90,19 +90,9 @@ pub struct OwnerManuals {
     manuals: Vec<Indexed>,
 }
 
+/// Meaningful words with plurals folded, so "fuse box" finds "fuse boxes" and "fuses".
 fn words(text: &str) -> Vec<String> {
-    knowledge::words(text, &MANUAL_STOP_WORDS).into_iter().map(singular).collect()
-}
-
-/// Simple plural folding so "fuse box" finds "fuse boxes" and "fuses".
-fn singular(word: String) -> String {
-    if word.len() > 4 && word.ends_with("es") && (word.ends_with("xes") || word.ends_with("ches") || word.ends_with("shes")) {
-        word[..word.len() - 2].to_owned()
-    } else if word.len() > 3 && word.ends_with('s') && !word.ends_with("ss") && !word.ends_with("us") {
-        word[..word.len() - 1].to_owned()
-    } else {
-        word
-    }
+    knowledge::terms(text, &MANUAL_STOP_WORDS)
 }
 
 impl OwnerManuals {
@@ -376,6 +366,7 @@ mod tests {
 
     #[test]
     fn plurals_fold_to_the_same_word() {
+        use knowledge::singular;
         assert_eq!(singular("boxes".into()), "box");
         assert_eq!(singular("fuses".into()), "fuse");
         assert_eq!(singular("tires".into()), "tire");

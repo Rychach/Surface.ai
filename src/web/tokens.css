@@ -1,0 +1,39 @@
+/* Surface design tokens ("Coast Road"). Every page links this first. See DESIGN.md.
+   Colours, type, spacing and radii come only from here; each colour has a dark and a light value.
+   The page follows the phone's setting unless the rider picks one (app.js sets data-theme on <html>). */
+@font-face { font-family: "Manrope"; font-weight: 400 700; font-display: swap; src: url("/marie/fonts/manrope.woff2") format("woff2"); }
+@font-face { font-family: "Barlow Semi Condensed"; font-weight: 600; font-display: swap; src: url("/marie/fonts/barlow-semi-condensed-600.woff2") format("woff2"); }
+@font-face { font-family: "Barlow Semi Condensed"; font-weight: 700; font-display: swap; src: url("/marie/fonts/barlow-semi-condensed-700.woff2") format("woff2"); }
+:root {
+  color-scheme: dark;
+  --bg: #0c1517; --surface: #152328; --surface-2: #1e3238; --surface-3: #27404a; --line: #2f484f;
+  --text: #f2f1ea; --muted: #a9bbbb;
+  --accent: #ff9a2e; --on-accent: #1a1205; --accent-soft: rgba(255, 154, 46, 0.18);
+  --ok: #3dd6c0; --warn: #ffc857; --info: #7db8ff; --danger: #ff8a7a; --on-danger: #2a0b06; --danger-soft: rgba(255, 138, 122, 0.16);
+  --shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+  --font: "Manrope", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-head: "Barlow Semi Condensed", "Manrope", system-ui, sans-serif;
+  --radius: 18px; --radius-s: 12px; --pill: 999px;
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
+  --tap: 48px; --tap-ride: 64px;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    color-scheme: light;
+    --bg: #f1f4f1; --surface: #ffffff; --surface-2: #dee7e4; --surface-3: #cfdbd8; --line: #becdca;
+    --text: #10191b; --muted: #485b5f;
+    --accent: #b84a00; --on-accent: #ffffff; --accent-soft: rgba(184, 74, 0, 0.14);
+    --ok: #00706a; --warn: #8a5a00; --info: #1d5fbf; --danger: #b3261e; --on-danger: #ffffff; --danger-soft: rgba(179, 38, 30, 0.12);
+    --shadow: 0 6px 24px rgba(16, 25, 27, 0.16);
+  }
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f1f4f1; --surface: #ffffff; --surface-2: #dee7e4; --surface-3: #cfdbd8; --line: #becdca;
+  --text: #10191b; --muted: #485b5f;
+  --accent: #b84a00; --on-accent: #ffffff; --accent-soft: rgba(184, 74, 0, 0.14);
+  --ok: #00706a; --warn: #8a5a00; --info: #1d5fbf; --danger: #b3261e; --on-danger: #ffffff; --danger-soft: rgba(179, 38, 30, 0.12);
+  --shadow: 0 6px 24px rgba(16, 25, 27, 0.16);
+}
+h1, h2, h3, .brand { font-family: var(--font-head); letter-spacing: 0.01em; }
+:focus-visible { outline: 3px solid var(--info); outline-offset: 2px; }

@@ -25,7 +25,7 @@ use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::RwLock;
 
-/// The parts of the bike a record can be pinned to (the 3D model's parts).
+/// The parts of the bike a record can be pinned to (the same ids the Garage page uses).
 pub const PARTS: [&str; 15] = [
     "front_tire", "rear_tire", "front_brake", "rear_brake", "fork", "shock", "chain", "engine", "radiator",
     "exhaust", "electrics", "tank", "controls", "lights", "body",
@@ -210,34 +210,57 @@ impl BikeLog {
     /// What Marie is told: open repairs, what is due, and the latest work.
     pub fn summary(&self, today: &str) -> Value {
         let brief = |record: &Record| {
-            json!({
+            without_blanks(json!({
                 "part": record.part.replace('_', " "),
                 "what": record.title,
-                "note": record.note,
+                "note": short_note(&record.note),
                 "date": record.date,
                 "odometer": record.odometer,
                 "due_odometer": record.due_odometer,
                 "due_date": record.due_date,
-            })
+            }))
         };
         let mut recent: Vec<&Record> = self.records.iter().filter(|record| record.done).collect();
         recent.sort_by(|a, b| b.date.cmp(&a.date));
-        json!({
+        let (repairs, due) = (self.open_repairs(), self.due(today));
+        let mut summary = json!({
             "odometer": self.odometer,
             "unit": if self.unit == "km" { "kilometres" } else { "miles" },
-            "repairs_needed": self.open_repairs().into_iter().map(brief).collect::<Vec<_>>(),
-            "maintenance_due": self.due(today).into_iter().map(brief).collect::<Vec<_>>(),
+            "repairs_needed": repairs.iter().take(SUMMARY_LIST_MAX).map(|record| brief(record)).collect::<Vec<_>>(),
+            "maintenance_due": due.iter().take(SUMMARY_LIST_MAX).map(|record| brief(record)).collect::<Vec<_>>(),
             "recent_work": recent.into_iter().take(5).map(brief).collect::<Vec<_>>(),
-            "note": "Entered by the rider on the Garage page. Due dates and distances are the rider's own, not the manufacturer's schedule.",
-        })
+        });
+        // Long lists are cut for speaking; the counts still say how many there are.
+        if repairs.len() > SUMMARY_LIST_MAX {
+            summary["repairs_needed_count"] = json!(repairs.len());
+        }
+        if due.len() > SUMMARY_LIST_MAX {
+            summary["maintenance_due_count"] = json!(due.len());
+        }
+        without_blanks(summary)
     }
 }
 
-/// Shapes the Garage's 3D model can take.
-pub const BIKE_STYLES: [&str; 6] = ["naked", "sport", "adventure", "cruiser", "dirt", "scooter"];
+/// Most open repairs or due jobs listed per bike in Marie's summary.
+const SUMMARY_LIST_MAX: usize = 10;
+/// Longest record note passed to Marie; the Garage page shows the whole note.
+const SUMMARY_NOTE_CHARS: usize = 200;
 
-fn is_hex_colour(text: &str) -> bool {
-    text.len() == 7 && text.starts_with('#') && text[1..].bytes().all(|byte| byte.is_ascii_hexdigit())
+fn short_note(note: &str) -> String {
+    if note.chars().count() <= SUMMARY_NOTE_CHARS {
+        return note.to_owned();
+    }
+    let cut: String = note.chars().take(SUMMARY_NOTE_CHARS).collect();
+    format!("{}…", cut.trim_end())
+}
+
+/// An object without its empty-text and null fields, which tell Marie nothing
+/// and cost tokens on every garage question. Lists, numbers and booleans stay.
+fn without_blanks(mut value: Value) -> Value {
+    if let Some(object) = value.as_object_mut() {
+        object.retain(|_, field| !field.is_null() && field.as_str() != Some(""));
+    }
+    value
 }
 
 /// Kinds of riding gear, in the order the page lists them.
@@ -266,13 +289,6 @@ pub struct Bike {
     pub trim: String,
     #[serde(default)]
     pub nickname: String,
-    /// The shape of the 3D model: one of `BIKE_STYLES`, or empty to let the
-    /// page pick one from the make and model.
-    #[serde(default)]
-    pub style: String,
-    /// The model's paint colour as `#rrggbb`, or empty for the page's default.
-    #[serde(default)]
-    pub color: String,
     #[serde(default)]
     pub log: BikeLog,
 }
@@ -344,13 +360,6 @@ impl Paddock {
             bike.model = clean(&bike.model, MAX_NAME_CHARS);
             bike.trim = clean(&bike.trim, MAX_NAME_CHARS);
             bike.nickname = clean(&bike.nickname, MAX_NAME_CHARS);
-            if !bike.style.is_empty() && !BIKE_STYLES.contains(&bike.style.as_str()) {
-                return Err("unknown motorcycle type".to_owned());
-            }
-            if !bike.color.is_empty() && !is_hex_colour(&bike.color) {
-                return Err("colour must look like #1f6feb".to_owned());
-            }
-            bike.color = bike.color.to_lowercase();
             bike.log = bike.log.validated()?;
             bikes.push(bike);
         }
@@ -397,11 +406,11 @@ impl Paddock {
             .iter()
             .map(|bike| {
                 let active = Some(bike.id.as_str()) == active_id;
-                let mut entry = json!({
-                    "name": bike.name(), "nickname": bike.nickname, "year": bike.year, "make": bike.make,
+                let mut entry = without_blanks(json!({
+                    "name": bike.name(), "nickname": bike.nickname, "year": (bike.year != 0).then_some(bike.year), "make": bike.make,
                     "model": bike.model_with_trim(),
                     "active": active,
-                });
+                }));
                 // Every bike's log, so "what's due on the Ducati?" works too.
                 if bike.log.odometer.is_some() || !bike.log.records.is_empty() {
                     entry["maintenance"] = bike.log.summary(today);
@@ -412,9 +421,14 @@ impl Paddock {
         let gear: Vec<Value> = self
             .gear
             .iter()
-            .map(|item| json!({"kind": item.category.replace('_', " "), "brand": item.brand, "name": item.model, "size": item.size, "purchased": item.purchased, "note": item.note}))
+            .map(|item| without_blanks(json!({"kind": item.category.replace('_', " "), "brand": item.brand, "name": item.model, "size": item.size, "purchased": item.purchased, "note": short_note(&item.note)})))
             .collect();
-        json!({"motorcycles": bikes, "gear": gear})
+        json!({
+            "motorcycles": bikes,
+            "gear": gear,
+            // Said once here rather than in every bike's log.
+            "note": "Entered by the rider on the Garage page. Due dates and distances are the rider's own, not the manufacturer's schedule.",
+        })
     }
 }
 
@@ -626,8 +640,25 @@ mod tests {
         assert_eq!(summary["unit"], "miles");
     }
 
+    #[test]
+    fn long_lists_and_notes_are_cut_for_marie_with_counts() {
+        let repairs: Vec<Record> = (0..14).map(|n| record(&format!("r{n}"), "chain", Kind::Repair, &format!("Job {n}"))).collect();
+        let mut noted = record("m1", "engine", Kind::Maintenance, "Oil change");
+        noted.note = "x".repeat(400);
+        let mut records = repairs;
+        records.push(noted);
+        let summary = log(records).validated().unwrap().summary("2026-12-01");
+        assert_eq!(summary["repairs_needed"].as_array().unwrap().len(), SUMMARY_LIST_MAX);
+        assert_eq!(summary["repairs_needed_count"], 14);
+        assert!(summary.get("maintenance_due_count").is_none());
+        let note = summary["recent_work"][0]["note"].as_str().unwrap();
+        assert_eq!(note.chars().count(), SUMMARY_NOTE_CHARS + 1, "cut, with an ellipsis");
+        assert!(summary["repairs_needed"][0].get("note").is_none(), "empty notes are left out");
+        assert!(summary["repairs_needed"][0].get("due_date").is_none(), "as are missing dates");
+    }
+
     fn bike(id: &str, records: Vec<Record>) -> Bike {
-        Bike { id: id.to_owned(), year: 2025, make: "Yamaha".to_owned(), model: "MT-10".to_owned(), trim: "SP".to_owned(), nickname: String::new(), style: String::new(), color: String::new(), log: log(records) }
+        Bike { id: id.to_owned(), year: 2025, make: "Yamaha".to_owned(), model: "MT-10".to_owned(), trim: "SP".to_owned(), nickname: String::new(), log: log(records) }
     }
 
     fn gear(id: &str, category: &str) -> GearItem {
@@ -654,19 +685,13 @@ mod tests {
     }
 
     #[test]
-    fn a_bikes_shape_and_colour_are_checked() {
-        let mut styled = bike("a", vec![]);
-        styled.style = "sport".to_owned();
-        styled.color = "#1F6FEB".to_owned();
-        let saved = paddock(vec![styled.clone()], vec![]).validated().unwrap();
-        assert_eq!((saved.bikes[0].style.as_str(), saved.bikes[0].color.as_str()), ("sport", "#1f6feb"));
-        assert!(paddock(vec![bike("a", vec![])], vec![]).validated().is_ok(), "both may be left for the page to choose");
-        for (style, colour) in [("hoverbike", ""), ("", "blue"), ("", "#12345"), ("", "#12345g"), ("", "javascript:alert(1)")] {
-            let mut bad = bike("a", vec![]);
-            bad.style = style.to_owned();
-            bad.color = colour.to_owned();
-            assert!(paddock(vec![bad], vec![]).validated().is_err(), "{style:?} {colour:?}");
-        }
+    fn a_paddock_saved_with_the_old_model_shape_and_colour_still_loads() {
+        // Bikes saved while the Garage had a 3D model carry `style` and `color`; they are ignored now.
+        let old = serde_json::json!({"bikes": [{"id": "a", "year": 2025, "make": "Yamaha", "model": "MT-10", "style": "sport", "color": "#1f6feb"}], "active_bike": "a"});
+        let paddock: Paddock = serde_json::from_value(old).expect("old paddocks must still load");
+        let saved = serde_json::to_value(paddock.validated().unwrap()).unwrap();
+        assert_eq!(saved["bikes"][0]["model"], "MT-10");
+        assert!(saved["bikes"][0].get("style").is_none() && saved["bikes"][0].get("color").is_none());
     }
 
     #[test]

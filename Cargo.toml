@@ -26,3 +26,4 @@ tracing-opentelemetry = "0.28"
 opentelemetry = "0.27"
 opentelemetry_sdk = { version = "0.27", features = ["rt-tokio"] }
 opentelemetry-otlp = { version = "0.27", features = ["http-proto", "reqwest-client"], default-features = false }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }

@@ -14,18 +14,29 @@ use std::sync::LazyLock;
 const PAGE: &str = include_str!("web/marie.html");
 const GARAGE_PAGE: &str = include_str!("web/garage.html");
 const RIDE_PAGE: &str = include_str!("web/ride.html");
+// The call itself, shared by the Marie page and the hidden call page.
+const CALL_CORE_JS: &str = include_str!("web/call-core.js");
+// The hidden page the Ride page frames so the rider can talk to Marie while navigating.
+const CALL_PAGE: &str = include_str!("web/call.html");
 const PRIVACY_PAGE: &str = include_str!("web/privacy.html");
 const COMMUNITY_PAGE: &str = include_str!("web/community.html");
 // Shared by the pages: navigation bar, helpers, styles.
 const APP_JS: &str = include_str!("web/app.js");
 const APP_CSS: &str = include_str!("web/app.css");
+// Turn-by-turn navigation logic for the Ride page.
+const NAV_JS: &str = include_str!("web/nav.js");
+const EMBEDS_JS: &str = include_str!("web/embeds.js");
 // Leaflet 1.9.4 (BSD-2-Clause), vendored: the map on the Ride and Community pages.
 const LEAFLET_JS: &str = include_str!("web/vendor/leaflet-1.9.4.js");
 const LEAFLET_CSS: &str = include_str!("web/vendor/leaflet-1.9.4.css");
-// three.js 0.169.0 (MIT), vendored like the Vapi SDK.
-const THREE_JS: &str = include_str!("web/vendor/three-0.169.0.module.min.js");
 const MANIFEST: &str = include_str!("web/marie.webmanifest");
 const SERVICE_WORKER: &str = include_str!("web/marie-sw.js");
+// Design tokens (colours, type, spacing; dark and light) and the two typefaces, both under the
+// SIL Open Font License (texts beside the files). Served from here because `font-src` is 'self'.
+const TOKENS_CSS: &str = include_str!("web/tokens.css");
+const FONT_BODY: &[u8] = include_bytes!("web/vendor/fonts/manrope-400-700.woff2");
+const FONT_HEAD_600: &[u8] = include_bytes!("web/vendor/fonts/barlowsemicondensed-600.woff2");
+const FONT_HEAD_700: &[u8] = include_bytes!("web/vendor/fonts/barlowsemicondensed-700.woff2");
 const VAPI_SDK: &str = include_str!("web/vendor/vapi-web-2.7.1.js");
 // The Android app (a thin wrapper around these pages), for installing on a
 // phone directly. The same build is what goes to Google Play.
@@ -71,6 +82,9 @@ pub struct Asset {
     /// A complete `Content-Security-Policy` header line for pages; empty for
     /// scripts, styles and images.
     pub content_security_policy: &'static str,
+    /// True only for `/marie/call`, which a page of this site may frame; every
+    /// other response says `X-Frame-Options: DENY`.
+    pub frameable: bool,
 }
 
 /// The base64 SHA-256 of a page's one inline `<script type="module">`, which
@@ -100,6 +114,11 @@ fn inline_script_hash(page: &str) -> String {
 /// to enforce. Do not enforce this policy again without a real call, on each
 /// client, with the exact policy under test.
 fn page_policy(page: &str, voice: bool) -> String {
+    policy(page, voice, "'none'", "")
+}
+
+/// `ancestors` is who may frame the page; `frame_src` is extra `frame-src` for pages that frame our own.
+fn policy(page: &str, voice: bool, ancestors: &str, frame_src: &str) -> String {
     let hash = inline_script_hash(page);
     let (name, script_extra, connect_extra, more) = if voice {
         (
@@ -109,19 +128,48 @@ fn page_policy(page: &str, voice: bool) -> String {
             " media-src 'self' blob:; worker-src 'self' blob:; frame-src https://*.daily.co; report-uri /api/csp-report;",
         )
     } else {
-        ("Content-Security-Policy", "", "", " worker-src 'self';")
+        // `media-src blob:` lets the Garage read frames from a video the rider picks;
+        // the video never leaves the page.
+        ("Content-Security-Policy", "", "", " media-src 'self' blob:; worker-src 'self';")
     };
     format!(
         "{name}: default-src 'self'; script-src 'self' 'sha256-{hash}'{script_extra}; style-src 'self' 'unsafe-inline'; \
          img-src 'self' data: blob: https://tile.openstreetmap.org; connect-src 'self'{connect_extra}; font-src 'self';{more} \
-         object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'\r\n"
+         {frame_src}object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors {ancestors}\r\n"
     )
 }
 
 static MARIE_POLICY: LazyLock<String> = LazyLock::new(|| page_policy(PAGE, true));
 static GARAGE_POLICY: LazyLock<String> = LazyLock::new(|| page_policy(GARAGE_PAGE, false));
-static RIDE_POLICY: LazyLock<String> = LazyLock::new(|| page_policy(RIDE_PAGE, false));
-static COMMUNITY_POLICY: LazyLock<String> = LazyLock::new(|| page_policy(COMMUNITY_PAGE, false));
+// The Ride page frames `/marie/call` (its own origin) when the rider asks for Marie; no other frames.
+static RIDE_POLICY: LazyLock<String> = LazyLock::new(|| policy(RIDE_PAGE, false, "'none'", "frame-src 'self'; "));
+// The call page keeps Marie's report-only voice policy (Daily needs `eval`; see `page_policy`) and adds
+// an ENFORCED header that lets pages of this origin, and nothing else, frame it.
+static CALL_POLICY: LazyLock<String> = LazyLock::new(|| {
+    format!("Content-Security-Policy: frame-ancestors 'self'\r\n{}", policy(CALL_PAGE, true, "'self'", ""))
+});
+// Community may show a shared video or post in a frame from that platform's own embed address, and
+// nowhere else. The list matches `EMBED_HOSTS` in `web/embeds.js` (a test checks it). A frame only
+// appears after the rider taps, and outside script never runs in the page itself.
+const COMMUNITY_FRAMES: &str = "frame-src https://www.youtube-nocookie.com https://www.tiktok.com https://platform.twitter.com; ";
+static COMMUNITY_POLICY: LazyLock<String> = LazyLock::new(|| policy(COMMUNITY_PAGE, false, "'none'", COMMUNITY_FRAMES));
+
+/// Changes whenever a page, its script or its policy changes. An open page compares it with the
+/// one it started with and reloads itself after a deploy (`reloadIfStale` in `app.js`): a window
+/// left open keeps its old code AND its old policy header, which is how a call broke on 2026-12-07
+/// in a page loaded on 2026-12-02.
+static BUILD_ID: LazyLock<String> = LazyLock::new(|| {
+    use base64::Engine;
+    use sha2::{Digest, Sha256};
+    let mut hash = Sha256::new();
+    for part in [PAGE, GARAGE_PAGE, RIDE_PAGE, CALL_PAGE, COMMUNITY_PAGE, APP_JS, CALL_CORE_JS, NAV_JS, EMBEDS_JS, SERVICE_WORKER, TOKENS_CSS, APP_CSS] {
+        hash.update(part.as_bytes());
+    }
+    for policy in [&MARIE_POLICY, &GARAGE_POLICY, &RIDE_POLICY, &CALL_POLICY, &COMMUNITY_POLICY] {
+        hash.update(policy.as_bytes());
+    }
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(&hash.finalize()[..12])
+});
 
 /// The asset for a request line such as `GET /marie/ HTTP/1.1`, if it is one.
 pub fn asset(request_line: &str) -> Option<Asset> {
@@ -135,21 +183,30 @@ pub fn asset(request_line: &str) -> Option<Asset> {
         "/marie/garage" | "/marie/garage/" => GARAGE_POLICY.as_str(),
         "/marie/ride" | "/marie/ride/" => RIDE_POLICY.as_str(),
         "/marie/community" | "/marie/community/" => COMMUNITY_POLICY.as_str(),
+        "/marie/call" | "/marie/call/" => CALL_POLICY.as_str(),
         _ => "",
     };
     let (content_type, cache_control, body): (&str, &str, &[u8]) = match path {
         "/marie" | "/marie/" | "/marie/index.html" => ("text/html; charset=utf-8", "no-cache", PAGE.as_bytes()),
         "/marie/garage" | "/marie/garage/" => ("text/html; charset=utf-8", "no-cache", GARAGE_PAGE.as_bytes()),
         "/marie/ride" | "/marie/ride/" => ("text/html; charset=utf-8", "no-cache", RIDE_PAGE.as_bytes()),
+        "/marie/call" | "/marie/call/" => ("text/html; charset=utf-8", "no-cache", CALL_PAGE.as_bytes()),
         "/marie/privacy" | "/marie/privacy/" => ("text/html; charset=utf-8", "no-cache", PRIVACY_PAGE.as_bytes()),
         "/.well-known/assetlinks.json" => ("application/json", "public, max-age=3600", ASSET_LINKS.as_bytes()),
         "/marie/community" | "/marie/community/" => ("text/html; charset=utf-8", "no-cache", COMMUNITY_PAGE.as_bytes()),
         "/marie/app.js" => ("text/javascript; charset=utf-8", "no-cache", APP_JS.as_bytes()),
+        "/marie/call-core.js" => ("text/javascript; charset=utf-8", "no-cache", CALL_CORE_JS.as_bytes()),
+        "/marie/nav.js" => ("text/javascript; charset=utf-8", "no-cache", NAV_JS.as_bytes()),
+        "/marie/embeds.js" => ("text/javascript; charset=utf-8", "no-cache", EMBEDS_JS.as_bytes()),
         "/marie/app.css" => ("text/css; charset=utf-8", "no-cache", APP_CSS.as_bytes()),
         "/marie/leaflet.js" => ("text/javascript; charset=utf-8", "public, max-age=86400", LEAFLET_JS.as_bytes()),
         "/marie/leaflet.css" => ("text/css; charset=utf-8", "public, max-age=86400", LEAFLET_CSS.as_bytes()),
-        "/marie/three.js" => ("text/javascript; charset=utf-8", "public, max-age=86400", THREE_JS.as_bytes()),
         "/marie/manifest.webmanifest" => ("application/manifest+json", "no-cache", MANIFEST.as_bytes()),
+        "/marie/version" => ("text/plain; charset=utf-8", "no-store", BUILD_ID.as_bytes()),
+        "/marie/tokens.css" => ("text/css; charset=utf-8", "no-cache", TOKENS_CSS.as_bytes()),
+        "/marie/fonts/manrope.woff2" => ("font/woff2", "public, max-age=604800", FONT_BODY),
+        "/marie/fonts/barlow-semi-condensed-600.woff2" => ("font/woff2", "public, max-age=604800", FONT_HEAD_600),
+        "/marie/fonts/barlow-semi-condensed-700.woff2" => ("font/woff2", "public, max-age=604800", FONT_HEAD_700),
         "/marie/sw.js" => ("text/javascript; charset=utf-8", "no-cache", SERVICE_WORKER.as_bytes()),
         "/marie/vapi.js" => ("text/javascript; charset=utf-8", "public, max-age=86400", VAPI_SDK.as_bytes()),
         "/download/surface.apk" => ("application/vnd.android.package-archive", "no-cache", ANDROID_APP),
@@ -157,7 +214,8 @@ pub fn asset(request_line: &str) -> Option<Asset> {
         "/marie/icon-512.png" => ("image/png", "public, max-age=86400", ICON_512),
         _ => return None,
     };
-    Some(Asset { content_type, cache_control, body, content_security_policy })
+    let frameable = matches!(path, "/marie/call" | "/marie/call/");
+    Some(Asset { content_type, cache_control, body, content_security_policy, frameable })
 }
 
 #[cfg(test)]
@@ -168,7 +226,7 @@ mod tests {
     fn serves_the_app_and_its_files() {
         let page = asset("GET /marie/ HTTP/1.1").expect("page");
         assert!(page.content_type.starts_with("text/html"));
-        assert!(std::str::from_utf8(page.body).unwrap().contains("import Vapi from \"/marie/vapi.js\""));
+        assert!(std::str::from_utf8(page.body).unwrap().contains("from \"/marie/call-core.js\""));
         assert_eq!(asset("GET /marie HTTP/1.1").unwrap().content_type, "text/html; charset=utf-8");
         assert_eq!(asset("GET /marie/icon-512.png HTTP/1.1").unwrap().body[..4], [0x89, b'P', b'N', b'G']);
         assert!(asset("GET /marie/manifest.webmanifest?v=2 HTTP/1.1").is_some());
@@ -180,8 +238,10 @@ mod tests {
         assert!(asset("GET /marie/app.css HTTP/1.1").unwrap().content_type.starts_with("text/css"));
         assert!(std::str::from_utf8(asset("GET /marie/leaflet.js HTTP/1.1").unwrap().body).unwrap().contains("Leaflet 1.9.4"));
         let garage = asset("GET /marie/garage HTTP/1.1").expect("garage page");
-        assert!(std::str::from_utf8(garage.body).unwrap().contains("import(\"/marie/three.js\")"));
-        assert!(asset("GET /marie/three.js HTTP/1.1").unwrap().content_type.starts_with("text/javascript"));
+        // The rider's own 360° view is made from a video they pick, not photos.
+        assert!(std::str::from_utf8(garage.body).unwrap().contains("id=\"videoFile\" accept=\"video/*\""));
+        // The Garage once had a 3D model of a motorcycle; it and its library are gone.
+        assert!(asset("GET /marie/three.js HTTP/1.1").is_none() && !std::str::from_utf8(garage.body).unwrap().contains("three.js"));
     }
 
     #[test]
@@ -195,6 +255,8 @@ mod tests {
             for needed in ["default-src 'self'", "object-src 'none'", "frame-ancestors 'none'", "base-uri 'none'"] {
                 assert!(policy.contains(needed), "{path} policy lacks {needed}");
             }
+            // The Garage reads frames from a video the rider picks, as a blob.
+            assert!(policy.contains("media-src 'self' blob:"), "{path}");
             assert!(!policy.contains("'unsafe-inline'; img") || policy.contains("style-src 'self' 'unsafe-inline'"));
             assert!(!policy.split("script-src").nth(1).unwrap().split(';').next().unwrap().contains("unsafe"), "{path}: scripts must not allow unsafe sources");
             // The hash in the policy is the hash of the script actually in the page.
@@ -208,6 +270,98 @@ mod tests {
         // Report-only on purpose: enforcing it stops Marie's calls (see `page_policy`).
         assert!(marie.starts_with("Content-Security-Policy-Report-Only: ") && marie.contains("https://api.vapi.ai") && marie.contains("report-uri /api/csp-report"));
         assert_eq!(asset("GET /marie/app.js HTTP/1.1").unwrap().content_security_policy, "");
+    }
+
+    /// The hash of a page's one inline module script, as a policy names it.
+    fn script_hash(html: &str) -> String {
+        use base64::Engine;
+        use sha2::{Digest, Sha256};
+        let script = html.split("<script type=\"module\">").nth(1).unwrap().split("</script>").next().unwrap();
+        base64::engine::general_purpose::STANDARD.encode(Sha256::digest(script.as_bytes()))
+    }
+
+    #[test]
+    fn only_the_call_page_may_be_framed_and_only_by_this_site() {
+        let call = asset("GET /marie/call HTTP/1.1").expect("call page");
+        assert!(call.frameable);
+        // Enforced framing rule, plus Marie's report-only voice policy (Daily needs eval, so it can't be enforced).
+        assert!(call.content_security_policy.starts_with("Content-Security-Policy: frame-ancestors 'self'\r\n"));
+        assert!(call.content_security_policy.contains("Content-Security-Policy-Report-Only: ") && call.content_security_policy.contains("https://api.vapi.ai"));
+        assert!(!call.content_security_policy.contains("frame-ancestors 'none'"));
+        let html = std::str::from_utf8(call.body).unwrap();
+        assert!(call.content_security_policy.contains(&format!("'sha256-{}'", script_hash(html))));
+        assert_eq!(html.matches("<script").count(), 1);
+        // Only Community may frame another site, and only the embed hosts `embeds.js` can produce.
+        let community = asset("GET /marie/community HTTP/1.1").unwrap().content_security_policy;
+        assert!(community.starts_with("Content-Security-Policy: ") && community.contains(COMMUNITY_FRAMES));
+        for host in ["www.youtube-nocookie.com", "www.tiktok.com", "platform.twitter.com"] {
+            assert!(EMBEDS_JS.contains(&format!("\"{host}\"")) && COMMUNITY_FRAMES.contains(&format!("https://{host}")), "{host}");
+        }
+        assert_eq!(COMMUNITY_FRAMES.matches("https://").count(), 3);
+        for path in ["/marie/garage", "/marie/"] {
+            assert!(!asset(&format!("GET {path} HTTP/1.1")).unwrap().content_security_policy.contains("youtube"), "{path}");
+        }
+        assert!(asset("GET /marie/embeds.js HTTP/1.1").is_some());
+        // Open pages ask for the build id to notice a deploy; it must never be cached.
+        let version = asset("GET /marie/version HTTP/1.1").unwrap();
+        assert_eq!(version.cache_control, "no-store");
+        assert!(version.body.len() >= 16 && version.content_security_policy.is_empty());
+        // The service worker keeps no copy of a page: a cached page would come back with its old policy header.
+        assert!(!SERVICE_WORKER.contains("\"/marie/\","));
+        assert!(SERVICE_WORKER.contains("event.request.mode === \"navigate\""));
+        assert!(APP_JS.contains("/marie/version"));
+        // Every other asset, page or file, stays unframeable.
+        for path in ["/marie/", "/marie/ride", "/marie/garage", "/marie/community", "/marie/privacy", "/marie/app.js", "/marie/call-core.js", "/marie/nav.js", "/marie/vapi.js", "/marie/app.css", "/marie/tokens.css", "/marie/fonts/manrope.woff2", "/marie/fonts/barlow-semi-condensed-600.woff2", "/marie/fonts/barlow-semi-condensed-700.woff2", "/marie/sw.js", "/marie/icon-192.png", "/.well-known/assetlinks.json"] {
+            let other = asset(&format!("GET {path} HTTP/1.1")).expect(path);
+            assert!(!other.frameable, "{path}");
+            assert!(!other.content_security_policy.contains("frame-ancestors 'self'"), "{path}");
+        }
+        assert!(crate::http_guard::SECURITY_HEADERS.contains("X-Frame-Options: DENY"));
+        assert!(crate::http_guard::FRAMEABLE_SECURITY_HEADERS.contains("X-Frame-Options: SAMEORIGIN") && !crate::http_guard::FRAMEABLE_SECURITY_HEADERS.contains("DENY"));
+        assert_eq!(crate::http_guard::SECURITY_HEADERS.replace("DENY", "SAMEORIGIN"), crate::http_guard::FRAMEABLE_SECURITY_HEADERS.as_str());
+    }
+
+    #[test]
+    fn the_ride_page_may_frame_only_its_own_site_and_still_allows_no_unsafe_script() {
+        let ride = asset("GET /marie/ride HTTP/1.1").unwrap().content_security_policy;
+        assert!(ride.starts_with("Content-Security-Policy: ") && ride.contains("frame-src 'self';") && ride.contains("frame-ancestors 'none'"));
+        assert!(!ride.split("script-src").nth(1).unwrap().split(';').next().unwrap().contains("unsafe"));
+        // The Garage frames nothing. Community frames only the platforms' embed hosts (checked in
+        // `serves_the_app_and_its_files`), may itself be framed by no one, and still runs no unsafe script.
+        assert!(!asset("GET /marie/garage HTTP/1.1").unwrap().content_security_policy.contains("frame-src"));
+        let community = asset("GET /marie/community HTTP/1.1").unwrap().content_security_policy;
+        assert_eq!(community.matches("frame-src").count(), 1);
+        assert!(community.contains("frame-ancestors 'none'") && !community.contains("frame-src 'self'") && !community.contains("frame-src *"));
+        assert!(!community.split("script-src").nth(1).unwrap().split(';').next().unwrap().contains("unsafe"));
+    }
+
+    #[test]
+    fn the_call_core_is_served_to_the_pages_that_share_it() {
+        let core = asset("GET /marie/call-core.js HTTP/1.1").expect("call core");
+        assert!(core.content_type.starts_with("text/javascript"));
+        assert!(std::str::from_utf8(core.body).unwrap().contains("export function createCall"));
+        for path in ["/marie/", "/marie/call"] {
+            let html = std::str::from_utf8(asset(&format!("GET {path} HTTP/1.1")).unwrap().body).unwrap();
+            assert!(html.contains("from \"/marie/call-core.js\""), "{path}");
+        }
+        // The Ride page loads no voice code until the rider asks for Marie.
+        let ride = std::str::from_utf8(asset("GET /marie/ride HTTP/1.1").unwrap().body).unwrap();
+        assert!(!ride.contains("/marie/vapi.js") && !ride.contains("from \"/marie/call-core.js\"") && ride.contains("/marie/call\""));
+    }
+
+    #[test]
+    fn the_ride_page_builds_its_markup_safely_and_loads_the_engine_on_demand() {
+        let html = std::str::from_utf8(asset("GET /marie/ride HTTP/1.1").unwrap().body).unwrap();
+        // DOM is built with textContent, never innerHTML (see CLAUDE.md), and a missing or broken
+        // navigation module must not stop the page: it is imported dynamically, not statically.
+        assert!(!html.contains("innerHTML"));
+        assert!(html.contains("import(\"/marie/nav.js\")") && !html.contains("from \"/marie/nav.js\""));
+        for endpoint in ["/api/places/suggest", "/api/places/search", "/api/places/nearby", "/api/nav/route", "/api/nav/updates", "/api/traffic/status", "/api/traffic/flow/"] {
+            assert!(html.contains(endpoint), "{endpoint}");
+        }
+        // Recent destinations and a navigation in progress are wiped with the rest of a rider's data on sign-out.
+        let app = std::str::from_utf8(asset("GET /marie/app.js HTTP/1.1").unwrap().body).unwrap();
+        assert!(app.contains("\"marie.ride.recents\"") && app.contains("\"marie.nav.session\""));
     }
 
     #[test]

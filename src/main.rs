@@ -1,3 +1,4 @@
+mod actions;
 mod alert_audio;
 mod auth;
 mod bike_catalog;
@@ -14,7 +15,9 @@ mod marie_llm;
 mod meetups;
 mod music;
 mod memory;
+mod nav;
 mod navigation;
+mod places;
 mod owner_manual;
 mod routing;
 mod proximity;
@@ -26,8 +29,11 @@ mod riding_coach;
 mod route_safety;
 mod safety;
 mod secure_store;
+mod sensors;
 mod surface;
 mod telemetry;
+mod timing;
+mod traffic;
 mod ui;
 mod vapi;
 mod voice_tools;
@@ -450,6 +456,8 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
     let connection_slots = Arc::new(tokio::sync::Semaphore::new(http_guard::MAX_CONNECTIONS));
     let body_budget = Arc::new(http_guard::BodyBudget::default());
     let hazards = Arc::new(RwLock::new(route_safety::HazardMap::new()));
+    // What each rider's own hazard sensors report right now (in memory only).
+    let sensor_hub = Arc::new(RwLock::new(sensors::SensorHub::new()));
     let last_spoken = Arc::new(RwLock::new(std::collections::HashMap::<String, Option<String>>::new()));
     let accounts = Arc::new(
         auth::AccountStore::load(
@@ -497,6 +505,7 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
         .with_memory(Arc::clone(&rider_memory))
         .with_garage(Arc::clone(&garage_store))
         .with_music(Arc::clone(&music_service))
+        .with_sensors(Arc::clone(&sensor_hub))
         .with_manuals(owner_manuals);
     let voice_port = env::var("HUD_VOICE_PORT")
         .ok()
@@ -562,6 +571,7 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
         let body_budget = Arc::clone(&body_budget);
         let latest = Arc::clone(&latest);
         let hazards = Arc::clone(&hazards);
+        let sensor_hub = Arc::clone(&sensor_hub);
         let last_spoken = Arc::clone(&last_spoken);
         let accounts = Arc::clone(&accounts);
         let ride_store = Arc::clone(&ride_store);
@@ -640,7 +650,7 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                         asset.body.len(),
                         asset.cache_control,
                         asset.content_security_policy,
-                        http_guard::SECURITY_HEADERS
+                        if asset.frameable { http_guard::FRAMEABLE_SECURITY_HEADERS.as_str() } else { http_guard::SECURITY_HEADERS }
                     );
                     socket.write_all(head.as_bytes()).await?;
                     socket.write_all(asset.body).await?;
@@ -760,6 +770,36 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                         }
                         _ => ("404 Not Found", "application/json", r#"{"error":"not found"}"#.to_owned()),
                     }
+                } else if request_line.starts_with("POST /api/actions") {
+                    // "What Marie did" in the app: the rider's recent actions, and undoing one.
+                    let account = match bearer.as_deref() {
+                        Some(token) => accounts.authenticate(token).await,
+                        None => None,
+                    };
+                    match account {
+                        None => ("401 Unauthorized", "application/json", r#"{"error":"Sign in to see what Marie did."}"#.to_owned()),
+                        Some(account) if request_line.starts_with("POST /api/actions/undo") => {
+                            let payload = serde_json::from_slice::<serde_json::Value>(&body).unwrap_or(serde_json::Value::Null);
+                            let id = payload.get("id").and_then(|value| value.as_str()).unwrap_or("");
+                            match (vapi_agent_state.actions.take_undo(&account.email, id), vapi_agent_state.memory.as_deref()) {
+                                (None, _) => ("409 Conflict", "application/json", r#"{"error":"That can't be undone any more."}"#.to_owned()),
+                                (Some(actions::Undo::ForgetFact(fact)), Some(memory)) => {
+                                    memory.forget_exact(&account.email, &fact).await;
+                                    ("200 OK", "application/json", r#"{"undone":true}"#.to_owned())
+                                }
+                                (Some(actions::Undo::RememberFacts(facts)), Some(memory)) => {
+                                    for (text, source) in facts {
+                                        memory.remember(&account.email, &text, source).await;
+                                    }
+                                    ("200 OK", "application/json", r#"{"undone":true}"#.to_owned())
+                                }
+                                // The music is on the rider's phone: the app carries this out itself.
+                                (Some(actions::Undo::Media(control)), _) => ("200 OK", "application/json", serde_json::json!({"undone": true, "media_control": control}).to_string()),
+                                (Some(_), None) => ("503 Service Unavailable", "application/json", r#"{"error":"Memory is turned off on this server."}"#.to_owned()),
+                            }
+                        }
+                        Some(account) => ("200 OK", "application/json", serde_json::json!({"actions": vapi_agent_state.actions.list(&account.email)}).to_string()),
+                    }
                 } else if request_line.starts_with("POST /api/memory") {
                     // "What Marie knows" in the app: list, or forget one fact / everything.
                     let account = match bearer.as_deref() {
@@ -797,6 +837,9 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                 } else if request_line.starts_with("POST /api/road/conditions")
                     || request_line.starts_with("POST /api/rides")
                     || request_line.starts_with("POST /api/places/")
+                    || request_line.starts_with("POST /api/sensors/")
+                    || request_line.starts_with("POST /api/nav/")
+                    || request_line.starts_with("POST /api/traffic/")
                     || request_line.starts_with("POST /api/community/meetups")
                     || request_line.starts_with("POST /api/community/clubs")
                     || request_line.starts_with("POST /api/community/profile")
@@ -828,20 +871,114 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                             ok(serde_json::to_value(&report).unwrap_or_default())
                         }
                         (Some(_), "/api/road/conditions", None) => bad("latitude and longitude are required"),
+                        // The rider's own hazard sensors. A device posts what its sensors
+                        // see; the reply says what to warn the rider about right now.
+                        (Some(account), "/api/sensors/report", _) => match payload.get("report").cloned().map(serde_json::from_value::<sensors::SensorReport>) {
+                            Some(Ok(report)) => {
+                                let imperial = payload.get("unit").and_then(|value| value.as_str()) != Some("km");
+                                let (now, position) = (now_unix(), report.position);
+                                let mut hub = sensor_hub.write().await;
+                                match hub.ingest(&account.email, report, now, imperial) {
+                                    Ok(ingested) => {
+                                        let snapshot = hub.snapshot(&account.email, now);
+                                        drop(hub);
+                                        // A confident sighting of something on the road is shared with
+                                        // riders nearby as an anonymous hazard, like a rider's own report.
+                                        if let Some(position) = position {
+                                            let mut map = hazards.write().await;
+                                            for seen in ingested.surface_to_share.iter().filter(|seen| seen.confidence >= 0.75) {
+                                                let (latitude, longitude) = match position.heading_deg {
+                                                    Some(heading) => route_safety::project(position.latitude, position.longitude, heading + f64::from(seen.bearing_deg), f64::from(seen.distance_m)),
+                                                    None => (position.latitude, position.longitude),
+                                                };
+                                                map.report(route_safety::HazardReport { material: seen.material, latitude, longitude, confidence: seen.confidence, reported_at_unix: now, source: "sensor".to_owned() });
+                                            }
+                                        }
+                                        if let Some(worst) = ingested.announce.first() {
+                                            tracing::info!(rider = %log_id(&account.email), category = worst.category, kind = %worst.kind, severity = worst.severity, "sensor_alert");
+                                        }
+                                        ok(serde_json::json!({"announce": ingested.announce, "snapshot": snapshot}))
+                                    }
+                                    Err(message) => bad(&message),
+                                }
+                            }
+                            _ => bad("Send {\"report\": {...}} in the documented sensor format."),
+                        },
+                        (Some(account), "/api/sensors/status", _) => ok(serde_json::to_value(sensor_hub.read().await.snapshot(&account.email, now_unix())).unwrap_or_default()),
+                        // In-app navigation. Routes, and what is happening along them.
+                        (Some(_), "/api/nav/route", Some(from)) => {
+                            let to = match (number("to_latitude"), number("to_longitude")) {
+                                (Some(lat), Some(lon)) if lat.abs() <= 90.0 && lon.abs() <= 180.0 => Some([lat, lon]),
+                                _ => None,
+                            };
+                            let heading = payload.get("heading_deg").and_then(|value| value.as_f64()).filter(|value| value.is_finite());
+                            match (to, payload.get("heading_deg").is_none_or(|value| value.is_null() || heading.is_some())) {
+                                (None, _) => bad("to_latitude and to_longitude are required"),
+                                (_, false) => bad("heading_deg must be a number of degrees"),
+                                (Some(to), true) if road_conditions::distance_km(from.0, from.1, to[0], to[1]) > nav::MAX_TRIP_KM => bad("That trip is too long to navigate here."),
+                                (Some(to), true) => {
+                                    let request = nav::PlanRequest { from: [from.0, from.1], to, heading_deg: heading, avoid_highways: payload.get("avoid_highways").and_then(|value| value.as_bool()).unwrap_or(false) };
+                                    match nav::plan(&request).await {
+                                        Ok(reply) => ok(serde_json::to_value(&reply).unwrap_or_default()),
+                                        Err(message) => ("502 Bad Gateway", "application/json", serde_json::json!({"error": message}).to_string()),
+                                    }
+                                }
+                            }
+                        }
+                        (Some(_), "/api/nav/route", None) => bad("latitude and longitude are required"),
+                        (Some(_), "/api/nav/updates", _) => {
+                            let points: Option<Vec<nav::LatLon>> = payload.get("points").and_then(|value| value.as_array()).and_then(|list| {
+                                list.iter().map(|pair| Some([pair.get(0)?.as_f64()?, pair.get(1)?.as_f64()?])).collect()
+                            });
+                            match points {
+                                Some(points) if (2..=nav::MAX_UPDATE_POINTS).contains(&points.len()) && points.iter().all(|p| p[0].is_finite() && p[1].is_finite() && p[0].abs() <= 90.0 && p[1].abs() <= 180.0) => {
+                                    // Rider-reported hazards cover the whole route: one search from its middle.
+                                    let (lat, lon, radius_km) = nav::route_centre(&points);
+                                    let riders = hazards.read().await.nearby_conditions(lat, lon, radius_km, now_unix());
+                                    ok(serde_json::to_value(nav::updates_along(&points, riders).await).unwrap_or_default())
+                                }
+                                _ => bad("Send {\"points\": [[lat, lon], ...]} with 2 to 300 points."),
+                            }
+                        }
+                        (Some(_), "/api/traffic/status", _) => ok(traffic::status()),
                         // Address search for the Ride page. The search goes out from
                         // the server, so the map service never sees the rider's device.
-                        (Some(_), "/api/places/search", near) => {
-                            let query = payload.get("query").and_then(|value| value.as_str()).unwrap_or("").trim();
-                            let length = query.chars().count();
-                            if !(3..=120).contains(&length) || query.chars().any(char::is_control) {
-                                bad("Type at least three letters of an address or place.")
-                            } else {
-                                match web_tools::search_places(query, near).await {
-                                    Ok(places) => {
-                                        tracing::info!(count = places.len(), "place_search");
-                                        ok(serde_json::json!({"places": places}))
+                        (Some(_), "/api/places/search", near) => match places::clean_query(payload.get("query").and_then(|value| value.as_str()).unwrap_or(""), 3) {
+                            Err(message) => bad(&message),
+                            Ok(query) => match places::search(&query, near).await {
+                                Ok(found) => {
+                                    tracing::info!(count = found.len(), "place_search");
+                                    ok(serde_json::json!({"places": found}))
+                                }
+                                Err(message) => ("502 Bad Gateway", "application/json", serde_json::json!({"error": message}).to_string()),
+                            },
+                        },
+                        // Type-ahead: called on every pause in typing, so it never answers
+                        // with an error; a failed source is an empty list and a note.
+                        (Some(_), "/api/places/suggest", near) => match places::clean_query(payload.get("query").and_then(|value| value.as_str()).unwrap_or(""), 2) {
+                            Err(message) => bad(&message),
+                            Ok(query) => {
+                                let started = std::time::Instant::now();
+                                let reply = places::suggest(&query, near).await;
+                                tracing::info!(count = reply["suggestions"].as_array().map_or(0, Vec::len), ms = started.elapsed().as_millis() as u64, "place_suggest");
+                                ok(reply)
+                            }
+                        },
+                        // "Gas", "Food"...: the nearest places of a kind around the rider.
+                        (Some(_), "/api/places/nearby", near) => {
+                            let category = payload.get("category").and_then(|value| value.as_str()).unwrap_or("");
+                            match (places::is_category(category), near) {
+                                (false, _) => bad("category must be one of fuel, food, coffee, motorcycle, lodging, parking"),
+                                (true, None) => bad("latitude and longitude are required"),
+                                (true, Some(position)) => {
+                                    let started = std::time::Instant::now();
+                                    match places::nearby(category, position).await {
+                                        Ok(found) => {
+                                            tracing::info!(count = found.len(), category, ms = started.elapsed().as_millis() as u64, "place_nearby");
+                                            ok(serde_json::json!({"places": found}))
+                                        }
+                                        Err(message) => ("502 Bad Gateway", "application/json", serde_json::json!({"error": message}).to_string()),
                                     }
-                                    Err(message) => ("502 Bad Gateway", "application/json", serde_json::json!({"error": message}).to_string()),
                                 }
                             }
                         }
@@ -1004,6 +1141,33 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                         }
                         _ => ("404 Not Found", "application/json", r#"{"error":"not found"}"#.to_owned()),
                     }
+                } else if request_line.starts_with("GET /api/traffic/flow/") {
+                    // Map traffic tiles for the Ride page. The page sends its sign-in token
+                    // in the header (no token in the address) and turns the bytes into an image.
+                    let reply = |status: &str, message: &str| (status.to_owned(), serde_json::json!({"error": message}).to_string());
+                    let failed = match (&rider, traffic::parse_tile_path(&request_line)) {
+                        (None, _) => Some(reply("401 Unauthorized", "Sign in first.")),
+                        (_, _) if !traffic::flow_enabled() => Some(reply("404 Not Found", "Live traffic isn't turned on.")),
+                        (_, None) => Some(reply("404 Not Found", "That tile doesn't exist.")),
+                        (Some(_), Some(tile)) => match traffic::tile(tile).await {
+                            Ok(png) => {
+                                let head = format!(
+                                    "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: {}\r\nCache-Control: private, max-age=60\r\nVary: Authorization\r\n{}Connection: close\r\n\r\n",
+                                    png.len(),
+                                    http_guard::SECURITY_HEADERS
+                                );
+                                socket.write_all(head.as_bytes()).await?;
+                                socket.write_all(&png).await?;
+                                return Ok(());
+                            }
+                            Err(_) => Some(reply("502 Bad Gateway", "Traffic isn't available right now.")),
+                        },
+                    };
+                    let (status, body) = failed.unwrap_or_else(|| reply("500 Internal Server Error", "unreachable"));
+                    let head = format!("HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nCache-Control: no-store\r\n{}Connection: close\r\n\r\n", body.len(), http_guard::SECURITY_HEADERS);
+                    socket.write_all(head.as_bytes()).await?;
+                    socket.write_all(body.as_bytes()).await?;
+                    return Ok(());
                 } else if request_line.starts_with("GET /api/bikes/") {
                     // Year -> make -> model dropdowns for adding a motorcycle.
                     let target = request_line.split_whitespace().nth(1).unwrap_or("");
@@ -1123,6 +1287,17 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                             match vapi_sessions.take_commands(&session_id, &account).await {
                                 Ok(commands) => ("200 OK", "application/json", serde_json::json!({"commands": commands}).to_string()),
                                 Err(_) => not_found(),
+                            }
+                        }
+                        Some(account) if request_line.starts_with("POST /api/voice/vapi/reply") => {
+                            // The phone's answer to something Marie asked it (what's
+                            // playing, the next turn, its notifications). The tool
+                            // that asked rebuilds it field by field; nothing is kept.
+                            let request_id = payload.get("request_id").and_then(serde_json::Value::as_str).unwrap_or("");
+                            let result = payload.get("result").cloned().unwrap_or(serde_json::Value::Null);
+                            match vapi_sessions.deliver_reply(&session_id, &account, request_id, result).await {
+                                Ok(true) => ("200 OK", "application/json", r#"{"delivered":true}"#.to_owned()),
+                                _ => not_found(),
                             }
                         }
                         Some(account) if request_line.starts_with("POST /api/voice/vapi/end") => {
