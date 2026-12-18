@@ -19,6 +19,9 @@ primary_region = "sjc"
   # With this on, the server refuses to start without that key rather than
   # run unencrypted. Keep a copy of the key: without it the data is lost.
   HUD_REQUIRE_DATA_KEY = "true"
+  # The only Host the MCP endpoint (/mcp) answers to. The server refuses to
+  # start without this. Add a custom domain here if one is ever pointed at it.
+  MCP_ALLOWED_HOSTS = "surface-marie.fly.dev"
 
 [http_service]
   internal_port = 8787

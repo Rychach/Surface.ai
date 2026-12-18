@@ -244,6 +244,22 @@
       <button class="icon-btn" id="signOutEverywhere">Sign out everywhere</button>
     </div>
     <p class="sub" id="accountNote" role="status" style="margin-top:10px"></p>
+    <h3>Developer keys</h3>
+    <p class="sub">For developers. A key lets an AI agent you run read your motorcycles, maintenance log, ride history and what Marie knows, and add to them. Everything it does shows under “What Marie did”. Your location, notifications and account are never shared.</p>
+    <div id="devKeyList"></div>
+    <div class="row" id="devKeyForm" style="margin-top:var(--s3)">
+      <input id="devKeyLabel" type="text" maxlength="40" autocomplete="off" placeholder="What is this key for?" aria-label="Name for the new key">
+      <button class="icon-btn" id="devKeyCreate">Create a key</button>
+    </div>
+    <div class="hidden" id="devKeyNew">
+      <p class="sub" style="margin-top:var(--s3)">Copy this key now. It can't be shown again.</p>
+      <div class="row">
+        <input id="devKeyValue" type="text" readonly spellcheck="false" aria-label="Your new developer key">
+        <button class="icon-btn" id="devKeyCopy">Copy</button>
+        <button class="icon-btn" id="devKeyDone">Done</button>
+      </div>
+    </div>
+    <p class="sub" id="devKeyNote" role="status" style="margin-top:10px"></p>
   </div>
 </div>
 
@@ -499,6 +515,9 @@ const DID_LABELS = {
   search_in_maps: (detail) => `Searched your maps${detail ? ` for ${detail}` : ""}`, get_weather: (detail) => `Checked the weather${detail ? ` for ${detail}` : ""}`,
   read_notifications: () => "Read your notifications", get_now_playing: () => "Checked what's playing", get_navigation_status: () => "Checked your route",
   open_screen: () => "Opened a screen", change_route: () => "Changed your route", call_emergency_contact: () => "Called your emergency contact",
+  // Done by a developer key (the MCP connection), not by Marie. The detail ends with the key's name.
+  mcp_get_garage: (detail) => `Read your garage · ${detail}`, mcp_list_rides: (detail) => `Read your ride history · ${detail}`, mcp_get_memory: (detail) => `Read what Marie knows · ${detail}`,
+  mcp_add_maintenance_record: (detail) => `Added to your maintenance log: ${detail}`, mcp_remember_fact: (detail) => `Added to what Marie knows: ${detail}`, mcp_forget_fact: (detail) => `Removed from what Marie knows: ${detail}`,
 };
 const ago = (unix) => { const s = Math.max(0, Date.now() / 1000 - unix); return s < 60 ? "just now" : s < 3600 ? `${Math.floor(s / 60)} min ago` : s < 86400 ? `${Math.floor(s / 3600)} h ago` : "earlier"; };
 const SHOWN_ACTIONS = 5;
@@ -512,7 +531,7 @@ async function loadActions() {
     const what = document.createElement("div"); what.className = "what";
     const label = (DID_LABELS[action.tool] || (() => TOOL_LABELS[action.tool] || action.tool.replaceAll("_", " ")))(action.detail || "");
     what.textContent = label;
-    what.append(Object.assign(document.createElement("small"), { textContent: `${action.undone ? "Undone" : "You asked"} · ${ago(action.at_unix)}` }));
+    what.append(Object.assign(document.createElement("small"), { textContent: `${action.undone ? "Undone" : action.tool.startsWith("mcp_") ? "Not Marie" : "You asked"} · ${ago(action.at_unix)}` }));
     row.append(what);
     if (action.can_undo) {
       const undo = Object.assign(document.createElement("button"), { className: "icon-btn", textContent: "Undo" });
@@ -753,16 +772,75 @@ $("downloadData").onclick = async () => {
     $("accountNote").textContent = error.message;
   }
 };
+// ---- Developer keys (the MCP connection) -----------------------------------
+// A key is shown once, straight after it is made, and kept nowhere on this page.
+const DEV_KEYS = "/api/account/developer-keys";
+const keyDay = (unix) => new Date(unix * 1000).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+function showDevKeys(keys) {
+  $("devKeyList").replaceChildren(...keys.map((key) => {
+    const row = document.createElement("div"); row.className = "fact";
+    const what = document.createElement("div"); what.textContent = key.label;
+    what.append(Object.assign(document.createElement("small"), { textContent: `Made ${keyDay(key.created_at_unix)} · ${key.last_used_day ? `last used ${key.last_used_day}` : "never used"}` }));
+    const revoke = Object.assign(document.createElement("button"), { className: "icon-btn", textContent: "Revoke" });
+    revoke.setAttribute("aria-label", `Revoke the key ${key.label}`);
+    revoke.onclick = () => revokeDevKey(key, revoke);
+    row.append(what, revoke);
+    return row;
+  }));
+  // Five at most: the form goes away rather than offer something that will be refused.
+  $("devKeyForm").classList.toggle("hidden", keys.length >= 5);
+  if (keys.length >= 5) $("devKeyNote").textContent = "You have 5 keys, the most allowed. Revoke one to make another.";
+}
+async function loadDevKeys() {
+  if (!state.token) return;
+  $("devKeyNote").textContent = ""; $("devKeyNew").classList.add("hidden"); $("devKeyValue").value = "";
+  try { showDevKeys((await api(DEV_KEYS, { action: "list" })).keys || []); }
+  catch (error) { $("devKeyNote").textContent = error.message; }
+}
+function devKeyFailed(error) {
+  if (error.status === 401 && /sign in/i.test(error.message)) { signOut(); return; }
+  $("devKeyNote").textContent = error.message;
+}
+$("devKeyCreate").onclick = async () => {
+  const code = prompt("Enter the 6-digit code from your authenticator app to create a developer key.");
+  if (code === null) return;
+  $("devKeyCreate").disabled = true; $("devKeyNote").textContent = "Creating your key…";
+  try {
+    const reply = await api(DEV_KEYS, { action: "create", label: $("devKeyLabel").value.trim(), code: code.trim() });
+    $("devKeyValue").value = reply.key; $("devKeyNew").classList.remove("hidden"); $("devKeyLabel").value = "";
+    $("devKeyNote").textContent = "";
+    showDevKeys((await api(DEV_KEYS, { action: "list" })).keys || []);
+    $("devKeyValue").focus(); $("devKeyValue").select();
+  } catch (error) { devKeyFailed(error); }
+  $("devKeyCreate").disabled = false;
+};
+$("devKeyCopy").onclick = async () => {
+  try { await navigator.clipboard.writeText($("devKeyValue").value); toast("Key copied."); }
+  catch { $("devKeyValue").focus(); $("devKeyValue").select(); toast("Select the key and copy it."); }
+};
+$("devKeyDone").onclick = () => { $("devKeyValue").value = ""; $("devKeyNew").classList.add("hidden"); };
+async function revokeDevKey(key, button) {
+  const code = prompt(`Revoking “${key.label}” stops it working at once. Enter the 6-digit code from your authenticator app.`);
+  if (code === null) return;
+  button.disabled = true;
+  try {
+    await api(DEV_KEYS, { action: "revoke", id: key.id, code: code.trim() });
+    toast("Key revoked.");
+    await loadDevKeys();
+  } catch (error) { button.disabled = false; devKeyFailed(error); }
+}
 $("signOutEverywhere").onclick = async () => {
   if (!confirm("Sign out of Surface on every device, including this one?")) return;
   try { await api("/api/account/sessions/revoke", {}); toast("Signed out everywhere."); } catch (error) { toast(error.message); return; }
   signOut(true);
 };
 $("openMemory").onclick = () => { $("memorySheet").classList.remove("hidden"); loadMemory(); };
-$("openSettings").onclick = () => { $("settingsSheet").classList.remove("hidden"); $("preferredName").value = state.preferredName; $("accountNote").textContent = ""; loadMusic(); loadPhoneSettings(); };
-$("closeSettings").onclick = () => $("settingsSheet").classList.add("hidden");
-$("settingsSheet").onclick = (event) => { if (event.target === $("settingsSheet")) $("settingsSheet").classList.add("hidden"); };
-addEventListener("keydown", (event) => { if (event.key === "Escape") for (const id of ["memorySheet", "settingsSheet", "bikeSheet"]) $(id).classList.add("hidden"); });
+$("openSettings").onclick = () => { $("settingsSheet").classList.remove("hidden"); $("preferredName").value = state.preferredName; $("accountNote").textContent = ""; loadMusic(); loadPhoneSettings(); loadDevKeys(); };
+// A new key must not stay on screen after the sheet is closed.
+const closeSettings = () => { $("settingsSheet").classList.add("hidden"); $("devKeyValue").value = ""; $("devKeyNew").classList.add("hidden"); };
+$("closeSettings").onclick = closeSettings;
+$("settingsSheet").onclick = (event) => { if (event.target === $("settingsSheet")) closeSettings(); };
+addEventListener("keydown", (event) => { if (event.key !== "Escape") return; closeSettings(); for (const id of ["memorySheet", "bikeSheet"]) $(id).classList.add("hidden"); });
 $("closeMemory").onclick = () => $("memorySheet").classList.add("hidden");
 const showTheme = () => { for (const button of $("themePick").querySelectorAll("button")) button.setAttribute("aria-pressed", String(button.dataset.themeChoice === theme.get())); };
 for (const button of $("themePick").querySelectorAll("button")) button.onclick = () => { theme.set(button.dataset.themeChoice); showTheme(); };

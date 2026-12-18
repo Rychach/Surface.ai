@@ -24,6 +24,8 @@ pub enum Undo {
     RememberFacts(Vec<(String, FactSource)>),
     /// She changed the music: the opposite control, carried out by the rider's own phone.
     Media(&'static str),
+    /// A maintenance record was added (by a developer key): take it out again.
+    RemoveRecord { bike_id: String, record_id: String },
 }
 
 #[derive(Debug, Clone)]
@@ -50,6 +52,18 @@ impl ActionLog {
         let entries = riders.entry(email.to_lowercase()).or_default();
         entries.push_front(Entry { id, tool: tool.to_owned(), detail: detail.chars().take(160).collect(), at_unix, undo, undone: false });
         entries.truncate(KEPT_PER_RIDER);
+    }
+
+    /// Records something that may happen many times in a row (a developer's
+    /// agent reading the garage), unless the newest entry already says so:
+    /// repeats must not push the entries that can be undone off the list.
+    pub fn record_once(&self, email: &str, tool: &str, detail: &str) {
+        let repeated = self.riders.lock().is_ok_and(|riders| {
+            riders.get(&email.to_lowercase()).and_then(|entries| entries.front()).is_some_and(|newest| newest.tool == tool && newest.detail == detail)
+        });
+        if !repeated {
+            self.record(email, tool, detail, None);
+        }
     }
 
     /// Newest first.

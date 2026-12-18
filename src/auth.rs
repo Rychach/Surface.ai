@@ -859,7 +859,7 @@ fn generate_recovery_codes() -> Vec<String> {
         .collect()
 }
 
-fn normalize_email(raw: &str) -> Option<String> {
+pub(crate) fn normalize_email(raw: &str) -> Option<String> {
     let trimmed = raw.trim().to_lowercase();
     let at_index = trimmed.find('@')?;
     let domain = &trimmed[at_index + 1..];
