@@ -5,6 +5,7 @@ mod bike_catalog;
 mod build_info;
 mod community;
 mod coyote;
+mod dev_keys;
 mod garage;
 mod http_guard;
 mod hud;
@@ -12,6 +13,7 @@ mod hud_transport;
 mod knowledge;
 mod live;
 mod marie_llm;
+mod mcp;
 mod meetups;
 mod music;
 mod memory;
@@ -89,7 +91,7 @@ impl From<serde_json::Error> for NavigationError {
 
 /// A short one-way label for a rider in logs, so log lines about the same
 /// rider can be matched up without the log holding their email address.
-fn log_id(email: &str) -> String {
+pub(crate) fn log_id(email: &str) -> String {
     use sha2::{Digest, Sha256};
     hex::encode(&Sha256::digest(email.to_lowercase().as_bytes())[..5])
 }
@@ -497,6 +499,13 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
     let music_service = Arc::new(
         music::MusicService::load(env::var("HUD_MUSIC_PATH").map(std::path::PathBuf::from).unwrap_or_else(|_| std::path::PathBuf::from("data/music.json"))).await,
     );
+    // Developer keys for the MCP endpoint, kept beside the accounts file.
+    let dev_keys = Arc::new(
+        dev_keys::DevKeyStore::load(dev_keys::path_beside(
+            &env::var("HUD_ACCOUNTS_PATH").map(std::path::PathBuf::from).unwrap_or_else(|_| std::path::PathBuf::from("data/accounts.json")),
+        ))
+        .await,
+    );
     // Owner's manuals the rider supplied (git-ignored data, never in the code).
     let manuals_dir = env::var("HUD_MANUALS_DIR").unwrap_or_else(|_| "data/manuals".to_owned());
     let owner_manuals = Arc::new(owner_manual::OwnerManuals::load_dir(std::path::Path::new(&manuals_dir)));
@@ -516,6 +525,27 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
     // Vapi calls run their tools through the same agent state as Gemini sessions.
     let vapi_agent_state = voice_agent_state.clone();
     let vapi_sessions = Arc::new(vapi::VapiSessions::new());
+    // What a developer key can reach: the same stores Marie uses, and no others.
+    // The Hosts the MCP endpoint answers to. Unset (a developer's own machine)
+    // means this machine only, on the server's port; a deployed server reached
+    // by its public name then answers MCP with 403 until the name is listed.
+    // A value that is set but wrong stops the server.
+    let allowed_mcp_hosts = match env::var("MCP_ALLOWED_HOSTS") {
+        Ok(raw) => mcp::parse_allowed_hosts(&raw),
+        Err(_) => {
+            eprintln!("MCP_ALLOWED_HOSTS is not set: the MCP endpoint answers only to localhost:{port} and 127.0.0.1:{port}.");
+            mcp::parse_allowed_hosts(&format!("localhost:{port},127.0.0.1:{port}"))
+        }
+    }
+    .map_err(|message| std::io::Error::new(std::io::ErrorKind::InvalidInput, message))?;
+    let mcp_stores = mcp::Stores {
+        keys: Arc::clone(&dev_keys),
+        memory: vapi_agent_state.memory.clone(),
+        garage: vapi_agent_state.garage.clone(),
+        rides: Arc::clone(&ride_store),
+        actions: Arc::clone(&vapi_agent_state.actions),
+        allowed_hosts: Arc::new(allowed_mcp_hosts),
+    };
     tokio::spawn(async move {
         if let Err(error) = run_voice_bridge(&voice_bind_host, voice_port, voice_agent_state, voice_accounts).await {
             eprintln!("Voice bridge failed: {error}");
@@ -531,6 +561,7 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
         let files = [
             accounts_path.with_extension("sessions.json"),
             accounts_path.with_extension("reset-codes.json"),
+            dev_keys::path_beside(&accounts_path),
             accounts_path,
             path_of("HUD_MEMORY_PATH", "data/rider_memory.json"),
             path_of("HUD_GARAGE_PATH", "data/garage.json"),
@@ -578,6 +609,8 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
         let meetup_board = Arc::clone(&meetup_board);
         let vapi_agent_state = vapi_agent_state.clone();
         let vapi_sessions = Arc::clone(&vapi_sessions);
+        let dev_keys = Arc::clone(&dev_keys);
+        let mcp_stores = mcp_stores.clone();
         tokio::spawn(async move {
             let _slot = slot;
             let peer_addr = socket.peer_addr().ok();
@@ -644,19 +677,77 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                 let header = |name: &str| http_guard::header(&headers, name);
                 // The Marie web app (HTML, script, icons) is served as raw bytes.
                 if let Some(asset) = web_app::asset(&request_line) {
-                    let head = format!(
-                        "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: {}\r\n{}{}Connection: close\r\n\r\n",
+                    let response_head = format!(
+                        "HTTP/1.1 200 OK\r\n\
+                         Content-Type: {}\r\n\
+                         Content-Length: {}\r\n\
+                         Cache-Control: {}\r\n\
+                         {}{}Connection: close\r\n\r\n",
                         asset.content_type,
                         asset.body.len(),
                         asset.cache_control,
                         asset.content_security_policy,
-                        if asset.frameable { http_guard::FRAMEABLE_SECURITY_HEADERS.as_str() } else { http_guard::SECURITY_HEADERS }
+                        if asset.frameable {
+                            http_guard::FRAMEABLE_SECURITY_HEADERS.as_str()
+                        } else {
+                            http_guard::SECURITY_HEADERS
+                        }
                     );
-                    socket.write_all(head.as_bytes()).await?;
+
+                    socket.write_all(response_head.as_bytes()).await?;
                     socket.write_all(asset.body).await?;
                     return Ok(());
                 }
-                let bearer = header("Authorization").and_then(|value| value.strip_prefix("Bearer ").map(str::to_owned));
+
+                // The MCP endpoint accepts only its exact paths. Host/origin validation
+                // and developer-key authentication are performed by mcp::handle.
+                if matches!(
+                    request_line.split_whitespace().nth(1),
+                    Some("/mcp" | "/mcp/")
+                ) {
+                    let http_method = request_line.split_whitespace().next().unwrap_or("");
+                    let mut reply = mcp::handle(&mcp_stores, http_method, &headers, body).await;
+
+                    // Rate-limit requests that did not authenticate with a live developer key.
+                    if reply.unauthenticated {
+                        if let Some(ip) =
+                            http_guard::client_ip(&headers, peer_addr.map(|peer| peer.ip()))
+                        {
+                            if !rate_limiter.allow(ip, http_guard::Class::Auth) {
+                                reply.status = "429 Too Many Requests";
+                                reply.headers = "Retry-After: 30\r\n".to_owned();
+                                reply.body = r#"{"jsonrpc":"2.0","id":null,"error":{"code":-32000,"message":"Too many attempts. Wait a moment and try again."}}"#.to_owned();
+                            }
+                        }
+                    }
+
+                    let content_type = if reply.body.is_empty() {
+                        ""
+                    } else {
+                        "Content-Type: application/json\r\n"
+                    };
+
+                    let response_head = format!(
+                        "HTTP/1.1 {}\r\n\
+                         {content_type}\
+                         Content-Length: {}\r\n\
+                         Cache-Control: no-store\r\n\
+                         {}{}Connection: close\r\n\r\n",
+                        reply.status,
+                        reply.body.len(),
+                        reply.headers,
+                        http_guard::SECURITY_HEADERS,
+                    );
+
+                    socket.write_all(response_head.as_bytes()).await?;
+                    if !reply.body.is_empty() {
+                        socket.write_all(reply.body.as_bytes()).await?;
+                    }
+                    return Ok(());
+                }
+
+                let bearer = header("Authorization")
+                    .and_then(|value| value.strip_prefix("Bearer ").map(str::to_owned));
                 // The signed-in rider, looked up once for the routes that need one.
                 let rider = match bearer.as_deref() {
                     Some(token) => accounts.authenticate(token).await,
@@ -722,6 +813,51 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                     let path = request_line.split_whitespace().nth(1).unwrap_or("");
                     match (&rider, path) {
                         (None, _) => sign_in_first(),
+                        (Some(account), "/api/account/developer-keys") => {
+                            match payload.get("action").and_then(|value| value.as_str()).unwrap_or("") {
+                                "list" => ("200 OK", "application/json", serde_json::json!({"keys": dev_keys.list(&account.email).await}).to_string()),
+                                "create" => {
+                                    let code = payload.get("code").and_then(|value| value.as_str()).unwrap_or("");
+                                    match accounts.confirm_code(&account.email, code).await {
+                                        Err(error) => {
+                                            let (status, message) = error.status_and_message();
+                                            (status, "application/json", serde_json::json!({"error": message}).to_string())
+                                        }
+                                        Ok(()) => {
+                                            let label = payload.get("label").and_then(|value| value.as_str()).unwrap_or("Developer key");
+                                            match dev_keys.create(&account.email, label).await {
+                                                Ok((key, public)) => ("201 Created", "application/json", serde_json::json!({"key": key, "details": public, "warning": "Copy this key now; it will not be shown again."}).to_string()),
+                                                Err(error) => {
+                                                    let (status, message) = error.status_and_message();
+                                                    (status, "application/json", serde_json::json!({"error": message}).to_string())
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                "revoke" => {
+                                    let code = payload.get("code").and_then(|value| value.as_str()).unwrap_or("");
+                                    match accounts.confirm_code(&account.email, code).await {
+                                        Err(error) => {
+                                            let (status, message) = error.status_and_message();
+                                            (status, "application/json", serde_json::json!({"error": message}).to_string())
+                                        }
+                                        Ok(()) => {
+                                            let id = payload.get("id").and_then(|value| value.as_str()).unwrap_or("");
+                                            match dev_keys.revoke(&account.email, id).await {
+                                                Ok(true) => ("200 OK", "application/json", r#"{"revoked":true}"#.to_owned()),
+                                                Ok(false) => ("404 Not Found", "application/json", r#"{"error":"Key not found."}"#.to_owned()),
+                                                Err(error) => {
+                                                    let (status, message) = error.status_and_message();
+                                                    (status, "application/json", serde_json::json!({"error": message}).to_string())
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                _ => ("400 Bad Request", "application/json", r#"{"error":"Send action=list, action=create with label and code, or action=revoke with id and code."}"#.to_owned()),
+                            }
+                        }
                         (Some(account), "/api/account/sessions/revoke") => {
                             match accounts.revoke_sessions(&account.email).await {
                                 Ok(ended) => {
@@ -795,6 +931,15 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                                 }
                                 // The music is on the rider's phone: the app carries this out itself.
                                 (Some(actions::Undo::Media(control)), _) => ("200 OK", "application/json", serde_json::json!({"undone": true, "media_control": control}).to_string()),
+                                // A record a developer key added. If the rider has since
+                                // deleted it themselves there is nothing left to take out.
+                                (Some(actions::Undo::RemoveRecord { bike_id, record_id }), _) => match vapi_agent_state.garage.as_deref() {
+                                    Some(garage) => {
+                                        let removed = garage.remove_record(&account.email, &bike_id, &record_id).await;
+                                        ("200 OK", "application/json", serde_json::json!({"undone": true, "garage_changed": removed}).to_string())
+                                    }
+                                    None => ("503 Service Unavailable", "application/json", r#"{"error":"The garage is turned off on this server."}"#.to_owned()),
+                                },
                                 (Some(_), None) => ("503 Service Unavailable", "application/json", r#"{"error":"Memory is turned off on this server."}"#.to_owned()),
                             }
                         }
@@ -1479,8 +1624,19 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                     }
                 } else if request_line.starts_with("POST /api/auth/password/reset") {
                     match serde_json::from_slice::<auth::ResetPasswordRequest>(&body) {
-                        Ok(payload) => match accounts.reset_password(payload).await {
-                            Ok(response) => {
+                        Ok(payload) => match {
+                            let reset_email = auth::normalize_email(&payload.email);
+                            accounts.reset_password(payload).await.map(|response| (response, reset_email))
+                        } {
+                            Ok((response, reset_email)) => {
+                                // Whoever held the old password may have made developer keys: they stop too.
+                                if let Some(email) = reset_email {
+                                    match dev_keys.revoke_all(&email).await {
+                                        Ok(revoked) if revoked > 0 => tracing::info!(rider = %log_id(&email), revoked, "developer_keys_revoked_on_reset"),
+                                        Ok(_) => {}
+                                        Err(_) => tracing::error!(rider = %log_id(&email), "developer_keys_not_revoked_on_reset"),
+                                    }
+                                }
                                 tracing::info!(setup_required = response.setup_required, "auth_password_reset");
                                 ("200 OK", "application/json", serde_json::to_string(&response)?)
                             }

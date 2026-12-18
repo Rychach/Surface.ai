@@ -512,6 +512,54 @@ impl GarageStore {
         Ok(paddock)
     }
 
+    /// Adds one record to a bike's log (the active bike when `bike_id` is
+    /// `None`) and returns the bike's id and the record as stored. The whole
+    /// paddock is validated, as when the Garage page saves it.
+    pub async fn add_record(&self, email: &str, bike_id: Option<&str>, record: Record) -> Result<(String, Record), String> {
+        let record_id = record.id.clone();
+        let (bike_id, stored) = {
+            let mut riders = self.riders.write().await;
+            let mut paddock = riders.get(&email.to_lowercase()).cloned().unwrap_or_default();
+            let wanted = match bike_id {
+                Some(id) => id.to_owned(),
+                None => paddock.active().map(|bike| bike.id.clone()).ok_or_else(|| "there is no motorcycle in the garage yet".to_owned())?,
+            };
+            let target = paddock.bikes.iter().position(|bike| bike.id == wanted).ok_or_else(|| "no motorcycle with that id".to_owned())?;
+            paddock.bikes[target].log.records.push(record);
+            let mut paddock = paddock.validated()?;
+            let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|elapsed| elapsed.as_secs() as i64).unwrap_or(0);
+            paddock.updated_at_unix = now;
+            paddock.bikes[target].log.updated_at_unix = now;
+            let stored = paddock.bikes[target].log.records.iter().find(|stored| stored.id == record_id).cloned().ok_or_else(|| "the record was not kept".to_owned())?;
+            riders.insert(email.to_lowercase(), paddock);
+            (wanted, stored)
+        };
+        self.save().await;
+        Ok((bike_id, stored))
+    }
+
+    /// Removes one record from a bike's log. Returns true if it was there.
+    pub async fn remove_record(&self, email: &str, bike_id: &str, record_id: &str) -> bool {
+        let removed = {
+            let mut riders = self.riders.write().await;
+            let Some(paddock) = riders.get_mut(&email.to_lowercase()) else { return false };
+            let Some(bike) = paddock.bikes.iter_mut().find(|bike| bike.id == bike_id) else { return false };
+            let before = bike.log.records.len();
+            bike.log.records.retain(|record| record.id != record_id);
+            let removed = bike.log.records.len() != before;
+            if removed {
+                let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|elapsed| elapsed.as_secs() as i64).unwrap_or(0);
+                bike.log.updated_at_unix = now;
+                paddock.updated_at_unix = now;
+            }
+            removed
+        };
+        if removed {
+            self.save().await;
+        }
+        removed
+    }
+
     /// The summary for Marie, or `None` when the rider has saved nothing.
     pub async fn summary(&self, email: &str) -> Option<Value> {
         let paddock = self.get(email).await;
@@ -771,6 +819,25 @@ mod tests {
         assert!(store.summary("a@example.com").await.is_some());
         assert_eq!(store.active_bike("a@example.com").await, Some(("Yamaha".to_owned(), "MT-10 SP".to_owned())));
         assert_eq!(store.active_bike("b@example.com").await, None);
+    }
+
+    #[tokio::test]
+    async fn one_record_can_be_added_to_a_bike_and_taken_back() {
+        let store = GarageStore::in_memory();
+        assert!(store.add_record("a@example.com", None, record("r1", "chain", Kind::Maintenance, "Lubed")).await.is_err(), "no motorcycle yet");
+        store.replace("a@example.com", paddock(vec![bike("a", vec![]), bike("b", vec![])], vec![])).await.unwrap();
+        let (bike_id, stored) = store.add_record("A@example.com", None, record("r1", "chain", Kind::Maintenance, "  Lubed  ")).await.unwrap();
+        assert_eq!((bike_id.as_str(), stored.title.as_str(), stored.done), ("a", "Lubed", true));
+        store.add_record("a@example.com", Some("b"), record("r2", "engine", Kind::Repair, "Oil weep")).await.unwrap();
+        assert!(store.add_record("a@example.com", Some("zz"), record("r3", "engine", Kind::Repair, "x")).await.is_err());
+        assert!(store.add_record("a@example.com", None, record("r1", "chain", Kind::Maintenance, "Again")).await.is_err(), "a repeated id is refused");
+        assert!(store.add_record("a@example.com", None, record("r4", "wings", Kind::Maintenance, "x")).await.is_err(), "an unknown part is refused");
+        let now = store.get("a@example.com").await;
+        assert_eq!((now.bikes[0].log.records.len(), now.bikes[1].log.records.len()), (1, 1), "a refused record changes nothing");
+        assert!(!store.remove_record("b@example.com", "a", "r1").await, "another rider can't remove it");
+        assert!(store.remove_record("a@example.com", "a", "r1").await);
+        assert!(!store.remove_record("a@example.com", "a", "r1").await);
+        assert!(store.get("a@example.com").await.bikes[0].log.records.is_empty());
     }
 
     #[tokio::test]

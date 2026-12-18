@@ -175,29 +175,35 @@ impl RiderMemory {
         }
     }
 
-    /// Adds a fact unless it is already known. Returns true when it was new.
-    pub async fn remember(&self, email: &str, text: &str, source: FactSource) -> bool {
-        let Some(text) = clean_fact(text) else { return false };
+    /// Adds a fact unless it is already known. Returns the exact stored text
+    /// when inserted, so callers never need a racy follow-up profile read.
+    pub async fn remember_fact(&self, email: &str, text: &str, source: FactSource) -> Option<String> {
+        let text = clean_fact(text)?;
         let added = {
             let mut riders = self.riders.write().await;
             let profile = riders.entry(email.to_owned()).or_default();
             let key = normalize(&text);
             if profile.facts.iter().any(|fact| normalize(&fact.text) == key) {
-                false
+                None
             } else {
-                profile.facts.push(Fact { text, source, learned_at_unix: now_unix() });
+                profile.facts.push(Fact { text: text.clone(), source, learned_at_unix: now_unix() });
                 while profile.facts.len() > MAX_FACTS {
                     // Drop the oldest learned fact first; what the rider asked for stays longest.
                     let index = profile.facts.iter().position(|fact| fact.source == FactSource::Learned).unwrap_or(0);
                     profile.facts.remove(index);
                 }
-                true
+                Some(text)
             }
         };
-        if added {
+        if added.is_some() {
             self.save().await;
         }
         added
+    }
+
+    /// Adds a fact unless it is already known. Returns true when it was new.
+    pub async fn remember(&self, email: &str, text: &str, source: FactSource) -> bool {
+        self.remember_fact(email, text, source).await.is_some()
     }
 
     /// Removes facts mentioning `what` (case-insensitive), or every fact and
