@@ -593,6 +593,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn part_ids_are_unique() {
+        let mut seen = std::collections::HashSet::new();
+        for id in PARTS {
+            assert!(seen.insert(id), "duplicate part id: {id}");
+        }
+    }
+
+    #[test]
     fn a_log_with_no_unit_chosen_is_saved_in_miles() {
         let log: BikeLog = serde_json::from_value(serde_json::json!({"odometer": null, "unit": "", "records": [], "updated_at_unix": 1})).expect("log");
         assert_eq!(log.validated().expect("accepted").unit, "mi");
