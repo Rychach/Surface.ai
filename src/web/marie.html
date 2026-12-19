@@ -108,6 +108,9 @@
   .sheet h2 { margin: 0; font-size: 22px; }
   .sheet h3 { margin: var(--s5) 0 4px; font-size: 18px; }
   .sheet .sub { color: var(--muted); font-size: 14px; margin: 0 0 var(--s3); }
+  .sheet .wide { width: 100%; margin-top: var(--s2); }
+  #codeSheet h2 { margin-bottom: var(--s2); }
+  #codeAsk { font-size: 24px; letter-spacing: .3em; text-align: center; font-variant-numeric: tabular-nums; }
   .fact { display: flex; justify-content: space-between; align-items: center; gap: var(--s3); min-height: 64px; padding: var(--s2) 0; border-bottom: 1px solid var(--line); }
   .fact small { display: block; color: var(--muted); font-size: 14px; }
   .row { display: flex; flex-wrap: wrap; gap: var(--s2); }
@@ -275,6 +278,19 @@
     <label for="bikeModel">Model</label><input id="bikeModel" type="text" placeholder="MT-10 SP">
     <button class="primary" id="saveBike">Save</button>
   </div>
+</div>
+
+<!-- Authenticator code: asked before anything that hands out the rider's data. -->
+<div class="sheet-backdrop hidden" id="codeSheet">
+  <form class="sheet" id="codeForm" role="dialog" aria-modal="true" aria-labelledby="codeAskTitle" aria-describedby="codeAskText" novalidate>
+    <h2 id="codeAskTitle">Confirm it’s you</h2>
+    <p class="sub" id="codeAskText"></p>
+    <label for="codeAsk">6-digit code from your authenticator app</label>
+    <input id="codeAsk" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="one-time-code" maxlength="6" spellcheck="false">
+    <div class="error" id="codeAskError" role="alert"></div>
+    <button class="primary" id="codeAskConfirm" type="submit">Confirm</button>
+    <button class="icon-btn wide" id="codeAskCancel" type="button">Cancel</button>
+  </form>
 </div>
 
 <div class="toast hidden" id="toast" role="status"></div>
@@ -751,12 +767,51 @@ $("spotifyConnect").onclick = async () => {
 };
 $("spotifyDisconnect").onclick = async () => { try { await api("/api/music/spotify/disconnect", {}); } catch (error) { toast(error.message); } loadMusic(); };
 
-$("downloadData").onclick = async () => {
-  const code = prompt("Enter the 6-digit code from your authenticator app to download your data.");
-  if (code === null) return;
-  $("accountNote").textContent = "Preparing your data…";
+// ---- Authenticator code sheet ------------------------------------------------
+// Asks for the rider's current code in the app's own sheet: a browser prompt()
+// can't be styled, shows the site's address as its title, and can't bring up the
+// number keypad. `run(code)` does the work. If it throws, the message is shown
+// in the sheet and the rider can type the code again.
+let codeAsk = null;
+function askCode({ text, action, run }) {
+  codeAsk = { run, opener: document.activeElement, busy: false };
+  $("codeAskText").textContent = text; $("codeAskConfirm").textContent = action;
+  $("codeAsk").value = ""; $("codeAskError").textContent = ""; $("codeAskConfirm").disabled = false;
+  $("codeSheet").classList.remove("hidden"); $("codeAsk").focus();
+}
+function closeCodeSheet() {
+  if (!codeAsk) return;
+  const { opener } = codeAsk; codeAsk = null;
+  // Focus goes back to the button that asked, unless the work already moved it (to a new key, say).
+  const restore = $("codeSheet").contains(document.activeElement) || document.activeElement === document.body;
+  $("codeSheet").classList.add("hidden"); $("codeAsk").value = "";
+  if (restore && opener?.isConnected) opener.focus();
+}
+$("codeForm").onsubmit = async (event) => {
+  event.preventDefault();
+  const asked = codeAsk;
+  if (!asked || asked.busy) return;
+  const code = $("codeAsk").value.replace(/\s/g, "");
+  if (!/^\d{6}$/.test(code)) { $("codeAskError").textContent = "Enter the 6 digits your authenticator app shows."; $("codeAsk").focus(); return; }
+  asked.busy = true; $("codeAskConfirm").disabled = true; $("codeAskError").textContent = "";
   try {
-    const data = await api("/api/account/export", { code: code.trim() });
+    await asked.run(code);
+    if (codeAsk === asked) closeCodeSheet();
+  } catch (error) {
+    if (error.status === 401 && /sign in/i.test(error.message)) { closeCodeSheet(); signOut(); return; }
+    if (codeAsk === asked) { $("codeAskError").textContent = error.message; $("codeAsk").value = ""; $("codeAsk").focus(); }
+  } finally {
+    asked.busy = false; $("codeAskConfirm").disabled = false;
+  }
+};
+$("codeAskCancel").onclick = closeCodeSheet;
+$("codeSheet").onclick = (event) => { if (event.target === $("codeSheet")) closeCodeSheet(); };
+
+$("downloadData").onclick = () => askCode({
+  text: "Enter your code to download a copy of everything Surface stores about you.",
+  action: "Download my data",
+  run: async (code) => {
+    const data = await api("/api/account/export", { code });
     if (native) {
       // A web view can't save a download itself; the app writes the file to the phone's Downloads.
       const { saved } = await native.request("file.save", { name: "surface-my-data.json", mime: "application/json", text: JSON.stringify(data, null, 2) });
@@ -767,11 +822,8 @@ $("downloadData").onclick = async () => {
     const link = Object.assign(document.createElement("a"), { href: URL.createObjectURL(file), download: "surface-my-data.json" });
     document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(link.href), 10000);
     $("accountNote").textContent = "Your data was downloaded as surface-my-data.json. Ride routes stay on your devices and aren't in it.";
-  } catch (error) {
-    if (error.status === 401 && /sign in/i.test(error.message)) { signOut(); return; }
-    $("accountNote").textContent = error.message;
-  }
-};
+  },
+});
 // ---- Developer keys (the MCP connection) -----------------------------------
 // A key is shown once, straight after it is made, and kept nowhere on this page.
 const DEV_KEYS = "/api/account/developer-keys";
@@ -783,7 +835,7 @@ function showDevKeys(keys) {
     what.append(Object.assign(document.createElement("small"), { textContent: `Made ${keyDay(key.created_at_unix)} · ${key.last_used_day ? `last used ${key.last_used_day}` : "never used"}` }));
     const revoke = Object.assign(document.createElement("button"), { className: "icon-btn", textContent: "Revoke" });
     revoke.setAttribute("aria-label", `Revoke the key ${key.label}`);
-    revoke.onclick = () => revokeDevKey(key, revoke);
+    revoke.onclick = () => revokeDevKey(key);
     row.append(what, revoke);
     return row;
   }));
@@ -797,37 +849,33 @@ async function loadDevKeys() {
   try { showDevKeys((await api(DEV_KEYS, { action: "list" })).keys || []); }
   catch (error) { $("devKeyNote").textContent = error.message; }
 }
-function devKeyFailed(error) {
-  if (error.status === 401 && /sign in/i.test(error.message)) { signOut(); return; }
-  $("devKeyNote").textContent = error.message;
-}
-$("devKeyCreate").onclick = async () => {
-  const code = prompt("Enter the 6-digit code from your authenticator app to create a developer key.");
-  if (code === null) return;
-  $("devKeyCreate").disabled = true; $("devKeyNote").textContent = "Creating your key…";
-  try {
-    const reply = await api(DEV_KEYS, { action: "create", label: $("devKeyLabel").value.trim(), code: code.trim() });
+$("devKeyCreate").onclick = () => askCode({
+  text: "Enter your code to create a developer key.",
+  action: "Create key",
+  run: async (code) => {
+    const reply = await api(DEV_KEYS, { action: "create", label: $("devKeyLabel").value.trim(), code });
     $("devKeyValue").value = reply.key; $("devKeyNew").classList.remove("hidden"); $("devKeyLabel").value = "";
     $("devKeyNote").textContent = "";
-    showDevKeys((await api(DEV_KEYS, { action: "list" })).keys || []);
+    // The key exists now; a failed refresh of the list must not read as a failed create.
+    await api(DEV_KEYS, { action: "list" }).then((list) => showDevKeys(list.keys || [])).catch(() => {});
     $("devKeyValue").focus(); $("devKeyValue").select();
-  } catch (error) { devKeyFailed(error); }
-  $("devKeyCreate").disabled = false;
-};
+  },
+});
 $("devKeyCopy").onclick = async () => {
   try { await navigator.clipboard.writeText($("devKeyValue").value); toast("Key copied."); }
   catch { $("devKeyValue").focus(); $("devKeyValue").select(); toast("Select the key and copy it."); }
 };
 $("devKeyDone").onclick = () => { $("devKeyValue").value = ""; $("devKeyNew").classList.add("hidden"); };
-async function revokeDevKey(key, button) {
-  const code = prompt(`Revoking “${key.label}” stops it working at once. Enter the 6-digit code from your authenticator app.`);
-  if (code === null) return;
-  button.disabled = true;
-  try {
-    await api(DEV_KEYS, { action: "revoke", id: key.id, code: code.trim() });
-    toast("Key revoked.");
-    await loadDevKeys();
-  } catch (error) { button.disabled = false; devKeyFailed(error); }
+function revokeDevKey(key) {
+  askCode({
+    text: `Revoking “${key.label}” stops it working at once. Enter your code to confirm.`,
+    action: "Revoke key",
+    run: async (code) => {
+      await api(DEV_KEYS, { action: "revoke", id: key.id, code });
+      toast("Key revoked.");
+      await loadDevKeys();
+    },
+  });
 }
 $("signOutEverywhere").onclick = async () => {
   if (!confirm("Sign out of Surface on every device, including this one?")) return;
@@ -840,7 +888,7 @@ $("openSettings").onclick = () => { $("settingsSheet").classList.remove("hidden"
 const closeSettings = () => { $("settingsSheet").classList.add("hidden"); $("devKeyValue").value = ""; $("devKeyNew").classList.add("hidden"); };
 $("closeSettings").onclick = closeSettings;
 $("settingsSheet").onclick = (event) => { if (event.target === $("settingsSheet")) closeSettings(); };
-addEventListener("keydown", (event) => { if (event.key !== "Escape") return; closeSettings(); for (const id of ["memorySheet", "bikeSheet"]) $(id).classList.add("hidden"); });
+addEventListener("keydown", (event) => { if (event.key !== "Escape") return; if (codeAsk) { closeCodeSheet(); return; } closeSettings(); for (const id of ["memorySheet", "bikeSheet"]) $(id).classList.add("hidden"); });
 $("closeMemory").onclick = () => $("memorySheet").classList.add("hidden");
 const showTheme = () => { for (const button of $("themePick").querySelectorAll("button")) button.setAttribute("aria-pressed", String(button.dataset.themeChoice === theme.get())); };
 for (const button of $("themePick").querySelectorAll("button")) button.onclick = () => { theme.set(button.dataset.themeChoice); showTheme(); };
