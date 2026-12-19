@@ -1,6 +1,10 @@
+import contextlib
+import io
 import json
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import fac
 
@@ -73,6 +77,122 @@ class JobIds(unittest.TestCase):
             self.assertFalse(fac.valid_job_id(bad), repr(bad))
             with self.assertRaises(fac.Refusal):
                 fac.job_dir(bad)
+
+
+SHA = "a" * 40
+
+
+class HumanActions(unittest.TestCase):
+    """list/show/human-merge/reject against a throwaway jobs folder."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.jobs = Path(self.tmp.name)
+        patcher = mock.patch.object(fac, "JOBS", self.jobs)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.calls = []
+        run_patch = mock.patch.object(
+            fac, "run", side_effect=lambda cmd, **kw: self.calls.append(cmd) or "")
+        run_patch.start()
+        self.addCleanup(run_patch.stop)
+        self.make("needs-human")
+
+    def make(self, stage):
+        d = self.jobs / "issue-1"
+        d.mkdir(exist_ok=True)
+        (d / "state.json").write_text(json.dumps({
+            "id": "issue-1", "issue": 1, "title": "Fix it", "stage": stage,
+            "round": 2, "round_limit": 3, "branch": "factory/issue-1",
+            "worktree": "/nonexistent", "base": "main", "pr": 7,
+            "pr_url": "https://example.test/pr/7", "gated_sha": None}))
+        (d / "decision.md").write_text("DECISION: ESCALATE\n\nTouches auth. Ok?\n")
+
+    def stage(self):
+        return json.loads((self.jobs / "issue-1" / "state.json").read_text())["stage"]
+
+    def pr(self, **over):
+        pr = {"state": "OPEN", "baseRefName": "main",
+              "headRefName": "factory/issue-1", "headRefOid": SHA}
+        pr.update(over)
+        return pr
+
+    def test_step_cannot_enter_terminal_stages(self):
+        for to in ["merged", "rejected"]:
+            with self.assertRaises(fac.Refusal):
+                fac.cmd_step(["issue-1", to])
+
+    def test_human_merge(self):
+        with mock.patch.object(fac, "gh_json", return_value=self.pr()):
+            fac.cmd_human_merge(["issue-1", "--sha", SHA])
+        self.assertEqual(self.stage(), "merged")
+        merge = [c for c in self.calls if c[:3] == ["gh", "pr", "merge"]]
+        self.assertEqual(len(merge), 1)
+        self.assertIn(SHA, merge[0])
+
+    def test_human_merge_refuses_a_moved_head(self):
+        with mock.patch.object(fac, "gh_json", return_value=self.pr(headRefOid="b" * 40)):
+            with self.assertRaises(fac.Refusal):
+                fac.cmd_human_merge(["issue-1", "--sha", SHA])
+        self.assertEqual(self.stage(), "needs-human")
+        self.assertFalse([c for c in self.calls if c[:3] == ["gh", "pr", "merge"]])
+
+    def test_human_merge_refuses_closed_pr_and_bad_args(self):
+        with mock.patch.object(fac, "gh_json", return_value=self.pr(state="CLOSED")):
+            with self.assertRaises(fac.Refusal):
+                fac.cmd_human_merge(["issue-1", "--sha", SHA])
+        for args in (["issue-1"], ["issue-1", "--sha", "abc"],
+                     ["issue-1", "--sha", SHA.upper()]):
+            with self.assertRaises(fac.Refusal):
+                fac.cmd_human_merge(args)
+
+    def test_human_merge_only_from_needs_human(self):
+        self.make("build")
+        with mock.patch.object(fac, "gh_json", return_value=self.pr()):
+            with self.assertRaises(fac.Refusal):
+                fac.cmd_human_merge(["issue-1", "--sha", SHA])
+
+    def test_reject_needs_a_reason(self):
+        with mock.patch("sys.stdin", io.StringIO("  \n")):
+            with self.assertRaises(fac.Refusal):
+                fac.cmd_reject(["issue-1"])
+        self.assertEqual(self.stage(), "needs-human")
+
+    def test_reject(self):
+        with mock.patch("sys.stdin", io.StringIO("Not wanted\n")):
+            fac.cmd_reject(["issue-1"])
+        self.assertEqual(self.stage(), "rejected")
+        self.assertEqual((self.jobs / "issue-1" / "rejection.md").read_text(), "Not wanted\n")
+        self.assertTrue([c for c in self.calls if c[:3] == ["gh", "pr", "close"]])
+
+    def test_reject_only_from_needs_human(self):
+        self.make("review")
+        with mock.patch("sys.stdin", io.StringIO("no")):
+            with self.assertRaises(fac.Refusal):
+                fac.cmd_reject(["issue-1"])
+
+    def test_list_and_show(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            fac.cmd_list(["--json"])
+        row = json.loads(out.getvalue())[0]
+        self.assertEqual((row["id"], row["stage"], row["pr"]), ("issue-1", "needs-human", 7))
+        self.assertEqual(row["summary"], "Touches auth. Ok?")
+
+        live = dict(self.pr(), isDraft=True, files=[{"path": "factory/x"}, {"path": "src/a.rs"}])
+        out = io.StringIO()
+        with mock.patch.object(fac, "gh_json", return_value=live), \
+                contextlib.redirect_stdout(out):
+            fac.cmd_show(["issue-1", "--json"])
+        shown = json.loads(out.getvalue())
+        self.assertEqual(shown["pr_live"]["headRefOid"], SHA)
+        self.assertEqual(shown["protected_hits"], ["factory/x"])
+        self.assertIn("Touches auth", shown["decision"])
+
+    def test_show_rejects_bad_ids(self):
+        with self.assertRaises(fac.Refusal):
+            fac.cmd_show(["../etc"])
 
 
 class Misc(unittest.TestCase):

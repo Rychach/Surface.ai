@@ -8,7 +8,7 @@
   "checks": [
     {
       "name": "protected-paths-unchanged",
-      "command": "git diff --quiet main...HEAD -- factory/ .claude/agents/ .claude/skills/ '.claude/settings*' .github/ && git diff --quiet -- factory/ .claude/agents/ .claude/skills/ '.claude/settings*' .github/ && git diff --cached --quiet -- factory/ .claude/agents/ .claude/skills/ '.claude/settings*' .github/ && test -z \"$(git ls-files --others -- factory/ .claude/agents/ .claude/skills/ '.claude/settings*' .github/)\"",
+      "command": "git diff --quiet main...HEAD -- factory/ app/ .claude/agents/ .claude/skills/ '.claude/settings*' .github/ && git diff --quiet -- factory/ app/ .claude/agents/ .claude/skills/ '.claude/settings*' .github/ && git diff --cached --quiet -- factory/ app/ .claude/agents/ .claude/skills/ '.claude/settings*' .github/ && test -z \"$(git ls-files --others -- factory/ app/ .claude/agents/ .claude/skills/ '.claude/settings*' .github/)\"",
       "required": true
     },
     {
@@ -29,6 +29,7 @@
   ],
   "protected_paths": [
     "factory/",
+    "app/",
     ".claude/agents/",
     ".claude/skills/",
     ".claude/settings*",

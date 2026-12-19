@@ -36,3 +36,5 @@ secrets/
 /factory/jobs/
 /.worktrees/
 __pycache__/
+.build/
+app/macos/build/
