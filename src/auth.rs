@@ -48,7 +48,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::RwLock;
 use totp_rs::{Algorithm, Secret, TOTP};
 
-const MIN_PASSWORD_LEN: usize = 10;
+const MIN_PASSWORD_LEN: usize = 12;
 const MAX_FAILED_ATTEMPTS: u32 = 5;
 const LOCKOUT_SECONDS: i64 = 60;
 const SESSION_TOKEN_BYTES: usize = 32;
@@ -922,6 +922,12 @@ mod tests {
 
     fn temp_path(name: &str) -> PathBuf {
         std::env::temp_dir().join(format!("cloud_surf_auth_test_{name}_{}.json", now_unix()))
+    }
+
+    #[test]
+    fn passwords_need_at_least_twelve_characters() {
+        assert!(validate_password_strength("abcdefghij1").is_err()); // 11
+        assert!(validate_password_strength("abcdefghijk1").is_ok()); // 12
     }
 
     async fn register_and_confirm(store: &AccountStore, email: &str, password: &str) -> EnrollmentCompleteResponse {
