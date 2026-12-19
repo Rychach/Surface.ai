@@ -890,7 +890,7 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                                     tracing::info!(rider = %log_id(email), "account_exported");
                                     let export = serde_json::json!({
                                         "exported_at_unix": now_unix(),
-                                        "about": "Everything Surface stores about your account. Ride routes are kept only on your devices and are not here. Your password and authenticator secret are never exported.",
+                                        "about": "Everything Surface stores about your account. Ride routes are kept only on your devices and are not here. Your password and authenticator secret are never exported. Developer keys are listed by name and dates only: Surface does not keep the keys themselves.",
                                         "account": accounts.export_profile(email).await,
                                         "what_marie_remembers": memory,
                                         "paddock_and_gear": paddock,
@@ -899,6 +899,8 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                                         "ride_thread_messages": meetup_board.updates_by(email).await,
                                         "connected_accounts": meetup_board.accounts_of(email).await,
                                         "clubs_you_listed": meetup_board.clubs_added_by(email).await,
+                                        // What the rider sees in Settings: name, made date, last-used day. Only a digest of a key is stored, and it stays out.
+                                        "developer_keys": dev_keys.list(email).await,
                                     });
                                     ("200 OK", "application/json", export.to_string())
                                 }
