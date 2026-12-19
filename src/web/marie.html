@@ -354,7 +354,7 @@ function setMode(mode) {
   $("codeField").classList.toggle("hidden", !reset);
   $("codeLabel").textContent = "6-digit code from your authenticator app, or a recovery code";
   $("code").value = "";
-  $("passwordLabel").textContent = reset ? "New password (10+ characters, a letter and a number)" : "Password";
+  $("passwordLabel").textContent = reset ? "New password (12+ characters, a letter and a number)" : "Password";
   $("password").value = reset ? "" : $("password").value;
   $("password").autocomplete = mode === "signin" ? "current-password" : "new-password";
   $("authSubmit").textContent = { create: "Create account", reset: "Reset password" }[mode] || "Sign in";
