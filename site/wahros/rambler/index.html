@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<meta name="description" content="Rambler Guard checks each action an AI agent asks to take, then allows it, asks a person, or denies it, and records the decision.">
+<meta property="og:title" content="Rambler Guard: guardrails for AI agents">
+<meta property="og:description" content="Rambler Guard checks each action an AI agent asks to take, then allows it, asks a person, or denies it, and records the decision.">
+<title>Rambler Guard: guardrails for AI agents</title>
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../site.css">
+<script src="../site.js" defer></script>
+</head>
+<body class="page" data-app="rambler">
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap">
+  <a class="brand" href="/">Wahros</a>
+  <nav aria-label="Applications"><a href="../surface/">Surface</a><a href="../rambler/" aria-current="page">Rambler</a><a href="../factory/">Factory</a></nav>
+</div></header>
+<main id="main">
+<div class="wrap">
+  <div class="hero">
+    <div>
+      <h1>Check what an agent does before it does it.</h1>
+      <p class="lead">Rambler Guard sits between AI agents and the actions they take. It allows, asks you or denies, and records every decision.</p>
+      <div class="actions"><a class="btn" href="#try">Try its decisions</a><a class="btn ghost" href="https://rambler.wahros.com/">Sign in</a></div>
+    </div>
+    <div class="window">
+      <div class="window-head"><div class="id"><span class="mark">R</span><b>Approvals</b></div><span class="sample">Sample data</span></div>
+      <div class="window-body" data-decide>
+        <div class="held t-ask"><div><span class="badge">Ask</span></div><h3>An agent wants to publish a package</h3><p class="code">npm publish</p><p>Agents can't approve their own requests.</p>
+          <div class="actions"><button class="btn small" type="button" data-say="Approved. This exact command can run once.">Approve once</button><button class="btn ghost small" type="button" data-say="Denied. The agent is told no, and the decision is in the audit log.">Deny</button></div></div>
+        <p class="outcome" role="status"></p>
+      </div>
+    </div>
+  </div>
+</div>
+<section class="section band" id="try" aria-labelledby="try-h"><div class="wrap">
+  <h2 id="try-h">Try its decisions</h2>
+  <div class="tester" id="tester">
+    <div class="choices" role="group" aria-label="What the agent asks to do" id="choices"></div>
+    <div class="result">
+      <div class="seg" role="group" aria-label="Mode" id="mode"><button type="button" data-mode="enforce" aria-pressed="true">Enforce</button><button type="button" data-mode="monitor" aria-pressed="false">Monitor</button></div>
+      <label class="switch"><input type="checkbox" id="taint"> The agent has just read an untrusted web page</label>
+      <div class="held" id="verdict" role="status"></div>
+      <p class="sample">These are Rambler's own answers to these eight actions with its built-in guardrails, recorded on 20 December 2026. Nothing runs when you choose one.</p>
+    </div>
+  </div>
+</div></section>
+<section class="section band" aria-labelledby="covers"><div class="wrap two">
+  <div><h2 id="covers">What it watches for</h2><p class="intro">Most guardrails start in monitor mode, which logs what they would do. You switch each one to enforce when you trust it.</p></div>
+  <ul class="feature-list"><li><b>Secrets and private files</b>Keys, passwords and credential folders, and uploads to hosts you have not listed.</li><li><b>High-impact actions</b>Deploys, pushes, publishing, payments and destructive commands.</li><li><b>Prompt injection</b>Once an agent reads untrusted content, its high-impact actions are denied.</li><li><b>Runaway spending</b>Loops, call rates and budgets.</li><li><b>Unvetted tools</b>MCP servers stay blocked until you vet them. If a tool changes later, its server is quarantined.</li><li><b>Loss of control</b>Tampering with the guard, copying itself, starting training runs or weakening tests.</li></ul>
+</div></section>
+<section class="section band" aria-labelledby="audit"><div class="wrap two">
+  <div><h2 id="audit">A record you can check</h2><p class="intro">Every allow and every deny is kept with the agent, the rule and a redacted summary.</p></div>
+  <ul class="feature-list"><li><b>Tampering shows</b>Records are chained together, so an altered one breaks the chain.</li><li><b>Goes to your security tools</b>Send records to Splunk, syslog or a signed webhook.</li><li><b>Works with your agents</b>Claude Code hooks, Node and Python clients, an MCP proxy and a model gateway.</li></ul>
+  </div><div class="wrap"><p class="note">Rambler checks patterns in what agents ask to do. A determined agent can get around pattern checks, so use it alongside a sandbox and limited credentials.</p></div>
+</section>
+</main>
+<footer><div class="wrap">
+  <p class="muted">© 2026 Wahros</p>
+  <nav aria-label="Footer"><a href="https://app.wahros.com/marie/">Open Surface</a><a href="https://rambler.wahros.com/">Sign in to Rambler</a><a href="https://app.wahros.com/marie/privacy">Surface privacy</a></nav>
+</div></footer>
+</body>
+</html>

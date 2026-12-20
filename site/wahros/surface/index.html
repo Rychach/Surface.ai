@@ -4,82 +4,87 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark light">
-<meta name="description" content="Surface is a riding assistant for motorcyclists. Ask Marie out loud for directions, road conditions, riding answers and your bike's maintenance.">
-<title>Surface · Wahros</title>
-<link rel="icon" href="../icon-192.png">
+<meta name="description" content="Ask Marie out loud for directions, road conditions and riding answers, and keep a log for each of your bikes.">
+<meta property="og:title" content="Surface: a voice assistant for motorcyclists">
+<meta property="og:description" content="Ask Marie out loud for directions, road conditions and riding answers, and keep a log for each of your bikes.">
+<title>Surface: a voice assistant for motorcyclists</title>
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../tokens.css">
 <link rel="stylesheet" href="../site.css">
+<script src="../site.js" defer></script>
 </head>
-<body>
-<header class="wrap top">
+<body class="page" data-app="surface">
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap">
   <a class="brand" href="/">Wahros</a>
-  <a class="link" href="https://app.wahros.com/marie/">Sign in</a>
-</header>
-
-<main class="wrap">
+  <nav aria-label="Applications"><a href="../surface/" aria-current="page">Surface</a><a href="../rambler/">Rambler</a><a href="../factory/">Factory</a></nav>
+</div></header>
+<main id="main">
+<div class="wrap">
   <div class="hero">
-    <p class="eyebrow">Surface</p>
-    <h1>Ask Marie. Keep riding.</h1>
-    <p class="lead">Surface is a riding assistant for motorcyclists. Marie is its voice: ask her out loud and she answers the question you asked.</p>
-    <div class="actions">
-      <a class="btn" href="https://app.wahros.com/marie/">Open Surface</a>
-      <a class="btn quiet" href="#what">What it does</a>
+    <div>
+      <h1>Ask Marie. Keep riding.</h1>
+      <p class="lead">Surface is a riding assistant for motorcyclists. Marie is its voice: ask her out loud, and she answers the question you asked.</p>
+      <div class="actions"><a class="btn" href="https://app.wahros.com/marie/">Open Surface</a><a class="btn ghost" href="#data">How your data is handled</a></div>
+      <p class="note">For licensed riders aged 18 or over. Road law and official road conditions cover California.</p>
+    </div>
+    <div class="window phone" data-tabs aria-label="Surface, with sample data">
+      <div role="tabpanel" id="s-ride" aria-labelledby="st-ride" hidden>
+        <div class="window-head"><b>Ride</b><span class="sample">Sample data</span></div>
+        <div class="window-body">
+          <div class="card turn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 20V10h12M13 5l5 5-5 5"/></svg><div><b>0.5 mi</b>Turn right onto Ridge Road</div></div>
+          <div class="map" role="img" aria-label="Sample map with a route drawn on it"><svg viewBox="0 0 360 260" preserveAspectRatio="xMidYMid slice"><path class="water" d="M0 0h90c20 60-30 110 10 160 20 30-10 70-30 100H0z"/><path class="road" d="M110 260C150 190 120 140 190 110S300 70 360 80M190 110C210 160 280 170 360 220M150 0c0 40 30 70 40 110"/><path class="route" d="M128 222C148 180 130 138 190 110S290 74 330 77"/><circle class="me" cx="128" cy="222" r="10"/></svg></div>
+          <div class="stats"><div><b>24 min</b><small>left</small></div><div><b>14 mi</b><small>to go</small></div><div><b>10:42</b><small>arrive</small></div></div>
+        </div>
+      </div>
+      <div role="tabpanel" id="s-garage" aria-labelledby="st-garage" hidden>
+        <div class="window-head"><b>Garage</b><span class="sample">Sample data</span></div>
+        <div class="window-body">
+          <div class="card"><h3>My weekend bike</h3><p>8,240 miles</p></div>
+          <div class="card">
+            <div class="part"><span>Engine oil<small>Changed 900 miles ago</small></span>OK<i></i></div>
+            <div class="part due"><span>Chain<small>You set this for 8,000 miles</small></span>Due<i></i></div>
+            <div class="part"><span>Front tyre<small>Fitted in May</small></span>OK<i></i></div>
+            <div class="part"><span>Brake fluid<small>Changed in March</small></span>OK<i></i></div>
+          </div>
+        </div>
+      </div>
+      <div role="tabpanel" id="s-community" aria-labelledby="st-community" hidden>
+        <div class="window-head"><b>Community</b><span class="sample">Sample data</span></div>
+        <div class="window-body">
+          <div class="card"><h3>Sunday coast loop</h3><p>Sunday, 9:00. Easy pace, coffee halfway. Posted by Sam.</p><p>6 going</p></div>
+          <div class="card"><h3>Chain care evening</h3><p>Thursday, 18:30. Bring your bike and a rag. Posted by Lee.</p><p>11 going</p></div>
+        </div>
+      </div>
+      <div role="tabpanel" id="s-marie" aria-labelledby="st-marie">
+        <div class="window-head"><b>Marie</b><span class="sample">Sample data</span></div>
+        <div class="window-body" id="marie">
+          <p class="muted">Pick something to ask.</p>
+          <div class="chips" id="asks"></div>
+          <div class="talk" id="talk" role="log" aria-label="Sample conversation"></div>
+        </div>
+      </div>
+      <div class="tabbar" role="tablist" aria-label="Surface screens">
+        <button type="button" role="tab" id="st-ride" aria-controls="s-ride" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>Ride</button>
+        <button type="button" role="tab" id="st-garage" aria-controls="s-garage" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 9.3 12 3 2 9.3V21h3v-8h14v8h3V9.3zM7 15h10v2H7v-2zm0 4h10v2H7v-2z"/></svg>Garage</button>
+        <button type="button" role="tab" id="st-community" aria-controls="s-community" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 11a3 3 0 1 0-3-3 3 3 0 0 0 3 3zm-8 0a3 3 0 1 0-3-3 3 3 0 0 0 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5C15 14.17 10.33 13 8 13zm8 0c-.29 0-.62.02-.97.05A4.22 4.22 0 0 1 17 16.5V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg>Community</button>
+        <button type="button" role="tab" id="st-marie" aria-controls="s-marie" aria-selected="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg>Marie</button>
+      </div>
     </div>
   </div>
-
-  <section aria-labelledby="what">
-    <h2 id="what">What it does</h2>
-    <ul class="grid">
-      <li class="card">
-        <h3>Marie</h3>
-        <p>Tap once and talk. Marie answers riding questions, and her answers on California road law and rider aids come from entries with a named source, not from guesses.</p>
-      </li>
-      <li class="card">
-        <h3>Ride</h3>
-        <p>Search for a place, choose from up to three routes and follow the turns on the map. Ask Marie for your next turn or how long is left.</p>
-      </li>
-      <li class="card">
-        <h3>Road conditions</h3>
-        <p>Lane closures, chain controls and incidents from Caltrans and the California Highway Patrol, with National Weather Service alerts, near you and along your route.</p>
-      </li>
-      <li class="card">
-        <h3>Garage</h3>
-        <p>A maintenance log for each of your bikes, part by part, and a list of your gear. Film a walk around your bike and it becomes a view you can turn and label.</p>
-      </li>
-      <li class="card">
-        <h3>Community</h3>
-        <p>Rides and events that riders post, each with links to where it lives, and clubs to follow.</p>
-      </li>
-      <li class="card">
-        <h3>What Marie did</h3>
-        <p>Everything Marie does for you is listed with an Undo button. What she remembers about you is a list you can read, edit and delete.</p>
-      </li>
-    </ul>
-  </section>
-
-  <section aria-labelledby="data">
-    <h2 id="data">Your data</h2>
-    <ul class="facts">
-      <li><strong>Your routes stay with you.</strong> <span>A recorded ride's route stays on your device. Only its totals, such as distance and time, are saved to your account.</span></li>
-      <li><strong>No voice recordings.</strong> <span>Surface keeps what Marie learns about your preferences as text you can see, not recordings of you.</span></li>
-      <li><strong>Your bike video stays on your device.</strong> <span>The video, the pictures made from it and your part labels are not uploaded.</span></li>
-      <li><strong>Two-step sign-in.</strong> <span>Signing in needs a code from an authenticator app as well as your password.</span></li>
-    </ul>
-    <p class="note">Surface is for licensed riders aged 18 or over. Road conditions and road-law answers cover California.</p>
-    <div class="actions">
-      <a class="btn quiet" href="https://app.wahros.com/marie/privacy">Read the privacy policy</a>
-    </div>
-  </section>
+</div>
+<section class="section band" aria-labelledby="does"><div class="wrap two">
+  <div><h2 id="does">One assistant, four screens</h2><p class="intro">Talk, tap or type. Every screen uses the same account.</p></div>
+  <ul class="feature-list"><li><b>Ride</b>Search for a place, choose from up to three routes and follow the turns. Lane closures and chain controls come from Caltrans, incidents from the California Highway Patrol, and alerts from the National Weather Service.</li><li><b>Garage</b>Log maintenance part by part for each bike. Film a walk around your bike and it becomes a view you can turn and label.</li><li><b>Community</b>Post rides and events, say you are going, and find clubs to follow.</li><li><b>Marie</b>Her answers about California road law come from entries with a named source. Everything she does is listed, and changes such as a saved memory have an Undo button.</li></ul>
+</div></section>
+<section class="section band" aria-labelledby="data"><div class="wrap two">
+  <div><h2 id="data">Your data</h2><p class="intro">What stays on your device, and what Surface keeps.</p><div class="actions after"><a class="btn ghost" href="https://app.wahros.com/marie/privacy">Read the privacy policy</a></div></div>
+  <ul class="feature-list"><li><b>Routes stay on your device</b>Only totals, such as distance and time, are saved to your account.</li><li><b>No voice recordings kept</b>Your voice goes to a voice provider so Marie can hear you. Surface keeps what she learns as text you can read and delete.</li><li><b>Your bike video is not uploaded</b>The video, its pictures and your labels stay on your device.</li><li><b>Two-step sign-in</b>Signing in takes your password and a code from an authenticator app.</li></ul>
+</div></section>
 </main>
-
-<footer>
-  <div class="wrap">
-    <p>© 2026 Wahros</p>
-    <nav aria-label="Footer">
-      <a href="/">Wahros</a>
-      <a href="https://app.wahros.com/marie/privacy">Privacy</a>
-    </nav>
-  </div>
-</footer>
+<footer><div class="wrap">
+  <p class="muted">© 2026 Wahros</p>
+  <nav aria-label="Footer"><a href="https://app.wahros.com/marie/">Open Surface</a><a href="https://rambler.wahros.com/">Sign in to Rambler</a><a href="https://app.wahros.com/marie/privacy">Surface privacy</a></nav>
+</div></footer>
 </body>
 </html>

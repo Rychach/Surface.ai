@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<meta name="description" content="Label a GitHub issue and Software Factory builds, checks and reviews the change, then brings sensitive decisions to you.">
+<meta property="og:title" content="Software Factory: from issue to reviewed pull request">
+<meta property="og:description" content="Label a GitHub issue and Software Factory builds, checks and reviews the change, then brings sensitive decisions to you.">
+<title>Software Factory: from issue to reviewed pull request</title>
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../site.css">
+<script src="../site.js" defer></script>
+</head>
+<body class="page" data-app="factory">
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap">
+  <a class="brand" href="/">Wahros</a>
+  <nav aria-label="Applications"><a href="../surface/">Surface</a><a href="../rambler/">Rambler</a><a href="../factory/" aria-current="page">Factory</a></nav>
+</div></header>
+<main id="main">
+<div class="wrap">
+  <div class="hero">
+    <div>
+      <h1>Label an issue. Review a pull request.</h1>
+      <p class="lead">Software Factory runs a team of Claude Code agents: one builds, three review, one decides whether you need to look.</p>
+      <div class="actions"><button class="btn" type="button" id="run">Run a sample job</button></div>
+      <p class="note">This is a demonstration with a made-up issue. The factory itself runs on your Mac, not online.</p>
+    </div>
+    <div class="window" id="job">
+      <div class="window-head"><div class="id"><span class="mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21V10l6 4v-4l6 4V3h4l1 18H3zm4-2h2v-3H7v3zm4 0h2v-3h-2v3z"/></svg></span><b>Require longer passwords</b></div><span class="sample">Sample data</span></div>
+      <div class="window-body">
+        <ol class="line" id="line"><li><i>1</i><span>Build<small>An agent writes the change and its tests</small></span></li><li><i>2</i><span>Gate<small>Your own checks run on the change</small></span></li><li><i>3</i><span>Review<small>Correctness, security and usability</small></span></li><li><i>4</i><span>Decide<small>Approve, or send it to a person</small></span></li><li><i>5</i><span>Merge<small>Only the commit that was reviewed</small></span></li></ol>
+        <p class="outcome" role="status" id="job-status">Waiting to start.</p>
+        <div class="actions" id="job-actions" hidden><button class="btn small" type="button" data-job="merge">Merge as is</button><button class="btn ghost small" type="button" data-job="feedback">Send feedback</button><button class="btn ghost small" type="button" data-job="reject">Reject</button></div>
+      </div>
+    </div>
+  </div>
+</div>
+<section class="section band" aria-labelledby="limits"><div class="wrap two">
+  <div><h2 id="limits">What it won't do alone</h2><p class="intro">The rules live in a script that refuses illegal moves, not only in the agents' instructions.</p></div>
+  <ul class="feature-list"><li><b>Merge something else</b>If anyone pushes after the review, the merge is refused.</li><li><b>Change its own rules</b>Changes to the factory, its agents or the CI setup are rejected.</li><li><b>Keep trying forever</b>After a set number of rounds, the job stops and waits for you.</li><li><b>Deploy</b>It ends at the merge. Releasing is your decision.</li></ul>
+</div></section>
+<section class="section band" aria-labelledby="menu"><div class="wrap two">
+  <div><h2 id="menu">In your menu bar</h2><p class="intro">A small Mac app shows every job and notifies you when one needs a decision.</p></div>
+  <ul class="feature-list"><li><b>Merge as is</b>Merges exactly the commit you are looking at.</li><li><b>Send feedback</b>Starts another round with your notes.</li><li><b>Reject</b>Closes the pull request with your reason.</li></ul>
+</div></section>
+</main>
+<footer><div class="wrap">
+  <p class="muted">© 2026 Wahros</p>
+  <nav aria-label="Footer"><a href="https://app.wahros.com/marie/">Open Surface</a><a href="https://rambler.wahros.com/">Sign in to Rambler</a><a href="https://app.wahros.com/marie/privacy">Surface privacy</a></nav>
+</div></footer>
+</body>
+</html>
