@@ -1,0 +1,48 @@
+/* wahros.com: the home page and the product pages. Colours, spacing and radii come only from
+   tokens.css; see DESIGN.md for the numbers (48px tap targets, 14px smallest text, spacing steps). */
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 var(--font); }
+.wrap { max-width: 62rem; margin: 0 auto; padding: 0 var(--s4); }
+
+/* Top bar: the name on the left, one link on the right. */
+.top { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); padding: var(--s3) 0; }
+.brand { display: inline-flex; align-items: center; min-height: var(--tap); font-size: 24px; font-weight: 700; color: var(--text); text-decoration: none; }
+.top a.link, footer a { display: inline-flex; align-items: center; min-height: var(--tap); padding: 0 var(--s3); color: var(--text); font-weight: 600; text-decoration: none; border-radius: var(--radius-s); }
+.top a.link:hover, footer a:hover { background: var(--surface); }
+
+/* Opening block. */
+.hero { padding: var(--s6) 0; }
+.eyebrow { margin: 0 0 var(--s2); font-family: var(--font-head); font-size: 16px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent); }
+h1 { margin: 0 0 var(--s4); font-size: clamp(40px, 9vw, 76px); line-height: 1.02; font-weight: 700; max-width: 14ch; }
+.lead { margin: 0 0 var(--s5); max-width: 36rem; font-size: 20px; line-height: 1.5; color: var(--muted); }
+.actions { display: flex; flex-wrap: wrap; gap: var(--s3); }
+.btn { display: inline-flex; align-items: center; justify-content: center; min-height: var(--tap); padding: 0 var(--s5); border-radius: var(--pill); background: var(--accent); color: var(--on-accent); font-weight: 700; text-decoration: none; border: 1px solid transparent; }
+.btn.quiet { background: var(--surface); color: var(--text); border-color: var(--line); }
+.btn:hover { filter: brightness(1.06); }
+
+/* Sections and cards: one card style everywhere. */
+section { padding: var(--s5) 0; }
+h2 { margin: 0 0 var(--s4); font-size: 32px; line-height: 1.1; font-weight: 700; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: var(--s4); margin: 0; padding: 0; list-style: none; }
+.card { display: flex; flex-direction: column; gap: var(--s2); padding: var(--s5); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.card h3 { margin: 0; font-size: 24px; line-height: 1.15; font-weight: 600; }
+.card p { margin: 0; color: var(--muted); }
+.card .btn { align-self: flex-start; margin-top: var(--s3); }
+.tag { align-self: flex-start; padding: var(--s1) var(--s3); border-radius: var(--pill); background: var(--accent-soft); color: var(--text); font-size: 14px; font-weight: 600; }
+
+/* Plain facts, one per line. */
+.facts { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.facts li { padding: var(--s3) 0; border-bottom: 1px solid var(--line); }
+.facts strong { display: block; }
+.facts span { color: var(--muted); }
+.note { margin: var(--s4) 0 0; font-size: 14px; color: var(--muted); }
+
+footer { margin-top: var(--s6); border-top: 1px solid var(--line); }
+footer .wrap { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2); padding-top: var(--s3); padding-bottom: var(--s5); }
+footer p { margin: 0; font-size: 14px; color: var(--muted); }
+footer nav { display: flex; flex-wrap: wrap; gap: var(--s2); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .btn, .top a.link, footer a { transition: filter 120ms ease, background-color 120ms ease; }
+}
