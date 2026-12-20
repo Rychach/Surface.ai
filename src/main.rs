@@ -51,6 +51,9 @@ use std::{env, error::Error, fmt};
 use tokio::io::AsyncWriteExt;
 use tracing::Instrument;
 
+/// What a visitor gets at the bare address ("/"): a page that moves them to the app at once.
+/// It has no script; the link is there for a browser that ignores the refresh.
+const ROOT_HTML: &str = r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=/marie/"><title>Surface</title></head><body><p><a href="/marie/">Open Surface</a></p></body></html>"#;
 const GEOCODING_ENDPOINT: &str = "https://maps.googleapis.com/maps/api/geocode/json";
 const MAPS_NAVIGATION_ENDPOINT: &str = "https://www.google.com/maps/dir/?api=1";
 
@@ -1453,7 +1456,11 @@ async fn hud_server(port: &str) -> Result<(), Box<dyn Error>> {
                         }
                         Some(_) => ("404 Not Found", "application/json", r#"{"error":"not found"}"#.to_owned()),
                     }
-                } else if (request_line.starts_with("GET / ") || request_line.starts_with("GET /voice-test")) && !same_machine {
+                } else if request_line.starts_with("GET / ") && !same_machine {
+                    // The bare address has no page of its own for visitors: send them to the app.
+                    // (The developer dashboard below is only for the server's own machine.)
+                    ("200 OK", "text/html; charset=utf-8", ROOT_HTML.to_owned())
+                } else if request_line.starts_with("GET /voice-test") && !same_machine {
                     // Developer pages: only for someone on the server's own machine.
                     ("404 Not Found", "application/json", r#"{"error":"not found"}"#.to_owned())
                 } else if request_line.starts_with("GET / ") {
