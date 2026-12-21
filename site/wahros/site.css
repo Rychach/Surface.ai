@@ -173,3 +173,45 @@ footer nav { display: flex; flex-wrap: wrap; } footer a { display: inline-flex; 
 }
 @media (prefers-reduced-motion: no-preference) { .btn, .chip, .choice, .line li, .top nav a { transition: background-color 140ms ease, border-color 140ms ease; } }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* Rambler page: the console reads left to right like the product: the agent asks, Rambler decides, the log keeps it. */
+.intro-row { display: grid; gap: var(--s4); padding: var(--s6) 0 var(--s5); }
+.intro-row h1 { font-size: clamp(40px, 6vw, 68px); line-height: 1.02; font-weight: 700; max-width: 16ch; }
+.intro-row .lead { font-size: 20px; color: var(--muted); max-width: 34rem; }
+@media (min-width: 940px) { .intro-row { grid-template-columns: 1.2fr 1fr; align-items: end; gap: 64px; padding-top: 64px; } }
+.flow { display: grid; }
+.step { display: flex; flex-direction: column; gap: var(--s3); padding: var(--s4); min-width: 0; border-top: 1px solid var(--line); }
+.step:first-child { border-top: 0; }
+.step > h2 { font: 700 20px/1.2 var(--font-head); margin: 0; }
+@media (min-width: 1000px) {
+  .flow { grid-template-columns: 1.1fr 1fr 0.9fr; }
+  .step { border-top: 0; border-left: 1px solid var(--line); padding: var(--s5); position: relative; }
+  .step:first-child { border-left: 0; }
+  /* The direction of travel, drawn on the dividing line. */
+  .step + .step::before { content: ""; position: absolute; left: -9px; top: 34px; width: 16px; height: 16px; background: var(--bg); border-top: 1px solid var(--line); border-right: 1px solid var(--line); transform: rotate(45deg); }
+}
+.ask-group + .ask-group { margin-top: var(--s3); }
+.ask-group h3, h3.group { font-size: 14px; font-weight: 600; color: var(--muted); margin: 0 0 var(--s2); }
+.ask-group .chips { gap: var(--s2); }
+.console .verdict { font-size: 34px; }
+.options { display: grid; gap: var(--s2); }
+.hint { font-size: 14px; color: var(--muted); }
+.log { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s2); }
+.log li { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: var(--s3); min-height: 48px; padding: var(--s2) var(--s3); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-s); font-size: 14px; }
+.log li span { overflow-wrap: anywhere; } .log .risk { color: var(--muted); font-variant-numeric: tabular-nums; }
+.log .badge { min-height: 24px; }
+.log .empty { display: block; color: var(--muted); background: none; border-style: dashed; }
+.head-row { display: grid; gap: var(--s3); margin-bottom: var(--s5); }
+.head-row h2 { font-size: clamp(32px, 4.5vw, 48px); line-height: 1.05; }
+@media (min-width: 860px) { .head-row { grid-template-columns: 1fr 1fr; align-items: end; gap: 64px; } }
+h3.group { margin-top: var(--s5); }
+.packs { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s3); grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); }
+.pack { display: grid; gap: var(--s2); align-content: start; padding: var(--s4); background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--edge); border-radius: var(--radius-s); }
+.pack b { font-size: 18px; } .pack p { color: var(--muted); }
+.badges { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s1); }
+.snippet { margin-top: var(--s5); border: 1px solid var(--line); border-radius: var(--radius-s); overflow: hidden; background: var(--surface); }
+.snippet-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding: var(--s1) var(--s1) var(--s1) var(--s4); font-size: 14px; font-weight: 600; color: var(--muted); }
+.snippet .code { margin: 0; border-radius: 0; white-space: pre; overflow-x: auto; }
+.steps-static li { align-items: flex-start; padding-top: var(--s3); padding-bottom: var(--s3); }
+.admin { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s3); margin-top: var(--s6); padding: var(--s4); border: 1px solid var(--line); border-radius: var(--radius); }
+.admin p { color: var(--muted); }

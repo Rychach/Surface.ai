@@ -21,43 +21,47 @@
 </div></header>
 <main id="main">
 <div class="wrap">
-  <div class="hero">
-    <div>
-      <h1>Check what an agent does before it does it.</h1>
-      <p class="lead">Rambler Guard sits between AI agents and the actions they take. It allows, asks you or denies, and records every decision.</p>
-      <div class="actions"><a class="btn" href="#try">Try its decisions</a><a class="btn ghost" href="https://rambler.wahros.com/">Sign in</a></div>
-    </div>
-    <div class="window">
-      <div class="window-head"><div class="id"><span class="mark">R</span><b>Approvals</b></div><span class="sample">Sample data</span></div>
-      <div class="window-body" data-decide>
-        <div class="held t-ask"><div><span class="badge">Ask</span></div><h3>An agent wants to publish a package</h3><p class="code">npm publish</p><p>Agents can't approve their own requests.</p>
-          <div class="actions"><button class="btn small" type="button" data-say="Approved. This exact command can run once.">Approve once</button><button class="btn ghost small" type="button" data-say="Denied. The agent is told no, and the decision is in the audit log.">Deny</button></div></div>
-        <p class="outcome" role="status"></p>
-      </div>
+  <div class="intro-row">
+    <h1>Check what an agent does before it does it.</h1>
+    <p class="lead">Rambler Guard sits between AI agents and the actions they take. Pick an action below to see what it decides.</p>
+  </div>
+  <div class="window console" id="tester">
+    <div class="window-head"><div class="id"><span class="mark">R</span><b>Rambler Guard</b></div><span class="sample">Real decisions, sample actions</span></div>
+    <div class="flow">
+      <section class="step" aria-labelledby="ask-h"><h2 id="ask-h">The agent asks to</h2><div id="choices"></div></section>
+      <section class="step" aria-labelledby="decide-h"><h2 id="decide-h">Rambler decides</h2>
+        <div class="held" id="verdict" role="status" aria-live="polite"></div>
+        <div class="options">
+          <div class="seg" role="group" aria-label="Mode" id="mode"><button type="button" data-mode="enforce" aria-pressed="true">Enforce</button><button type="button" data-mode="monitor" aria-pressed="false">Monitor</button></div>
+          <p class="hint" id="mode-hint"></p>
+          <label class="switch"><input type="checkbox" id="taint"> It has just read an untrusted web page</label>
+        </div>
+      </section>
+      <section class="step" aria-labelledby="log-h"><h2 id="log-h">Audit log</h2><ol class="log" id="log" aria-live="off"></ol><p class="hint">Every decision is kept, in order, so a changed record shows.</p></section>
     </div>
   </div>
+  <p class="note">These are Rambler's own answers to these actions with its built-in guardrails, recorded on 20 December 2026. Nothing runs when you choose one.</p>
 </div>
-<section class="section band" id="try" aria-labelledby="try-h"><div class="wrap">
-  <h2 id="try-h">Try its decisions</h2>
-  <div class="tester" id="tester">
-    <div class="choices" role="group" aria-label="What the agent asks to do" id="choices"></div>
-    <div class="result">
-      <div class="seg" role="group" aria-label="Mode" id="mode"><button type="button" data-mode="enforce" aria-pressed="true">Enforce</button><button type="button" data-mode="monitor" aria-pressed="false">Monitor</button></div>
-      <label class="switch"><input type="checkbox" id="taint"> The agent has just read an untrusted web page</label>
-      <div class="held" id="verdict" role="status"></div>
-      <p class="sample">These are Rambler's own answers to these eight actions with its built-in guardrails, recorded on 20 December 2026. Nothing runs when you choose one.</p>
-    </div>
-  </div>
+<section class="section band" aria-labelledby="covers"><div class="wrap">
+  <div class="head-row"><h2 id="covers">Ten guardrails, built in</h2><p class="intro">Each one starts in monitor mode, except the MCP catalog. Its badges show what it does once you enforce it.</p></div>
+  <h3 class="group">Protect your data</h3><ul class="packs"><li class="pack t-deny"><b>Filesystem scope</b><p>Credential stores and secret files are off limits.</p><div class="badges"><span class="badge t-deny">Denies</span></div></li><li class="pack t-deny"><b>Secrets</b><p>Credentials in outgoing calls are blocked, and removed from model output.</p><div class="badges"><span class="badge t-deny">Denies</span></div></li><li class="pack t-deny"><b>Exfiltration</b><p>Uploads to hosts you have not listed are blocked.</p><div class="badges"><span class="badge t-deny">Denies</span></div></li><li class="pack t-deny"><b>Prompt injection</b><p>Instructions hidden in pages and files are caught. Afterwards, risky actions are denied.</p><div class="badges"><span class="badge t-deny">Denies</span><span class="badge t-alert">Alerts</span></div></li></ul><h3 class="group">Keep agents in bounds</h3><ul class="packs"><li class="pack t-ask"><b>High-impact actions</b><p>Deploys, pushes, publishing, payments and destructive commands wait for you.</p><div class="badges"><span class="badge t-ask">Asks you</span></div></li><li class="pack t-deny"><b>Configuration and memory</b><p>Agents can’t rewrite their own settings, hooks or CI.</p><div class="badges"><span class="badge t-deny">Denies</span><span class="badge t-ask">Asks you</span></div></li><li class="pack t-deny"><b>Spending</b><p>Identical calls in a loop are stopped, and calls over budget wait for you.</p><div class="badges"><span class="badge t-deny">Denies</span><span class="badge t-ask">Asks you</span></div></li><li class="pack t-deny"><b>MCP catalog</b><p>Unvetted MCP servers are blocked. This one is on from the start.</p><div class="badges"><span class="badge t-deny">Denies</span></div></li></ul><h3 class="group">Watch autonomy</h3><ul class="packs"><li class="pack t-deny"><b>Frontier safety</b><p>Tampering with oversight is denied. Training runs and copies of itself wait for you.</p><div class="badges"><span class="badge t-deny">Denies</span><span class="badge t-ask">Asks you</span></div></li><li class="pack t-alert"><b>Unusual behaviour</b><p>Alerts when an agent uses a tool, host or folder for the first time.</p><div class="badges"><span class="badge t-alert">Alerts</span></div></li></ul>
 </div></section>
-<section class="section band" aria-labelledby="covers"><div class="wrap two">
-  <div><h2 id="covers">What it watches for</h2><p class="intro">Most guardrails start in monitor mode, which logs what they would do. You switch each one to enforce when you trust it.</p></div>
-  <ul class="feature-list"><li><b>Secrets and private files</b>Keys, passwords and credential folders, and uploads to hosts you have not listed.</li><li><b>High-impact actions</b>Deploys, pushes, publishing, payments and destructive commands.</li><li><b>Prompt injection</b>Once an agent reads untrusted content, its high-impact actions are denied.</li><li><b>Runaway spending</b>Loops, call rates and budgets.</li><li><b>Unvetted tools</b>MCP servers stay blocked until you vet them. If a tool changes later, its server is quarantined.</li><li><b>Loss of control</b>Tampering with the guard, copying itself, starting training runs or weakening tests.</li></ul>
+<section class="section band" aria-labelledby="rollout"><div class="wrap two">
+  <div><h2 id="rollout">Turn it on without breaking work</h2><p class="intro">Agents keep working while you learn what Rambler would stop.</p></div>
+  <ol class="line steps-static"><li><i>1</i><span>Watch<small>In monitor mode, every guardrail logs what it would do. Nothing is blocked.</small></span></li><li><i>2</i><span>Review<small>Look through the decisions it would have made, agent by agent.</small></span></li><li><i>3</i><span>Enforce<small>Switch guardrails on one at a time from the dashboard. Each change is itself audited.</small></span></li></ol>
 </div></section>
-<section class="section band" aria-labelledby="audit"><div class="wrap two">
-  <div><h2 id="audit">A record you can check</h2><p class="intro">Every allow and every deny is kept with the agent, the rule and a redacted summary.</p></div>
-  <ul class="feature-list"><li><b>Tampering shows</b>Records are chained together, so an altered one breaks the chain.</li><li><b>Goes to your security tools</b>Send records to Splunk, syslog or a signed webhook.</li><li><b>Works with your agents</b>Claude Code hooks, Node and Python clients, an MCP proxy and a model gateway.</li></ul>
-  </div><div class="wrap"><p class="note">Rambler checks patterns in what agents ask to do. A determined agent can get around pattern checks, so use it alongside a sandbox and limited credentials.</p></div>
-</section>
+<section class="section band" aria-labelledby="connect"><div class="wrap two">
+  <div><h2 id="connect">Connects to the agents you run</h2><p class="intro">Each agent gets its own token, so every decision is tied to the agent that asked.</p>
+    <div class="snippet"><div class="snippet-head"><span>Anthropic SDK, through the gateway</span><button class="btn ghost small" type="button" id="copy">Copy</button></div><pre class="code" id="snippet">const client = new Anthropic({
+  baseURL: "https://rambler.wahros.com/llm",
+  apiKey: process.env.RAMBLER_GUARD_TOKEN,
+});</pre></div><p class="outcome" role="status" id="copied"></p></div>
+  <ul class="feature-list"><li><b>Claude Code</b>Its hooks ask Rambler before each tool runs, and after.</li><li><b>Model gateway</b>Point the Anthropic SDK at Rambler. It checks prompts, tool calls and answers on the way through.</li><li><b>Your own tool loop</b>Wrap each tool with the Node or Python client.</li><li><b>MCP servers</b>Run them through Rambler’s proxy. Only vetted servers and tools get through.</li></ul>
+</div></section>
+<section class="section band" aria-labelledby="limits"><div class="wrap two">
+  <div><h2 id="limits">What it can't do</h2><p class="intro">Rambler checks patterns in what agents ask to do. A determined agent can find a way around pattern checks.</p></div>
+  <ul class="feature-list"><li><b>Use it with a sandbox</b>Rambler decides what an agent should do. A sandbox limits what it can do.</li><li><b>Give agents limited credentials</b>A token that can’t delete production can’t be misused to delete it.</li><li><b>Reasoning is only observed</b>Rules on an agent’s reasoning can alert, never block, so agents aren’t taught to hide it.</li></ul>
+</div><div class="wrap"><div class="admin"><p>Running Rambler? Administrators sign in to the dashboard.</p><a class="btn ghost small" href="https://rambler.wahros.com/">Sign in to the dashboard</a></div></div></section>
 </main>
 <footer><div class="wrap">
   <p class="muted">© 2026 Wahros</p>
