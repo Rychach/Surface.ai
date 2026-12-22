@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<meta name="description" content="Wahros makes Surface, Rambler Guard and Software Factory: applications where AI does the work and you have the last word.">
+<meta property="og:title" content="Wahros">
+<meta property="og:description" content="Wahros makes Surface, Rambler Guard and Software Factory: applications where AI does the work and you have the last word.">
+<title>Wahros</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="site.css">
+<script src="site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap">
+  <a class="brand" href="/">Wahros</a>
+  <nav aria-label="Applications"><a href="surface/">Surface</a><a href="rambler/">Rambler</a><a href="factory/">Factory</a></nav>
+</div></header>
+<main id="main">
+<div class="wrap">
+  <div class="hero">
+    <div>
+      <h1>AI does the work. You have the last word.</h1>
+      <p class="lead">Wahros makes three applications: a voice assistant for motorcyclists, a guard for AI agents, and a factory that turns issues into reviewed code.</p>
+      <div class="actions"><a class="btn" href="https://app.wahros.com/marie/">Open Surface</a><a class="btn ghost" href="#applications">See all three</a></div>
+    </div>
+    <div class="window" id="stage" data-app="surface">
+      <div data-tabs>
+        <div role="tabpanel" id="p-surface" aria-labelledby="t-surface" data-look="surface">
+          <div class="window-head"><div class="id"><span class="mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg></span><b>Marie</b></div><span class="sample">Sample data</span></div>
+          <div class="window-body">
+            <p class="msg user">Remember I like kilometres.</p>
+            <p class="msg marie">Got it. I'll use kilometres from now on.</p>
+            <h3>What Marie did</h3>
+            <div class="did-row" data-undo><span><b>Remembered: prefers kilometres</b><small>Just now, because you asked</small></span><button class="btn ghost small" type="button">Undo</button></div>
+            <p class="outcome" role="status"></p>
+          </div>
+        </div>
+        <div role="tabpanel" id="p-rambler" aria-labelledby="t-rambler" data-look="rambler" hidden>
+          <div class="window-head"><div class="id"><span class="mark">R</span><b>Approvals</b></div><span class="sample">Sample data</span></div>
+          <div class="window-body" data-decide>
+            <div class="held t-ask"><div><span class="badge">Ask</span></div><h3>An agent wants to deploy</h3><p class="code">fly deploy --app shop</p><p>Deploys are high impact, so this one is waiting for you.</p>
+              <div class="actions"><button class="btn small" type="button" data-say="Approved. This exact command can run once.">Approve once</button><button class="btn ghost small" type="button" data-say="Denied. The agent is told no, and the decision is in the audit log.">Deny</button></div></div>
+            <p class="outcome" role="status"></p>
+          </div>
+        </div>
+        <div role="tabpanel" id="p-factory" aria-labelledby="t-factory" data-look="factory" hidden>
+          <div class="window-head"><div class="id"><span class="mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21V10l6 4v-4l6 4V3h4l1 18H3zm4-2h2v-3H7v3zm4 0h2v-3h-2v3z"/></svg></span><b>Factory</b></div><span class="sample">Sample data</span></div>
+          <div class="window-body" data-decide>
+            <div class="held"><div><span class="badge">Needs you</span></div><h3>Require longer passwords</h3><p>Checks passed. Correctness, security and usability reviews passed. It changes sign-in code, so a person decides.</p>
+              <div class="actions"><button class="btn small" type="button" data-say="Merged, at exactly the commit that was reviewed.">Merge as is</button><button class="btn ghost small" type="button" data-say="Rejected. The pull request is closed with your reason.">Reject</button></div></div>
+            <p class="outcome" role="status"></p>
+          </div>
+        </div>
+        <div class="tabbar" role="tablist" aria-label="Choose an application">
+          <button type="button" role="tab" id="t-surface" aria-controls="p-surface" aria-selected="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg>Surface</button>
+          <button type="button" role="tab" id="t-rambler" aria-controls="p-rambler" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.5 8 11 4.6-1.5 8-6 8-11V5l-8-3zm-1.2 14L7 12.2l1.5-1.5 2.3 2.3 4.7-4.7L17 9.8 10.8 16z"/></svg>Rambler</button>
+          <button type="button" role="tab" id="t-factory" aria-controls="p-factory" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21V10l6 4v-4l6 4V3h4l1 18H3zm4-2h2v-3H7v3zm4 0h2v-3h-2v3z"/></svg>Factory</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<section class="section band" id="applications" aria-labelledby="apps-h"><div class="wrap">
+  <h2 id="apps-h">Applications</h2>
+  <article class="app-row" data-app="surface">
+    <div class="about"><div class="id"><span class="mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg></span><h3>Surface</h3></div>
+      <p>A riding assistant for motorcyclists. Ask Marie out loud and she answers, so your eyes stay on the road.</p>
+      <p>Runs in your browser, on a phone or a computer.</p>
+      <div class="actions"><a class="btn" href="https://app.wahros.com/marie/">Open Surface</a><a class="btn ghost" href="surface/">See what it does</a></div></div>
+    <ul class="feature-list"><li><b>Ride</b>Directions and official road conditions on one map.</li><li><b>Garage</b>A maintenance log for each of your bikes.</li><li><b>Community</b>Rides and events that riders post.</li></ul>
+  </article>
+  <article class="app-row" data-app="rambler">
+    <div class="about"><div class="id"><span class="mark">R</span><h3>Rambler Guard</h3></div>
+      <p>Guardrails for AI agents. It checks each action an agent asks to take, then allows it, asks you, or denies it.</p>
+      <p>Runs online, with a dashboard for administrators.</p>
+      <div class="actions"><a class="btn" href="rambler/">Try its decisions</a><a class="btn ghost" href="https://rambler.wahros.com/">Sign in</a></div></div>
+    <ul class="feature-list"><li><b>Guardrails</b>Secrets, uploads, deploys, prompt injection and spending.</li><li><b>Approvals</b>Risky actions wait for a person.</li><li><b>Audit log</b>Every decision recorded, with changes detectable.</li></ul>
+  </article>
+  <article class="app-row" data-app="factory">
+    <div class="about"><div class="id"><span class="mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21V10l6 4v-4l6 4V3h4l1 18H3zm4-2h2v-3H7v3zm4 0h2v-3h-2v3z"/></svg></span><h3>Software Factory</h3></div>
+      <p>Label a GitHub issue and it comes back as a tested, reviewed pull request, ready for your decision.</p>
+      <p>Runs on your Mac with Claude Code, with a menu-bar app.</p>
+      <div class="actions"><a class="btn" href="factory/">Run a sample job</a></div></div>
+    <ul class="feature-list"><li><b>Build</b>One agent writes the change and its tests.</li><li><b>Review</b>Three agents check correctness, security and usability.</li><li><b>Decide</b>Anything sensitive or uncertain comes to you.</li></ul>
+  </article>
+</div></section>
+</main>
+<footer><div class="wrap">
+  <p class="muted">© 2026 Wahros</p>
+  <nav aria-label="Footer"><a href="https://app.wahros.com/marie/">Open Surface</a><a href="https://rambler.wahros.com/">Sign in to Rambler</a><a href="https://app.wahros.com/marie/privacy">Surface privacy</a></nav>
+</div></footer>
+</body>
+</html>
