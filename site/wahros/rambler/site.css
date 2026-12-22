@@ -1,0 +1,165 @@
+/* Product site. Tokens and the signal lamp come from tokens.css. */
+html { scroll-behavior: smooth; scroll-padding-top: 5rem; }
+body { margin: 0; background: var(--porcelain); color: var(--ink); font: 400 var(--t-1)/1.6 var(--body); -webkit-font-smoothing: antialiased; }
+h1, h2, h3 { margin: 0; font-family: var(--sign); font-weight: 700; line-height: 1.05; text-wrap: balance; }
+p { margin: 0; }
+a { color: inherit; }
+code { font-family: var(--code); font-size: 0.9em; overflow-wrap: anywhere; }
+
+/* One shared gutter so every section lines up on the same left edge. */
+.masthead, .hero, .line-section, .board-section, .connect-section, .rules-section, .foot { padding-inline: max(clamp(1.125rem, 4vw, 3.5rem), calc((100vw - 82rem) / 2)); }
+
+/* ---- Masthead ---- */
+.masthead { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2) var(--s-5); padding-block: var(--s-3); background: var(--porcelain); border-bottom: 1px solid var(--rail); }
+.wordmark { display: inline-flex; align-items: center; gap: 0.6rem; font: 700 1.25rem/1 var(--sign); text-decoration: none; }
+.wordmark svg { width: 0.95rem; height: 2.1rem; }
+.wordmark rect { fill: var(--ink); }
+.wordmark circle:nth-of-type(1) { fill: var(--deny); } .wordmark circle:nth-of-type(2) { fill: var(--ask); } .wordmark circle:nth-of-type(3) { fill: var(--allow); }
+.masthead nav { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-2); }
+.masthead nav a { padding: 0.55rem 0.7rem; text-decoration: none; border-radius: 4px; }
+.masthead nav a:hover { text-decoration: underline; text-underline-offset: 0.3em; }
+.masthead nav .nav-console { background: var(--enamel); color: var(--enamel-ink); font-weight: 600; }
+
+/* ---- Hero ---- */
+.hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: clamp(2rem, 5vw, 5rem); padding-block: clamp(2.5rem, 6vw, 5.5rem) var(--s-7); }
+/* The key to the signals sits level with the signals themselves, so the two read together. */
+.hero-copy { display: flex; flex-direction: column; }
+.hero h1 { font-size: var(--t-5); line-height: 0.98; letter-spacing: -0.01em; }
+.lede { margin-top: var(--s-5); max-width: 34rem; font-size: var(--t-2); line-height: 1.55; color: var(--muted); }
+.aspects { list-style: none; margin: auto 0 0; padding: var(--s-5) 0 clamp(1.1rem, 2.4vw, 1.9rem); display: grid; gap: var(--s-4); max-width: 32rem; border-top: 2px solid var(--ink); font-size: var(--t-2); }
+.aspects li { display: flex; gap: 0.8rem; align-items: baseline; }
+.aspects .lamp { font-size: 0.95rem; transform: translateY(0.12em); }
+.aspects b { font-family: var(--sign); font-size: 1.1em; margin-right: 0.35em; }
+
+/* The signal cabin: the one loud object on the page. */
+.cabin { background: var(--plate); border: 2px solid var(--ink); border-radius: 10px; padding: clamp(1.1rem, 2.4vw, 1.9rem); }
+.cabin h2 { font-size: var(--t-3); }
+.cabin-note { margin-top: var(--s-1); color: var(--muted); }
+#try-form { display: grid; gap: var(--s-4); margin-top: var(--s-5); }
+.field { display: grid; gap: var(--s-1); }
+.field label { font-weight: 600; }
+select, textarea, input[type="text"], input[type="search"] { width: 100%; min-height: 2.9rem; padding: 0.6rem 0.75rem; font: inherit; color: var(--ink); background: var(--porcelain); border: 1px solid var(--track, var(--muted)); border-radius: 5px; }
+textarea { font-family: var(--code); font-size: var(--t-0); line-height: 1.55; resize: vertical; }
+.check { display: flex; gap: 0.6rem; align-items: flex-start; line-height: 1.45; }
+.check input { width: 1.15rem; height: 1.15rem; margin: 0.15rem 0 0; accent-color: var(--enamel); flex: none; }
+#try-button { min-height: 3rem; padding: 0 1.4rem; border: 0; border-radius: 5px; background: var(--enamel); color: var(--enamel-ink); font: 700 1.05rem/1 var(--body); cursor: pointer; }
+#try-button:hover { filter: brightness(1.12); }
+#try-button[disabled] { opacity: 0.65; cursor: progress; }
+.examples { display: flex; flex-wrap: wrap; align-items: center; gap: 0.1rem 0.9rem; margin-top: var(--s-4); color: var(--muted); }
+.examples button { padding: 0.45rem 0; border: 0; background: none; color: var(--ink); font: inherit; text-decoration: underline; text-decoration-color: var(--rail); text-decoration-thickness: 2px; text-underline-offset: 0.25em; cursor: pointer; }
+.examples button:hover { text-decoration-color: currentColor; }
+
+/* Two signal posts: what happens today, and at full protection. */
+.verdict { display: grid; grid-template-columns: 1fr 1fr; margin-top: var(--s-5); border-top: 2px solid var(--ink); }
+.post { display: flex; gap: var(--s-4); padding: var(--s-5) var(--s-4) 0 0; min-width: 0; }
+.post + .post { padding-left: var(--s-4); padding-right: 0; border-left: 1px solid var(--rail); }
+.post > div { min-width: 0; }
+.post .lamp { font-size: 2.6rem; }
+.post h3 { font: 600 var(--t-0)/1.3 var(--body); color: var(--muted); }
+.post .word { margin-top: 0.1rem; font: 700 var(--t-3)/1.1 var(--sign); }
+.post .why { margin-top: var(--s-2); font-size: var(--t-0); line-height: 1.5; color: var(--muted); }
+.post ul { margin: var(--s-2) 0 0; padding: 0; list-style: none; display: grid; gap: var(--s-1); font-size: var(--t-0); line-height: 1.4; }
+.try-error { margin-top: var(--s-4); padding: var(--s-3) var(--s-4); border-left: 4px solid var(--deny); background: var(--well); }
+
+/* ---- Section heads ---- */
+.section-head { display: grid; gap: var(--s-3); max-width: 44rem; }
+.section-head h2, .rules-section h2 { font-size: var(--t-4); }
+.section-head p { color: var(--muted); font-size: var(--t-2); line-height: 1.5; }
+
+/* ---- The line ---- */
+.line-section { padding-block: var(--s-7) var(--s-8); }
+.line { list-style: none; margin: var(--s-6) 0 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.line li { position: relative; padding: 3.4rem 1.4rem 0 0; }
+.line li::before { content: ""; position: absolute; top: 0.85rem; left: 0; right: 0; height: 10px; border-block: 3px solid var(--muted); }
+.line li:last-child::before { right: 40%; }
+.line .lamp { position: absolute; top: 0; left: 0; font-size: 2.05rem; background-color: var(--porcelain); background-image: linear-gradient(var(--lamp), var(--lamp)); }
+.line .lamp[data-signal="off"] { box-shadow: inset 0 0 0 0.12em var(--muted); }
+.line h3 { font-size: 1.25rem; }
+.line p { margin-top: var(--s-2); color: var(--muted); line-height: 1.5; }
+
+/* ---- Safeguards board ---- */
+.board-section { padding-block: var(--s-8); background: var(--plate); border-block: 1px solid var(--rail); }
+.board-tools { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--s-3) var(--s-5); margin-top: var(--s-6); }
+.filters { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.filters button { display: inline-flex; align-items: center; gap: 0.5rem; min-height: 2.75rem; padding: 0 0.95rem; border: 1px solid var(--rail); border-radius: 5px; background: transparent; color: var(--ink); font: 600 var(--t-1)/1 var(--body); cursor: pointer; }
+.filters button[aria-pressed="true"] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+.search { flex: 1 1 15rem; max-width: 22rem; }
+.board { margin-top: var(--s-5); }
+.pack { display: grid; grid-template-columns: minmax(0, 19rem) minmax(0, 1fr); gap: var(--s-3) var(--s-6); padding-block: var(--s-5); border-top: 2px solid var(--ink); }
+.pack h3 { font-size: 1.35rem; }
+.pack-info p { margin-top: var(--s-2); color: var(--muted); line-height: 1.5; }
+.pack-info .mode { color: var(--ink); font-weight: 600; }
+.pack-rules { list-style: none; margin: 0; padding: 0; }
+.pack-rules li { display: grid; grid-template-columns: 1.1rem minmax(0, 1fr) 9.5rem; gap: 0 var(--s-4); padding: 0.7rem 0; border-top: 1px solid var(--rail); }
+.pack-rules li:first-child { border-top: 0; padding-top: 0.15rem; }
+.pack-rules .lamp { margin-top: 0.3rem; }
+.pack-rules b { font-weight: 600; }
+.pack-rules p { color: var(--muted); font-size: var(--t-0); line-height: 1.5; max-width: 62ch; }
+.pack-rules .where { font-size: var(--t-0); color: var(--muted); }
+.board-empty { padding: var(--s-6) 0; color: var(--muted); font-size: var(--t-2); }
+.board-empty button { font: inherit; color: var(--ink); background: none; border: 0; padding: 0; text-decoration: underline; cursor: pointer; }
+.board .placeholder { height: 5.5rem; border-top: 2px solid var(--rail); }
+
+/* ---- Connect ---- */
+.connect-section { padding-block: var(--s-8); }
+.connect { display: grid; grid-template-columns: minmax(0, 15rem) minmax(0, 1fr); gap: var(--s-5) var(--s-6); margin-top: var(--s-6); }
+.ways { display: flex; flex-direction: column; border-left: 3px solid var(--rail); }
+.ways button { min-height: 3rem; margin-left: -3px; padding: 0 var(--s-4); border: 0; border-left: 3px solid transparent; background: none; color: var(--muted); font: 700 1.15rem/1.2 var(--sign); text-align: left; cursor: pointer; }
+.ways button:hover { color: var(--ink); }
+.ways button[aria-selected="true"] { color: var(--ink); border-left-color: var(--ink); }
+.way { min-width: 0; }
+.way > p { max-width: 62ch; }
+.way-foot { margin-top: var(--s-3); color: var(--muted); }
+.snippet { position: relative; margin-top: var(--s-4); }
+.snippet pre { margin: 0; padding: var(--s-5); overflow-x: auto; background: var(--well); border-radius: 6px; font-size: var(--t-0); line-height: 1.6; }
+.snippet pre code { font-size: inherit; overflow-wrap: normal; }
+.snippet button { position: absolute; top: var(--s-2); right: var(--s-2); min-height: 2.25rem; padding: 0 0.8rem; border: 1px solid var(--rail); border-radius: 4px; background: var(--plate); color: var(--ink); font: 600 var(--t-0)/1 var(--body); cursor: pointer; }
+
+/* ---- Never list ---- */
+.rules-section { padding-block: var(--s-7) var(--s-8); display: grid; grid-template-columns: minmax(0, 19rem) minmax(0, 1fr); gap: var(--s-5) var(--s-6); border-top: 1px solid var(--rail); }
+.rules-section dl { margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-5) var(--s-6); }
+.rules-section dt { font: 700 1.25rem/1.2 var(--sign); }
+.rules-section dd { margin: var(--s-1) 0 0; color: var(--muted); max-width: 40ch; }
+
+.foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--s-3); padding-block: var(--s-5); background: var(--plate); border-top: 1px solid var(--rail); }
+.health { display: flex; align-items: center; gap: 0.7rem; }
+
+/* ---- Tablet ---- */
+@media (max-width: 64rem) {
+  .hero { grid-template-columns: minmax(0, 1fr); }
+  .aspects { grid-template-columns: 1fr 1fr; max-width: none; gap: var(--s-3) var(--s-5); margin-top: var(--s-6); padding-bottom: 0; font-size: var(--t-1); }
+  .pack, .rules-section { grid-template-columns: minmax(0, 1fr); }
+}
+/* The track turns vertical once five stations no longer fit side by side. */
+@media (max-width: 56rem) {
+  .line { grid-template-columns: minmax(0, 1fr); }
+  .line li { padding: 0 0 var(--s-5) 3.6rem; max-width: 40rem; }
+  .line li::before { top: 0; bottom: 0; left: 0.7rem; right: auto; width: 10px; height: auto; border-block: 0; border-inline: 3px solid var(--muted); }
+  .line li:last-child { padding-bottom: 0; }
+  .line li:last-child::before { right: auto; bottom: 40%; }
+  .connect { grid-template-columns: minmax(0, 1fr); }
+  .ways { flex-direction: row; flex-wrap: wrap; border-left: 0; border-bottom: 3px solid var(--rail); }
+  .ways button { margin: 0 0 -3px; padding: 0 var(--s-3); border-left: 0; border-bottom: 3px solid transparent; }
+  .ways button[aria-selected="true"] { border-bottom-color: var(--ink); }
+}
+/* ---- Phone ---- */
+@media (max-width: 40rem) {
+  .masthead { position: static; }
+  /* Name and console on the first row, page links on the second. */
+  .masthead { display: grid; grid-template-columns: 1fr auto auto; gap: 0 var(--s-2); }
+  .masthead nav { display: contents; }
+  .masthead nav a { padding-inline: 0; }
+  .wordmark { grid-column: 1 / 3; }
+  .masthead nav .nav-console { grid-area: 1 / 3; padding-inline: 0.8rem; }
+  .masthead nav a:not(.nav-console) { grid-row: 2; justify-self: start; }
+  .masthead nav a:nth-child(2) { justify-self: center; } .masthead nav a:nth-child(3) { justify-self: end; }
+  html { scroll-padding-top: 1rem; }
+  .aspects, .rules-section dl { grid-template-columns: minmax(0, 1fr); }
+  .verdict { grid-template-columns: minmax(0, 1fr); }
+  .post { padding-right: 0; }
+  .post + .post { padding-left: 0; border-left: 0; margin-top: var(--s-4); border-top: 1px solid var(--rail); }
+  #try-button { width: 100%; }
+  .search { max-width: none; }
+  .pack-rules li { grid-template-columns: 1.1rem minmax(0, 1fr); }
+  .pack-rules .where { grid-column: 2; }
+}

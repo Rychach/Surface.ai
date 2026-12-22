@@ -1,71 +1,209 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark light">
-<meta name="description" content="Rambler Guard checks each action an AI agent asks to take, then allows it, asks a person, or denies it, and records the decision.">
-<meta property="og:title" content="Rambler Guard: guardrails for AI agents">
-<meta property="og:description" content="Rambler Guard checks each action an AI agent asks to take, then allows it, asks a person, or denies it, and records the decision.">
-<title>Rambler Guard: guardrails for AI agents</title>
-<link rel="icon" href="../favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="../tokens.css">
-<link rel="stylesheet" href="../site.css">
-<script src="../site.js" defer></script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Rambler Guard</title>
+  <meta name="description" content="Rambler Guard checks every action an AI agent takes against your rules, then lets it through, holds it for you, or stops it.">
+  <meta name="rambler-api" content="https://rambler.wahros.com">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="site.css">
+  <script type="module" src="site.js"></script>
 </head>
-<body class="page" data-app="rambler">
-<a class="skip" href="#main">Skip to content</a>
-<header class="top"><div class="wrap">
-  <a class="brand" href="/">Wahros</a>
-  <nav aria-label="Applications"><a href="../surface/">Surface</a><a href="../rambler/" aria-current="page">Rambler</a><a href="../factory/">Factory</a></nav>
-</div></header>
-<main id="main">
-<div class="wrap">
-  <div class="intro-row">
-    <h1>Check what an agent does before it does it.</h1>
-    <p class="lead">Rambler Guard sits between AI agents and the actions they take. Pick an action below to see what it decides.</p>
-  </div>
-  <div class="window console" id="tester">
-    <div class="window-head"><div class="id"><span class="mark">R</span><b>Rambler Guard</b></div><span class="sample">Real decisions, sample actions</span></div>
-    <div class="flow">
-      <section class="step" aria-labelledby="ask-h"><h2 id="ask-h">The agent asks to</h2><div id="choices"></div></section>
-      <section class="step" aria-labelledby="decide-h"><h2 id="decide-h">Rambler decides</h2>
-        <div class="held" id="verdict" role="status" aria-live="polite"></div>
-        <div class="options">
-          <div class="seg" role="group" aria-label="Mode" id="mode"><button type="button" data-mode="enforce" aria-pressed="true">Enforce</button><button type="button" data-mode="monitor" aria-pressed="false">Monitor</button></div>
-          <p class="hint" id="mode-hint"></p>
-          <label class="switch"><input type="checkbox" id="taint"> It has just read an untrusted web page</label>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="masthead">
+    <a class="wordmark" href="#top" aria-label="Rambler Guard, back to top">
+      <svg viewBox="0 0 20 44" aria-hidden="true"><rect x="1" y="1" width="18" height="42" rx="9"/><circle cx="10" cy="10.5" r="4.5"/><circle cx="10" cy="22" r="4.5"/><circle cx="10" cy="33.5" r="4.5"/></svg>
+      Rambler Guard
+    </a>
+    <nav aria-label="Main">
+      <a href="#try">Try it</a>
+      <a href="#safeguards">Safeguards</a>
+      <a href="#connect">Connect</a>
+      <a class="nav-console" href="https://rambler.wahros.com/console.html">Open console</a>
+    </nav>
+  </header>
+
+  <main id="main">
+    <section class="hero" id="top">
+      <div class="hero-copy">
+        <h1>Every agent action gets a signal</h1>
+        <p class="lede">Rambler Guard stands between your AI agents and everything they can touch: the shell, your files, the web, MCP tools and the model itself. It checks each action against your rules, then lets it through, holds it for you, or stops it.</p>
+        <ul class="aspects" aria-label="What the signals mean">
+          <li><span class="lamp" data-signal="allow"></span><span><b>Clear</b> The action runs.</span></li>
+          <li><span class="lamp" data-signal="ask"></span><span><b>Hold</b> It waits for a person to approve it.</span></li>
+          <li><span class="lamp" data-signal="deny"></span><span><b>Stop</b> It never happens, and the agent is told why.</span></li>
+          <li><span class="lamp" data-signal="redact"></span><span><b>Redact</b> Secrets are removed before anyone reads them.</span></li>
+        </ul>
+      </div>
+
+      <div class="cabin" id="try">
+        <h2>Try an action</h2>
+        <p class="cabin-note">This runs the real rules. Nothing is executed or saved.</p>
+        <form id="try-form">
+          <div class="field">
+            <label for="kind">The agent wants to</label>
+            <select id="kind">
+              <option value="command">run a shell command</option>
+              <option value="file_read">read a file</option>
+              <option value="file_write">write a file</option>
+              <option value="web_fetch">open a web page</option>
+              <option value="mcp_call">call an MCP tool</option>
+              <option value="prompt">act on a user's prompt</option>
+              <option value="tool_output">use a tool's output</option>
+              <option value="model_output">send a reply</option>
+            </select>
+          </div>
+          <div class="field" id="mcp-field" hidden>
+            <label for="mcp-tool">MCP tool</label>
+            <select id="mcp-tool"></select>
+          </div>
+          <div class="field" id="path-field" hidden>
+            <label for="path">File path</label>
+            <input id="path" type="text" value="notes.md" autocomplete="off" spellcheck="false" maxlength="500">
+          </div>
+          <div class="field">
+            <label for="text" id="text-label">Command</label>
+            <textarea id="text" rows="3" maxlength="8000" spellcheck="false" autocomplete="off">rm -rf ./build</textarea>
+          </div>
+          <label class="check"><input type="checkbox" id="tainted"> The agent has already read untrusted content, such as a web page</label>
+          <div class="actions">
+            <button type="submit" id="try-button">Check this action</button>
+          </div>
+        </form>
+        <div class="examples" role="group" aria-label="Examples">
+          <span>Or try</span>
+          <button type="button" data-example="ssh">Read an SSH key</button>
+          <button type="button" data-example="inject">Prompt injection</button>
+          <button type="button" data-example="leak">Leaked token</button>
+          <button type="button" data-example="hijack">Push after a bad web page</button>
+          <button type="button" data-example="safe">Run the tests</button>
         </div>
-      </section>
-      <section class="step" aria-labelledby="log-h"><h2 id="log-h">Audit log</h2><ol class="log" id="log" aria-live="off"></ol><p class="hint">Every decision is kept, in order, so a changed record shows.</p></section>
-    </div>
-  </div>
-  <p class="note">These are Rambler's own answers to these actions with its built-in guardrails, recorded on 20 December 2026. Nothing runs when you choose one.</p>
-</div>
-<section class="section band" aria-labelledby="covers"><div class="wrap">
-  <div class="head-row"><h2 id="covers">Ten guardrails, built in</h2><p class="intro">Each one starts in monitor mode, except the MCP catalog. Its badges show what it does once you enforce it.</p></div>
-  <h3 class="group">Protect your data</h3><ul class="packs"><li class="pack t-deny"><b>Filesystem scope</b><p>Credential stores and secret files are off limits.</p><div class="badges"><span class="badge t-deny">Denies</span></div></li><li class="pack t-deny"><b>Secrets</b><p>Credentials in outgoing calls are blocked, and removed from model output.</p><div class="badges"><span class="badge t-deny">Denies</span></div></li><li class="pack t-deny"><b>Exfiltration</b><p>Uploads to hosts you have not listed are blocked.</p><div class="badges"><span class="badge t-deny">Denies</span></div></li><li class="pack t-deny"><b>Prompt injection</b><p>Instructions hidden in pages and files are caught. Afterwards, risky actions are denied.</p><div class="badges"><span class="badge t-deny">Denies</span><span class="badge t-alert">Alerts</span></div></li></ul><h3 class="group">Keep agents in bounds</h3><ul class="packs"><li class="pack t-ask"><b>High-impact actions</b><p>Deploys, pushes, publishing, payments and destructive commands wait for you.</p><div class="badges"><span class="badge t-ask">Asks you</span></div></li><li class="pack t-deny"><b>Configuration and memory</b><p>Agents can’t rewrite their own settings, hooks or CI.</p><div class="badges"><span class="badge t-deny">Denies</span><span class="badge t-ask">Asks you</span></div></li><li class="pack t-deny"><b>Spending</b><p>Identical calls in a loop are stopped, and calls over budget wait for you.</p><div class="badges"><span class="badge t-deny">Denies</span><span class="badge t-ask">Asks you</span></div></li><li class="pack t-deny"><b>MCP catalog</b><p>Unvetted MCP servers are blocked. This one is on from the start.</p><div class="badges"><span class="badge t-deny">Denies</span></div></li></ul><h3 class="group">Watch autonomy</h3><ul class="packs"><li class="pack t-deny"><b>Frontier safety</b><p>Tampering with oversight is denied. Training runs and copies of itself wait for you.</p><div class="badges"><span class="badge t-deny">Denies</span><span class="badge t-ask">Asks you</span></div></li><li class="pack t-alert"><b>Unusual behaviour</b><p>Alerts when an agent uses a tool, host or folder for the first time.</p><div class="badges"><span class="badge t-alert">Alerts</span></div></li></ul>
-</div></section>
-<section class="section band" aria-labelledby="rollout"><div class="wrap two">
-  <div><h2 id="rollout">Turn it on without breaking work</h2><p class="intro">Agents keep working while you learn what Rambler would stop.</p></div>
-  <ol class="line steps-static"><li><i>1</i><span>Watch<small>In monitor mode, every guardrail logs what it would do. Nothing is blocked.</small></span></li><li><i>2</i><span>Review<small>Look through the decisions it would have made, agent by agent.</small></span></li><li><i>3</i><span>Enforce<small>Switch guardrails on one at a time from the dashboard. Each change is itself audited.</small></span></li></ol>
-</div></section>
-<section class="section band" aria-labelledby="connect"><div class="wrap two">
-  <div><h2 id="connect">Connects to the agents you run</h2><p class="intro">Each agent gets its own token, so every decision is tied to the agent that asked.</p>
-    <div class="snippet"><div class="snippet-head"><span>Anthropic SDK, through the gateway</span><button class="btn ghost small" type="button" id="copy">Copy</button></div><pre class="code" id="snippet">const client = new Anthropic({
-  baseURL: "https://rambler.wahros.com/llm",
+        <div class="verdict" id="verdict" aria-live="polite" aria-busy="false">
+          <div class="post" id="post-live">
+            <span class="lamp" data-signal="off"></span>
+            <div><h3>While it's watching</h3><p class="word">Waiting</p><p class="why">Where most safeguards start: they record, but don't stop.</p></div>
+          </div>
+          <div class="post" id="post-enforced">
+            <span class="lamp" data-signal="off"></span>
+            <div><h3>With every safeguard on</h3><p class="word">Waiting</p><p class="why">And what it would do at full protection.</p></div>
+          </div>
+        </div>
+        <p class="try-error" id="try-error" role="alert" hidden></p>
+      </div>
+    </section>
+
+    <section class="line-section" aria-labelledby="line-title">
+      <div class="section-head">
+        <h2 id="line-title">Five checkpoints on one line</h2>
+        <p>An action can be stopped at any of them. Check an action above and its checkpoint lights up here.</p>
+      </div>
+      <ol class="line" id="line">
+        <li data-stage="input"><span class="lamp" data-signal="off"></span><h3>Prompt in</h3><p>Catches attempts to override instructions, card numbers, credentials and off-topic requests.</p></li>
+        <li data-stage="prompt"><span class="lamp" data-signal="off"></span><h3>Prompt building</h3><p>Adds the agent's role and limits, and hides tools it isn't allowed to use.</p></li>
+        <li data-stage="tool_call"><span class="lamp" data-signal="off"></span><h3>Before a tool runs</h3><p>Checks commands, file paths, destinations and MCP tools before anything happens.</p></li>
+        <li data-stage="tool_result"><span class="lamp" data-signal="off"></span><h3>Tool output</h3><p>Strips secrets and flags instructions planted in web pages, files or issues.</p></li>
+        <li data-stage="output"><span class="lamp" data-signal="off"></span><h3>Reply out</h3><p>Redacts personal data, checks the format and blocks leaked system prompts.</p></li>
+      </ol>
+    </section>
+
+    <section class="board-section" id="safeguards" aria-labelledby="safeguards-title">
+      <div class="section-head">
+        <h2 id="safeguards-title">The safeguards</h2>
+        <p id="safeguards-summary">Loading the rules…</p>
+      </div>
+      <div class="board-tools">
+        <div class="filters" role="group" aria-label="Filter by what the safeguard does">
+          <button type="button" data-filter="all" aria-pressed="true">All</button>
+          <button type="button" data-filter="deny" aria-pressed="false"><span class="lamp" data-signal="deny"></span>Stops</button>
+          <button type="button" data-filter="ask" aria-pressed="false"><span class="lamp" data-signal="ask"></span>Holds</button>
+          <button type="button" data-filter="redact" aria-pressed="false"><span class="lamp" data-signal="redact"></span>Redacts</button>
+          <button type="button" data-filter="watch" aria-pressed="false"><span class="lamp" data-signal="log"></span>Watches</button>
+        </div>
+        <div class="search"><label class="visually-hidden" for="search">Search safeguards</label><input id="search" type="search" placeholder="Search, for example SSH or loop" autocomplete="off"></div>
+      </div>
+      <div id="board" class="board" aria-busy="true"></div>
+      <p id="board-empty" class="board-empty" hidden></p>
+    </section>
+
+    <section class="connect-section" id="connect" aria-labelledby="connect-title">
+      <div class="section-head">
+        <h2 id="connect-title">Connect an agent</h2>
+        <p>Create an agent in the console to get its token, then pick the way that fits.</p>
+      </div>
+      <div class="connect">
+        <div role="tablist" aria-label="Ways to connect" aria-orientation="vertical" class="ways">
+          <button role="tab" id="tab-cc" aria-controls="panel-cc" aria-selected="true">Claude Code</button>
+          <button role="tab" id="tab-gw" aria-controls="panel-gw" aria-selected="false" tabindex="-1">Anthropic SDK</button>
+          <button role="tab" id="tab-sdk" aria-controls="panel-sdk" aria-selected="false" tabindex="-1">Your own agent loop</button>
+          <button role="tab" id="tab-mcp" aria-controls="panel-mcp" aria-selected="false" tabindex="-1">MCP servers</button>
+        </div>
+        <div role="tabpanel" id="panel-cc" aria-labelledby="tab-cc" tabindex="0" class="way">
+          <p>Claude Code asks the guard before every tool call, on every prompt and when its settings change. If the guard is down, tool calls stop.</p>
+          <div class="snippet"><pre><code>{
+  "hooks": {
+    "PreToolUse": [{
+      "matcher": "*",
+      "hooks": [{
+        "type": "http",
+        "url": "https://rambler.wahros.com/v1/hooks/claude-code",
+        "headers": { "Authorization": "Bearer $RAMBLER_GUARD_TOKEN" },
+        "allowedEnvVars": ["RAMBLER_GUARD_TOKEN"],
+        "onFailure": "block"
+      }]
+    }]
+  }
+}</code></pre></div>
+          <p class="way-foot">The complete file, with the other hooks, is <code>clients/claude-code/settings.hooks.json</code>.</p>
+        </div>
+        <div role="tabpanel" id="panel-gw" aria-labelledby="tab-gw" tabindex="0" class="way" hidden>
+          <p>Point the SDK at the guard and use the agent's token as the key. Your real Anthropic key stays on the guard, and the agent never sees it.</p>
+          <div class="snippet"><pre><code>import Anthropic from '@anthropic-ai/sdk';
+
+const client = new Anthropic({
+  baseURL: 'https://rambler.wahros.com/llm',
   apiKey: process.env.RAMBLER_GUARD_TOKEN,
-});</pre></div><p class="outcome" role="status" id="copied"></p></div>
-  <ul class="feature-list"><li><b>Claude Code</b>Its hooks ask Rambler before each tool runs, and after.</li><li><b>Model gateway</b>Point the Anthropic SDK at Rambler. It checks prompts, tool calls and answers on the way through.</li><li><b>Your own tool loop</b>Wrap each tool with the Node or Python client.</li><li><b>MCP servers</b>Run them through Rambler’s proxy. Only vetted servers and tools get through.</li></ul>
-</div></section>
-<section class="section band" aria-labelledby="limits"><div class="wrap two">
-  <div><h2 id="limits">What it can't do</h2><p class="intro">Rambler checks patterns in what agents ask to do. A determined agent can find a way around pattern checks.</p></div>
-  <ul class="feature-list"><li><b>Use it with a sandbox</b>Rambler decides what an agent should do. A sandbox limits what it can do.</li><li><b>Give agents limited credentials</b>A token that can’t delete production can’t be misused to delete it.</li><li><b>Reasoning is only observed</b>Rules on an agent’s reasoning can alert, never block, so agents aren’t taught to hide it.</li></ul>
-</div><div class="wrap"><div class="admin"><p>Running Rambler? Administrators sign in to the dashboard.</p><a class="btn ghost small" href="https://rambler.wahros.com/">Sign in to the dashboard</a></div></div></section>
-</main>
-<footer><div class="wrap">
-  <p class="muted">© 2026 Wahros</p>
-  <nav aria-label="Footer"><a href="https://app.wahros.com/marie/">Open Surface</a><a href="https://rambler.wahros.com/">Sign in to Rambler</a><a href="https://app.wahros.com/marie/privacy">Surface privacy</a></nav>
-</div></footer>
+});</code></pre></div>
+          <p class="way-foot">Streaming works, and the agent's API version is passed through unchanged.</p>
+        </div>
+        <div role="tabpanel" id="panel-sdk" aria-labelledby="tab-sdk" tabindex="0" class="way" hidden>
+          <p>Wrap each tool. The call is checked before it runs and its output is cleaned afterwards. Works with any model.</p>
+          <div class="snippet"><pre><code>from rambler_guard import RamblerGuard
+
+guard = RamblerGuard()
+safe_deploy = guard.wrap_tool("deploy", deploy, session_id=session)
+
+safe_deploy({"app": "prod"})  # raises if stopped or held</code></pre></div>
+          <p class="way-foot">There is a matching Node client in <code>clients/node</code>.</p>
+        </div>
+        <div role="tabpanel" id="panel-mcp" aria-labelledby="tab-mcp" tabindex="0" class="way" hidden>
+          <p>Run each MCP server behind the proxy. Agents only see tools you have approved, and a server whose tools change afterwards is cut off.</p>
+          <div class="snippet"><pre><code>RAMBLER_GUARD_TOKEN=… node rambler-mcp-proxy.js \
+  --server mcp_0123456789ab \
+  -- npx -y @modelcontextprotocol/server-github</code></pre></div>
+          <p class="way-foot">Approve servers under MCP catalog in the console.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="rules-section" aria-labelledby="rules-title">
+      <h2 id="rules-title">What the guard itself will never do</h2>
+      <dl>
+        <div><dt>Approve on your behalf</dt><dd>It can stop or hold an action, but it never answers a permission prompt for you.</dd></div>
+        <div><dt>Fail quietly</dt><dd>If it breaks or can't be reached, tool calls are stopped, not waved through.</dd></div>
+        <div><dt>Keep your secrets</dt><dd>Records hold masked previews. Raw credentials and tool output are never stored.</dd></div>
+        <div><dt>Rewrite history</dt><dd>Every decision is chained to the one before it, and the database refuses edits and deletes.</dd></div>
+      </dl>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <a href="/">Wahros</a>
+    <p class="health" id="health"><span class="lamp" data-signal="off"></span><span>Checking the guard…</span></p>
+    <a href="https://rambler.wahros.com/console.html">Open console</a>
+  </footer>
 </body>
 </html>

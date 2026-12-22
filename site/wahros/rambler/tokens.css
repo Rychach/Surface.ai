@@ -1,0 +1,77 @@
+/* Rambler Guard design tokens: a railway signal box.
+   Enamel blue and porcelain carry the page; green, amber, red and violet appear ONLY to mean a decision. */
+:root {
+  --porcelain: #f1f4f3;   /* page */
+  --plate: #fbfcfb;       /* raised surface */
+  --well: #e6ebe9;        /* recessed surface */
+  --rail: #cbd5d3;        /* lines, track */
+  --ink: #12263a;         /* text, enamel */
+  --enamel: #1b3a5c;      /* primary actions, brand */
+  --enamel-ink: #f4f8fa;  /* text on enamel */
+  --muted: #4f5f69;
+
+  /* Lamps are bright; the matching text colours are darker so they stay readable. */
+  --allow: #1f9a63;  --allow-text: #136342;
+  --ask: #e0a100;    --ask-text: #7a5200;
+  --deny: #d43d2d;   --deny-text: #a02a1d;
+  --redact: #7857c4; --redact-text: #553a99;
+  --watch: #7f8f99;  --watch-text: #4b5a63;
+
+  /* DIN: the lettering of rail and road signs. Ships with macOS and Windows, so no web font is loaded. */
+  --sign: "DIN Alternate", "Bahnschrift", "DIN Condensed", "Avenir Next Condensed", "Arial Narrow", system-ui, sans-serif;
+  --body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --code: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --t-0: 0.875rem; --t-1: 1rem; --t-2: 1.1875rem; --t-3: 1.5rem; --t-4: clamp(1.75rem, 1.35rem + 1.6vw, 2.5rem); --t-5: clamp(2.5rem, 1.6rem + 4vw, 4.75rem);
+  --s-1: 0.25rem; --s-2: 0.5rem; --s-3: 0.75rem; --s-4: 1rem; --s-5: 1.5rem; --s-6: 2.25rem; --s-7: 3.5rem; --s-8: clamp(4rem, 3rem + 5vw, 7rem);
+  --focus: #0b6bcb;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --porcelain: #0f1f2b; --plate: #162b3a; --well: #0b1822; --rail: #2b4354;
+    --ink: #e6eef1; --enamel: #8fb8dc; --enamel-ink: #0c1a25; --muted: #9db0ba;
+    --allow: #35c484; --allow-text: #6fdcaa;
+    --ask: #f2b928; --ask-text: #f6cd62;
+    --deny: #f0604f; --deny-text: #ff9a8d;
+    --redact: #a48be6; --redact-text: #c6b5f5;
+    --watch: #8aa0ac; --watch-text: #b4c4cc;
+    --focus: #7cc0ff;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --porcelain: #0f1f2b; --plate: #162b3a; --well: #0b1822; --rail: #2b4354;
+  --ink: #e6eef1; --enamel: #8fb8dc; --enamel-ink: #0c1a25; --muted: #9db0ba;
+  --allow: #35c484; --allow-text: #6fdcaa;
+  --ask: #f2b928; --ask-text: #f6cd62;
+  --deny: #f0604f; --deny-text: #ff9a8d;
+  --redact: #a48be6; --redact-text: #c6b5f5;
+  --watch: #8aa0ac; --watch-text: #b4c4cc;
+  --focus: #7cc0ff;
+  color-scheme: dark;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+
+/* The signal lamp. data-signal: allow | log | alert | redact | ask | deny | off */
+.lamp { --lamp: transparent; position: relative; flex: none; display: inline-block; width: 1em; height: 1em; border-radius: 50%; background: var(--lamp); box-shadow: inset 0 0 0 0.12em var(--rail); transition: background-color 0.25s ease, box-shadow 0.25s ease; }
+.lamp[data-signal="allow"] { --lamp: var(--allow); }
+.lamp[data-signal="log"], .lamp[data-signal="alert"] { --lamp: var(--watch); }
+.lamp[data-signal="redact"] { --lamp: var(--redact); }
+.lamp[data-signal="ask"] { --lamp: var(--ask); }
+.lamp[data-signal="deny"] { --lamp: var(--deny); }
+.lamp:not([data-signal="off"]) { box-shadow: 0 0 0 0.16em color-mix(in srgb, var(--lamp) 25%, transparent); }
+
+.sig-allow { color: var(--allow-text); } .sig-log, .sig-alert { color: var(--watch-text); }
+.sig-redact { color: var(--redact-text); } .sig-ask { color: var(--ask-text); } .sig-deny { color: var(--deny-text); }
+
+.visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.skip { position: absolute; left: var(--s-4); top: -4rem; z-index: 10; padding: var(--s-2) var(--s-4); background: var(--enamel); color: var(--enamel-ink); border-radius: 0 0 6px 6px; }
+.skip:focus { top: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
